@@ -495,8 +495,8 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
 
   const isWithdraw = tab === "withdraw";
   const sendRecipientOk = isWithdraw ? true : validRecipient;
-  const canSend = Number.isFinite(tAmt) && tAmt > 0 && tAmt < fromAvail && fromChain !== toChain && sendRecipientOk && tStep !== "busy";
-  const sendLabel = tStep === "busy" ? "Transferring..." : fromChain === toChain ? "Pick a different destination"
+  const canSend = Number.isFinite(tAmt) && tAmt > 0 && tAmt < fromAvail && (isWithdraw || fromChain !== toChain) && sendRecipientOk && tStep !== "busy";
+  const sendLabel = tStep === "busy" ? "Transferring..." : !isWithdraw && fromChain === toChain ? "Pick a different destination"
     : !tAmount ? "Enter an amount" : tAmt >= fromAvail ? `Not enough on ${from.name} (fee included)` : !sendRecipientOk ? "Enter a valid address"
     : isWithdraw ? `Withdraw ${tAmount} ${token} to ${to.name}` : `Send ${tAmount} ${token} to ${to.name}`;
   // Gas on Arc is paid in USDC, so deposit MAX leaves a little USDC behind there.
@@ -583,9 +583,10 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
   const sendPane = (
     <>
       <span style={label}>From Gateway balance on</span>
-      {chainPicker(fromChain, (k) => { setFromChain(k); if (k === toChain) setToChain(tChains.find((c) => c.key !== k)!.key); }, tStep === "busy", "Send from chain", "gateway")}
+      {chainPicker(fromChain, (k) => { setFromChain(k); if (!isWithdraw && k === toChain) setToChain(tChains.find((c) => c.key !== k)!.key); }, tStep === "busy", "Send from chain", "gateway")}
       <span style={label}>{isWithdraw ? "To your wallet on" : "To"}</span>
-      {chainPicker(toChain, setToChain, tStep === "busy", "Send to chain", false, fromChain, toList)}
+      {/* Withdraw may go back to the same chain (Circle mints there, no Gateway fee for same-chain); Send still needs another chain. */}
+      {chainPicker(toChain, setToChain, tStep === "busy", "Send to chain", false, isWithdraw ? undefined : fromChain, toList)}
       {bigAmount("gw-t-amount", tAmount, setTAmount, tStep === "busy", sendMax)}
       {isWithdraw ? (
         <div style={{ padding: "10px 14px", borderRadius: 12, background: "rgba(61,90,241,0.07)", fontSize: 12.5, color: MUTED, lineHeight: 1.5 }}>
