@@ -132,8 +132,6 @@ async function switchToArc(provider: EIP1193Provider) {
 const LOGOS: Record<Source, string> = { "KyberSwap": "/logos/kyberswap.svg", "De¹": "/logos/de1.png", "Uniswap": "/logos/uniswap.svg", "LI.FI": "/logos/lifi.svg" };
 
 const fmt = (v: bigint, t: Tok) => Number(formatUnits(v, t.decimals)).toLocaleString("en-US", { maximumFractionDigits: t.decimals === 8 ? 8 : 4 });
-// Short form for small extras (the "+gain" chip): 3 significant digits.
-const fmtShort = (v: bigint, t: Tok) => Number(formatUnits(v, t.decimals)).toLocaleString("en-US", { maximumSignificantDigits: 3 });
 
 export default function BestPriceSwap({ address, provider, onConnect }: { address?: string; provider?: EIP1193Provider; onConnect?: () => void }) {
   const isMobile = useIsMobile();
@@ -154,6 +152,23 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
   const [bals, setBals] = useState<Record<string, bigint>>({});
   // USD prices by token address, taken from De¹'s quotes (it returns them); kept so they don't flicker.
   const [px, setPx] = useState<Record<string, number>>({});
+  // Market prices of the Trending on Arc tokens (DexScreener via /api/market-analysis, 60s server cache).
+  const [dexPx, setDexPx] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => fetch("/api/market-analysis?topic=trending")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled || !Array.isArray(d?.tokens)) return;
+        const n: Record<string, number> = {};
+        for (const t of d.tokens) if (typeof t?.address === "string" && Number(t.priceUsd) > 0) n[t.address.toLowerCase()] = Number(t.priceUsd);
+        setDexPx(n);
+      })
+      .catch(() => {});
+    load();
+    const id = setInterval(load, 60000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, []);
   // Sources whose real on-chain output was worse than their quote; left out until the pair or amount changes.
   const [off, setOff] = useState<Source[]>([]);
   useEffect(() => { setOff([]); }, [amount, fromIdx, toIdx]);
@@ -229,8 +244,19 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
 
   const best = quotes[0];
   const sel = quotes.find((q) => q.source === picked) ?? best;
-  // "≈ $" value of an amount of a token, when De¹ has given us its price.
-  const usdOf = (v: bigint, t: Tok) => { const p = px[t.address.toLowerCase()]; return p ? `≈ $${(Number(formatUnits(v, t.decimals)) * p).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : null; };
+  // "≈ $" value of an amount of a token, at its market price (not at this swap's rate, so the
+  // received side shows what the tokens are really worth after price impact and fees).
+  // Stablecoins: De¹'s price (USDC falls back to $1). Trending tokens (ARGUS, AF, COOL, ASTOCK, TOLLY):
+  // DexScreener's price from the deepest pool. De¹'s price for those comes from its own thin pool and
+  // can be far off (ASTOCK showed ~3x its real price). cirBTC: De¹'s price. No price, no "≈ $".
+  const STABLE = ["USDC", "EURC", "USYC"];
+  const pxFor = (t: Tok): number | undefined => {
+    const a = t.address.toLowerCase(), sym = t.symbol.toUpperCase();
+    if (STABLE.includes(sym)) return px[a] ?? (sym === "USDC" ? 1 : undefined);
+    if (sym === "CIRBTC") return px[a];
+    return dexPx[a];
+  };
+  const usdOf = (v: bigint, t: Tok) => { const p = pxFor(t); return p && Number.isFinite(p) ? `≈ $${(Number(formatUnits(v, t.decimals)) * p).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : null; };
   const usd = (v: bigint) => usdOf(v, to);
   const insufficient = balance !== null && amountIn > balance;
   const minOut = sel ? (sel.out * BigInt(10000 - SLIPPAGE_BPS)) / 10000n : 0n;
@@ -494,10 +520,7 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
           {quotes.map((q, i) => {
             const win = i === 0;
             const on = q.source === sel?.source;
-            const gain = win && quotes.length > 1 ? q.out - quotes[quotes.length - 1].out : 0n;
-            // How far this source is behind the best one, e.g. "−0.07%".
-            const pct = !win && best && best.out > 0n ? Number(((q.out - best.out) * 1000000n) / best.out) / 10000 : null;
-            const sub = [usd(q.out), gain > 0n ? `+${fmtShort(gain, to)} vs. lowest` : null, pct !== null ? `${pct.toFixed(2).replace("-", "−")}%` : null].filter(Boolean);
+            const sub = [usd(q.out)].filter(Boolean);
             return (
               <button key={q.source} type="button" role="radio" aria-checked={on} disabled={step === "busy"}
                 onClick={() => { setPicked(win ? null : q.source); setStep("idle"); setMsg(null); }}
