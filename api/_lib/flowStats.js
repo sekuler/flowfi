@@ -43,7 +43,7 @@ const LIFI_WINDOW = 30 * 86400;  // analytics are read in 30-day windows
 const LIFI_OVERLAP = 86400;      // re-read the last day, to catch transfers that finished late
 const LIFI_PAGE = 50;
 let lifiFetch = async (path) => {
-  const key = process.env.LIFI_API_KEY || process.env.VITE_LIFI_API_KEY;
+  const key = process.env.LIFI_API_KEY;
   const r = await fetch(LIFI_API + path, { headers: key ? { 'x-lifi-api-key': key } : {}, signal: AbortSignal.timeout(6000) });
   let json = null;
   try { json = await r.json(); } catch { /* empty or non-JSON body */ }
