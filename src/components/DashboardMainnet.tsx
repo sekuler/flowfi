@@ -64,6 +64,11 @@ function Donut({ segments, size = 172, thickness = 22, children }: { segments: {
 const card = glass;
 const kpiLabel = { fontSize: 17, color: T.text, fontWeight: 500 } as const;
 const bigNum = { fontFamily: T.display, fontSize: 42, fontWeight: 600, color: T.ink, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.02em", lineHeight: 1.1 } as const;
+// Zerion chain ids -> display names (unknown ids are title-cased).
+const CHAIN_NAMES: Record<string, string> = { "binance-smart-chain": "BNB Chain", "xdai": "Gnosis", "zksync-era": "zkSync Era", "polygon": "Polygon", "ethereum": "Ethereum", "arbitrum": "Arbitrum", "optimism": "Optimism", "base": "Base", "avalanche": "Avalanche", "linea": "Linea", "scroll": "Scroll", "zora": "Zora", "solana": "Solana", "hyperevm": "HyperEVM", "opbnb": "opBNB", "robinhood": "Robinhood", "monad": "Monad", "soneium": "Soneium" };
+function chainName(id: string) {
+  return CHAIN_NAMES[id] ?? id.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}
 const cardTitle = { fontSize: 21, fontWeight: 600, color: T.ink, letterSpacing: "-0.01em" } as const;
 
 export default function DashboardMainnet({ address, balances, provider, onNavigate }: Props) {
@@ -107,6 +112,24 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
 
   const { total, gross, debt, distribution, top, topPct, chartPoints, hasChart, change } = usePortfolio(address, balances);
 
+  // Assets on other chains (wallet tokens + DeFi positions, via Zerion at /api/zerion, cached 30 min).
+  // Arc stays FlowFi's own calculation. Any failure keeps the card exactly as before (Arc only).
+  type OtherItem = { symbol: string; app: string | null; type: string | null; value: number };
+  type OtherChain = { chain: string; value: number; items: OtherItem[] };
+  const [other, setOther] = useState<{ other: number; chains: OtherChain[] } | null>(null);
+  const [otherOpen, setOtherOpen] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setOther(null); setOtherOpen(false);
+    if (!address) return;
+    fetch(`/api/zerion?address=${address}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (!cancelled && d && typeof d.other === "number" && d.other >= 0.01 && Array.isArray(d.chains)) setOther(d); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [address]);
+  const allTotal = other ? total + other.other : total;
+
   // Activity mix: last 20 transactions, labelled the same way as the History page.
   const mixCounts: Record<string, { count: number; color: string }> = {};
   for (const tx of txs) {
@@ -148,9 +171,32 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
       <NetworkGuard provider={provider} />
 
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "1.2fr 1fr 1fr 1fr", gap: "1rem" }}>
-        <div style={{ ...card, padding: kpiPad, gridColumn: isMobile ? "1 / -1" : undefined, background: "linear-gradient(160deg, rgba(246,249,255,0.9) 0%, rgba(214,225,255,0.8) 100%)", border: "1.5px solid rgba(93,125,245,0.45)", boxShadow: "0 16px 36px -20px rgba(61,90,241,0.55), inset 0 1px 0 rgba(255,255,255,0.95)" }}>
+        <div style={{ ...card, padding: kpiPad, position: "relative", zIndex: otherOpen ? 40 : undefined, gridColumn: isMobile ? "1 / -1" : undefined, background: "linear-gradient(160deg, rgba(246,249,255,0.9) 0%, rgba(214,225,255,0.8) 100%)", border: "1.5px solid rgba(93,125,245,0.45)", boxShadow: "0 16px 36px -20px rgba(61,90,241,0.55), inset 0 1px 0 rgba(255,255,255,0.95)" }}>
           <div style={kpiLabel}>Net worth</div>
-          <div style={{ ...bigNum, fontSize: 46, fontWeight: 700, marginTop: 10 }}>${money(total)}</div>
+          <div style={{ ...bigNum, fontSize: 46, fontWeight: 700, marginTop: 10 }}>${money(allTotal)}</div>
+          {other && (
+            <div style={{ position: "relative", marginTop: 6 }}>
+              <button type="button" onClick={() => setOtherOpen((o) => !o)}
+                style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 13, color: T.faint, fontFamily: "inherit", textAlign: "left" }}>
+                Arc <span style={{ fontWeight: 600, color: T.ink }}>${money(total)}</span> · Other chains <span style={{ fontWeight: 600, color: T.ink }}>${money(other.other)}</span> <span style={{ color: "#3D5AF1" }}>{otherOpen ? "▴" : "▾"}</span>
+              </button>
+              {otherOpen && (
+                <div style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 30, width: 300, background: "#fff", border: "1px solid rgba(93,125,245,0.3)", borderRadius: 14, boxShadow: "0 18px 40px -18px rgba(30,41,99,0.45)", padding: "10px 14px" }}>
+                  {other.chains.map((c) => (
+                    <div key={c.chain} style={{ padding: "8px 0", borderBottom: "1px solid rgba(15,23,42,0.06)" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 600, color: T.ink }}>
+                        <span>{chainName(c.chain)}</span><span>${money(c.value)}</span>
+                      </div>
+                      <div style={{ fontSize: 12, color: T.faint, marginTop: 2, lineHeight: 1.5 }}>
+                        {c.items.map((t) => `${t.app ? `${t.app} ` : ""}${t.symbol}${t.type === "loan" ? " (debt)" : ""} ${t.value < 0 ? "−" : ""}$${money(Math.abs(t.value))}`).join(" · ")}
+                      </div>
+                    </div>
+                  ))}
+                  <div style={{ fontSize: 11, color: T.faint, paddingTop: 8 }}>Spam tokens are hidden. Data: Zerion, refreshed every 30 min.</div>
+                </div>
+              )}
+            </div>
+          )}
           <div style={{ marginTop: 10, minHeight: 60 }}>
             {hasChart ? <Sparkline points={chartPoints} height={64} color="#4F6BF6" /> : <div style={{ fontSize: 13, color: T.faint, paddingTop: 12 }}>Chart builds as you visit. Not enough history yet.</div>}
           </div>

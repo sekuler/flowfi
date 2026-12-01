@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/zerion",
+      "destination": "/api/lifi-proxy?provider=zerion"
+    },
+    {
       "source": "/api/uniswap/:path*",
       "destination": "/api/lifi-proxy?provider=uniswap&path=:path*"
     },

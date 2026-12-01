@@ -86,6 +86,52 @@ module.exports = async function handler(req, res) {
   const rawPath = Array.isArray(req.query.path) ? req.query.path.join('/') : String(req.query.path || '');
   const path = '/' + rawPath.replace(/^\/+/, '').replace(/\/+$/, '');
 
+  // Zerion (Dashboard "Other chains" line). Lives here because of the 12-function cap.
+  // vercel.json rewrites /api/zerion to ?provider=zerion; locally `npm run dev` calls /api/zerion directly.
+  // Wallet tokens + DeFi positions (filter[positions]=no_filter) on every chain except Arc, which FlowFi
+  // computes itself. Spam (only_non_trash) and positions Zerion leaves out of its own totals
+  // (flags.displayable === false, e.g. share tokens that would double count) are skipped; loans are
+  // subtracted. no_filter uses Zerion's smaller "advanced" quota, so results are cached 30 min per wallet.
+  if (req.query.provider === 'zerion' || (req.url || '').startsWith('/api/zerion')) {
+    const zKey = process.env.ZERION_API_KEY;
+    const address = String(req.query.address || '');
+    if (method !== 'GET' || !/^0x[0-9a-fA-F]{40}$/.test(address)) return res.status(400).json({ message: 'A wallet is required.' });
+    if (!zKey) return res.status(503).json({ message: 'Not configured.' });
+    try {
+      const upstream = await fetch(`https://api.zerion.io/v1/wallets/${address.toLowerCase()}/positions/?filter[positions]=no_filter&filter[trash]=only_non_trash&currency=usd`, {
+        headers: { Accept: 'application/json', Authorization: 'Basic ' + Buffer.from(zKey + ':').toString('base64') },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!upstream.ok) {
+        console.error('zerion upstream', upstream.status, (await upstream.text()).slice(0, 200));
+        return res.status(502).json({ message: 'Unavailable.' });
+      }
+      const d = await upstream.json();
+      const byChain = {};
+      for (const p of Array.isArray(d?.data) ? d.data : []) {
+        const a = p?.attributes || {};
+        const chain = p?.relationships?.chain?.data?.id;
+        const raw = a.value;
+        if (!chain || chain === 'arc' || typeof raw !== 'number' || !Number.isFinite(raw) || !(Math.abs(raw) >= 0.01)) continue;
+        if (a.flags?.displayable === false || a.flags?.is_trash || a.fungible_info?.flags?.is_trash) continue;
+        const loan = a.position_type === 'loan';
+        const value = loan ? -Math.abs(raw) : raw;
+        const app = a.application_metadata?.name || a.protocol || null;
+        const c = (byChain[chain] ||= { chain, value: 0, items: [] });
+        c.value += value;
+        c.items.push({ symbol: String(a.fungible_info?.symbol || '?').slice(0, 20), app: app ? String(app).slice(0, 30) : null, type: a.position_type || null, value });
+      }
+      const chains = Object.values(byChain).filter((c) => Math.abs(c.value) >= 0.01).sort((x, y) => y.value - x.value).slice(0, 40);
+      for (const c of chains) c.items = c.items.sort((x, y) => Math.abs(y.value) - Math.abs(x.value)).slice(0, 12);
+      const other = chains.reduce((s, c) => s + c.value, 0);
+      res.setHeader('Cache-Control', 'public, s-maxage=1800, stale-while-revalidate=600');
+      return res.status(200).json({ other, chains });
+    } catch (error) {
+      console.error('zerion-proxy error:', error?.message);
+      return res.status(502).json({ message: 'Unavailable.' });
+    }
+  }
+
   if (req.query.provider === 'uniswap') {
     const uniKey = process.env.UNISWAP_API_KEY;
     if (method !== 'POST' || !UNISWAP_ALLOWED.includes(path)) return res.status(400).json({ message: 'Unsupported Uniswap endpoint.' });

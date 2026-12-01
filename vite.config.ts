@@ -8,7 +8,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 // counter keeps its data in memory until the dev server stops. Production uses the real
 // serverless functions; `vite build` ignores this plugin.
 const requireCjs = createRequire(import.meta.url);
-const LOCAL_API: Record<string, string> = { "/api/stats": "./api/stats.js", "/api/market-analysis": "./api/market-analysis.js" };
+const LOCAL_API: Record<string, string> = { "/api/stats": "./api/stats.js", "/api/market-analysis": "./api/market-analysis.js", "/api/zerion": "./api/lifi-proxy.js" };
 function localStatsApi(): Plugin {
   return {
     name: "flowfi-local-stats-api",
@@ -46,6 +46,8 @@ import { NodeGlobalsPolyfillPlugin } from "@esbuild-plugins/node-globals-polyfil
 export default defineConfig(({ mode }) => {
   // Non-VITE_ vars from .env/.env.local, read only by this dev config (never bundled into the app).
   const env = loadEnv(mode, process.cwd(), "");
+  // Local only: the /api/zerion handler reads its key from process.env, like on Vercel.
+  if (env.ZERION_API_KEY) process.env.ZERION_API_KEY = env.ZERION_API_KEY;
   return {
   plugins: [react(), localStatsApi()],
   // Local development: proxy RPC calls to Arc mainnet so the app runs with `npm run dev` alone.
