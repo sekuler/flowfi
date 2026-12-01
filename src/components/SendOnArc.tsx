@@ -9,7 +9,7 @@ import { TokenIcon } from "./TokenIcon";
 import type { PayLink } from "../payLink";
 import { receiptOrUnknown, TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice, friendlyTxError } from "./UnconfirmedTx";
 
-// Direct transfer of any ERC-20 to another address on the same network. Signed by the user's own
+// Direct transfer of any ERC-20, or the network's own coin (ETH, AVAX) outside Arc, to another address on the same network. Signed by the user's own
 // wallet; FlowFi holds nothing and adds no fee (only the network's own gas). Token list = LI.FI's
 // public list for that network (same source as the bridge token strip), plus any token the user
 // pastes by contract address (symbol/decimals read onchain).
@@ -23,6 +23,9 @@ const INK = "#111827";
 const BLUE = "#3D5AF1";
 const MAX_LISTED = 60; // one batched RPC request (proxy allows up to 64 calls per batch)
 const USDC_GAS_BUFFER = 0.01; // USDC is also Arc's gas token
+// Sending the network's own coin: warn when less than this is left for the fee.
+const NATIVE_GAS_BUFFER: Record<string, number> = { ETH: 0.0003, AVAX: 0.01 };
+const isNativeTok = (t: { address: string } | null | undefined) => !!t && t.address.toLowerCase() === ZERO;
 
 type Tok = { address: `0x${string}`; symbol: string; decimals: number; logoURI?: string };
 
@@ -61,6 +64,9 @@ function loadList(net: Net): Promise<Tok[]> {
       .then((d) => {
         const raw: Tok[] = d?.tokens?.[id] ?? d?.tokens?.[String(id)] ?? [];
         const seen = new Set<string>();
+        // Outside Arc, LI.FI lists the network's own coin (ETH, AVAX) at the zero address: keep it, first.
+        const nat = net.key === "arc" ? undefined : raw.find((t) => t?.address?.toLowerCase() === ZERO);
+        const native: Tok | null = net.key === "arc" ? null : { address: ZERO as `0x${string}`, symbol: net.gas, decimals: net.chain.nativeCurrency.decimals, logoURI: nat?.logoURI };
         const list = raw.filter((t) => {
           const a = t?.address?.toLowerCase();
           if (!a || !t.symbol || typeof t.decimals !== "number" || a === ZERO || seen.has(a)) return false;
@@ -69,7 +75,8 @@ function loadList(net: Net): Promise<Tok[]> {
         });
         const rank = (t: Tok) => (t.address.toLowerCase() === net.usdc ? 0 : t.symbol === "EURC" ? 1 : t.symbol === "cirBTC" ? 2 : 3);
         list.sort((a, b) => rank(a) - rank(b));
-        return list.slice(0, MAX_LISTED);
+        const top = list.slice(0, MAX_LISTED);
+        return native ? [native, ...top] : top;
       })
       .catch(() => { listPromises.delete(net.key); return []; });
     listPromises.set(net.key, listPromise);
@@ -139,11 +146,12 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
       const l = await loadList(net);
       if (cancelled) return;
       setList(l);
-      setToken((cur) => cur ?? l[0] ?? null);
-      const res = await Promise.allSettled(l.map((t) => pc.readContract({ address: t.address, abi: erc20Abi, functionName: "balanceOf", args: [address as `0x${string}`] })));
+      setToken((cur) => cur ?? l.find((t) => !isNativeTok(t)) ?? l[0] ?? null);
+      const erc = l.filter((t) => !isNativeTok(t));
+      const res = await Promise.allSettled(erc.map((t) => pc.readContract({ address: t.address, abi: erc20Abi, functionName: "balanceOf", args: [address as `0x${string}`] })));
       if (cancelled) return;
       const b: Record<string, bigint> = {};
-      res.forEach((r, i) => { if (r.status === "fulfilled") b[l[i].address.toLowerCase()] = r.value; });
+      res.forEach((r, i) => { if (r.status === "fulfilled") b[erc[i].address.toLowerCase()] = r.value; });
       setBalances((prev) => ({ ...prev, ...b }));
     })();
     return () => { cancelled = true; };
@@ -176,7 +184,7 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
     setNativeBal(null);
     if (net.key === "arc") return;
     let cancelled = false;
-    pc.getBalance({ address: address as `0x${string}` }).then((v) => { if (!cancelled) setNativeBal(v); }).catch(() => {});
+    pc.getBalance({ address: address as `0x${string}` }).then((v) => { if (!cancelled) { setNativeBal(v); setBalances((p) => ({ ...p, [ZERO]: v })); } }).catch(() => {});
     return () => { cancelled = true; };
   }, [address, refresh, net, pc]);
 
@@ -189,7 +197,7 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
 
   // Balance of the selected token (also covers a pasted custom token).
   useEffect(() => {
-    if (!token) return;
+    if (!token || isNativeTok(token)) return;
     let cancelled = false;
     pc.readContract({ address: token.address, abi: erc20Abi, functionName: "balanceOf", args: [address as `0x${string}`] })
       .then((v) => { if (!cancelled) setBalances((p) => ({ ...p, [token.address.toLowerCase()]: v })); })
@@ -221,6 +229,7 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
     const q = query.trim().toLowerCase();
     const f = q && !isAddress(q) ? list.filter((t) => t.symbol.toLowerCase().includes(q)) : isAddress(q) ? list.filter((t) => t.address.toLowerCase() === q) : list;
     return [...f].sort((a, b) => {
+      if (isNativeTok(a) !== isNativeTok(b)) return isNativeTok(a) ? -1 : 1;
       const ha = (balances[a.address.toLowerCase()] ?? 0n) > 0n ? 0 : 1;
       const hb = (balances[b.address.toLowerCase()] ?? 0n) > 0n ? 0 : 1;
       return ha - hb;
@@ -235,19 +244,23 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
   const toTrim = to.trim();
   const toValid = isAddress(toTrim);
   const isSelf = toValid && toTrim.toLowerCase() === address.toLowerCase();
-  const isTokenContract = toValid && token && toTrim.toLowerCase() === token.address.toLowerCase();
+  const isNative = isNativeTok(token);
+  const isZeroTo = toValid && toTrim.toLowerCase() === ZERO;
+  const isTokenContract = toValid && token && !isNative && toTrim.toLowerCase() === token.address.toLowerCase();
   const tooMuch = amtRaw !== null && balRaw !== undefined && amtRaw > balRaw;
   const isUsdc = net.key === "arc" && token?.address.toLowerCase() === ARC_USDC;
   const noGas = net.key !== "arc" && nativeBal === 0n;
+  const nativeGasLow = isNative && amtRaw !== null && balRaw !== undefined && !tooMuch && amtRaw > 0n && Number(formatUnits(balRaw - amtRaw, token!.decimals)) < (NATIVE_GAS_BUFFER[net.gas] ?? 0);
   const gasLow = isUsdc && amtRaw !== null && balRaw !== undefined && !tooMuch && Number(formatUnits(balRaw - amtRaw, token!.decimals)) < USDC_GAS_BUFFER;
 
   let problem: string | null = null;
   if (toTrim && !toValid) problem = "This isn't a valid address.";
+  else if (isZeroTo) problem = "This address can't receive funds.";
   else if (isSelf) problem = "This is your own address.";
   else if (isTokenContract) problem = "This is the token's contract address, not a wallet. Tokens sent there are lost.";
   else if (amount.trim() && (amtRaw === null || amtRaw === 0n)) problem = "Enter a valid amount.";
   else if (tooMuch) problem = `Not enough ${token?.symbol}.`;
-  const ready = !!token && toValid && !isSelf && !isTokenContract && amtRaw !== null && amtRaw > 0n && !tooMuch && !unconfirmed.hash;
+  const ready = !!token && toValid && !isZeroTo && !isSelf && !isTokenContract && amtRaw !== null && amtRaw > 0n && !tooMuch && !unconfirmed.hash;
 
   async function send() {
     if (!provider || !token || !ready || amtRaw === null) return;
@@ -255,7 +268,9 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
     try {
       await switchTo(provider, net);
       const wc = createWalletClient({ account: address as `0x${string}`, chain: net.chain, transport: custom(provider) });
-      const h = await wc.sendTransaction({ to: token.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [getAddress(toTrim), amtRaw] }) });
+      const h = isNativeTok(token)
+        ? await wc.sendTransaction({ to: getAddress(toTrim), value: amtRaw })
+        : await wc.sendTransaction({ to: token.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [getAddress(toTrim), amtRaw] }) });
       setTxHash(h);
       const r = await receiptOrUnknown(pc, h);
       if (r.status === "reverted") throw new Error("The transfer reverted onchain. Nothing was sent.");
@@ -364,6 +379,7 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
 
       {problem && <Notice tone="error">{problem}</Notice>}
       {!problem && gasLow && <Notice tone="warn">USDC also pays gas on Arc. Keep a little USDC so you can make transactions later.</Notice>}
+      {!problem && nativeGasLow && <Notice tone="warn">Keep a little {net.gas} on {net.name} to pay the network fee, or this transfer may fail.</Notice>}
       {!problem && noGas && <Notice tone="warn">Your wallet has no {net.gas} on {net.name}. You need a little {net.gas} there to pay the network fee.</Notice>}
 
       {step === "confirm" && token && (
@@ -403,7 +419,7 @@ function TokenRow({ t, bal, note, onPick }: { t: Tok; bal?: bigint; note?: strin
       <Logo t={t} size={26} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 13.5, fontWeight: 800, color: INK }}>{t.symbol}</div>
-        <div style={{ fontSize: 11, color: MUTED }}>{note ? `${note} · ` : ""}{short(t.address)}</div>
+        <div style={{ fontSize: 11, color: MUTED }}>{note ? `${note} · ` : ""}{isNativeTok(t) ? "Network coin" : short(t.address)}</div>
       </div>
       {n !== null && n > 0 && <div style={{ fontSize: 12.5, fontWeight: 700, color: INK }}>{n.toLocaleString("en-US", { maximumFractionDigits: 4 })}</div>}
     </button>
