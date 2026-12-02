@@ -21,8 +21,6 @@ const INK = "#16151C";
 const MUTED = "#5E5B6B";
 const LINE = "#E7E4DD";
 const NATIVE = "0x0000000000000000000000000000000000000000";
-const BASE_CHAIN_ID = 8453;
-const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const ARC_USDC = "0x3600000000000000000000000000000000000000";
 const SLOW_SECS = 5 * 60;
 
@@ -201,12 +199,17 @@ function Logo({ src, alt, size }: { src?: string; alt: string; size: number }) {
 // Filled from outside: Copilot ("bridge 2 USDC from Base to Arc") and the "Bridge into" token strip.
 // `n` changes on every new fill, so the same fill twice still applies.
 export type BridgePrefill = { fromChainId: number; fromToken: string; amount: string; n: number };
-export type BridgeToPick = { address: string; n: number };
+export type BridgeToPick = { address: string; from?: string; n: number }; // Arc token addresses; `from` also sets the source
+// Starting pair. Bridge: Base USDC -> Arc USDC. Swap page: Arc USDC -> Arc EURC.
+export type PairDefaults = { fromChainId: number; fromToken: string; toChainId: number; toToken: string };
+const BRIDGE_DEFAULTS: PairDefaults = { fromChainId: 8453, fromToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", toChainId: 5042, toToken: "0x3600000000000000000000000000000000000000" };
 
-export default function AnyRouteBridge({ address, provider, prefill, toPick, onConnect }: { address?: string; provider?: EIP1193Provider; prefill?: BridgePrefill | null; toPick?: BridgeToPick | null; onConnect?: () => void }) {
+// `title` names the screen and its verbs ("Bridge" or "Swap"); `defaults` is the starting pair.
+export default function AnyRouteBridge({ address, provider, prefill, toPick, onConnect, title = "Bridge", defaults = BRIDGE_DEFAULTS }: { address?: string; provider?: EIP1193Provider; prefill?: BridgePrefill | null; toPick?: BridgeToPick | null; onConnect?: () => void; title?: "Bridge" | "Swap"; defaults?: PairDefaults }) {
+  const verbing = title === "Swap" ? "Swapping" : "Bridging";
   const [chains, setChains] = useState<BChain[]>([]);
-  const [fromChain, setFromChain] = useState(BASE_CHAIN_ID);
-  const [toChain, setToChain] = useState(ARC_MAINNET_CHAIN_ID);
+  const [fromChain, setFromChain] = useState(defaults.fromChainId);
+  const [toChain, setToChain] = useState(defaults.toChainId);
   const [fromToken, setFromToken] = useState<BToken | null>(null);
   const [toToken, setToToken] = useState<BToken | null>(null);
   const [amount, setAmount] = useState("");
@@ -226,11 +229,11 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
       .catch(() => setChains([]));
   }, []);
 
-  // Default pair: Base USDC -> Arc USDC.
+  // Starting pair (see `defaults`).
   useEffect(() => {
-    loadTokens(BASE_CHAIN_ID).then((l) => setFromToken((t) => t ?? l.find((x) => same(x.address, BASE_USDC)) ?? null)).catch(() => {});
-    loadTokens(ARC_MAINNET_CHAIN_ID).then((l) => setToToken((t) => t ?? l.find((x) => same(x.address, ARC_USDC)) ?? null)).catch(() => {});
-  }, []);
+    loadTokens(defaults.fromChainId).then((l) => setFromToken((t) => t ?? l.find((x) => same(x.address, defaults.fromToken)) ?? null)).catch(() => {});
+    loadTokens(defaults.toChainId).then((l) => setToToken((t) => t ?? l.find((x) => same(x.address, defaults.toToken)) ?? null)).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!prefill) return;
@@ -251,7 +254,9 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
     let stop = false;
     loadTokens(ARC_MAINNET_CHAIN_ID).then((arc) => {
       const t = arc.find((x) => same(x.address, toPick.address));
+      const f = toPick.from ? arc.find((x) => same(x.address, toPick.from!)) : undefined;
       if (!stop && t) { setToChain(t.chainId); setToToken(t); }
+      if (!stop && f) { setFromChain(f.chainId); setFromToken(f); }
     }).catch(() => {});
     return () => { stop = true; };
   }, [toPick?.n]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -436,7 +441,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
   const canSend = !needWallet && !evmNeeded && !!sel && amountIn > 0n && !tooMuch && step !== "busy";
   const cta = needWallet ? (needWallet.type === "EVM" ? "Connect your wallet" : `Connect ${VM_NAME[needWallet.type]} wallet${needWallet.receive ? " to receive" : ""}`)
     : amountIn === 0n ? "Enter an amount" : tooMuch ? "Not enough balance"
-    : loadingRoutes ? "Finding routes..." : !sel ? "No route" : step === "busy" ? "Working..." : `Bridge via ${sel.name}`;
+    : loadingRoutes ? "Finding routes..." : !sel ? "No route" : step === "busy" ? "Working..." : `${title} via ${sel.name}`;
   const usdOut = sel && toToken?.priceUSD ? Number(formatUnits(sel.out, toToken.decimals)) * Number(toToken.priceUSD) : null;
 
   function choose(side: "from" | "to", t: BToken) {
@@ -660,7 +665,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
       <style>{`.ff-arb-amt, .ff-arb-amt:focus { outline: none !important; box-shadow: none !important; border: none !important; background: transparent !important; }`}</style>
       <div style={{ ...shell, width: "100%", maxWidth: 480, display: "flex", flexDirection: "column", gap: 8 }}>
         <div style={{ ...row, padding: "2px 4px 6px" }}>
-          <span style={{ fontSize: 20, fontWeight: 800, color: INK }}>Bridge</span>
+          <span style={{ fontSize: 20, fontWeight: 800, color: INK }}>{title}</span>
           <span style={{ fontSize: 16, fontWeight: 800, letterSpacing: "-0.01em" }}><span style={{ color: INK }}>Flow</span><span style={{ color: BLUE }}>Fi</span></span>
         </div>
 
@@ -753,14 +758,14 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
                 )}
               </div>
               <span style={{ fontSize: 18, fontWeight: 800, color: INK }}>
-                {step === "done" ? "Bridge successful" : step === "error" ? "Transfer not completed" : `Bridging ${result.token.symbol}…`}
+                {step === "done" ? `${title} successful` : step === "error" ? `${title} not completed` : `${verbing} ${result.token.symbol}…`}
               </span>
               {step !== "busy" && status && <span style={{ fontSize: 13, color: step === "error" ? "#B91C1C" : MUTED, textAlign: "center", lineHeight: 1.5 }}>{status.text}</span>}
               {step === "busy" && <span style={{ fontSize: 12.5, color: MUTED, textAlign: "center" }}>Keep this page open until it finishes.</span>}
               <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
                 {step === "done" ? <>
                   {stepLine("src", "Transaction confirmed", "done", result.srcLink)}
-                  {stepLine("dst", "Bridge completed", "done", result.dstLink)}
+                  {stepLine("dst", `${title} completed`, "done", result.dstLink)}
                   {stepLine("to", `Sent to wallet: ${short(result.to)}`, "done", undefined, (
                     <button type="button" aria-label="Copy address" onClick={() => { void navigator.clipboard?.writeText(result.to); setCopied(true); }}
                       style={{ border: "none", background: "transparent", cursor: "pointer", display: "flex", padding: 0, color: copied ? "#16A34A" : MUTED, fontSize: 12, fontWeight: 600 }}>
@@ -844,6 +849,14 @@ function Picker({ chains, initialChain, addrFor, onClose, onPick }: { chains: BC
   const [bals, setBals] = useState<Record<string, bigint>>({});
   const [q, setQ] = useState("");
   const [chainQ, setChainQ] = useState("");
+  const isMobile = useIsMobile();
+  const [chainView, setChainView] = useState(false); // phone: full chain list instead of tokens
+  const pickChain = (id: number) => { setChainId(id); setChainView(false); };
+  const allIcon = (sz: number) => (
+    <span style={{ width: sz, height: sz, flexShrink: 0, borderRadius: sz * 0.28, background: BLUE, display: "grid", gridTemplateColumns: "1fr 1fr", gap: sz * 0.1, padding: sz * 0.21, boxSizing: "border-box" }}>
+      {[0, 1, 2, 3].map((k) => <span key={k} style={{ background: "#FFFFFF", borderRadius: 2 }} />)}
+    </span>
+  );
   const byId = useMemo(() => new Map(chains.map((c) => [c.id, c])), [chains]);
   const popularIds = useMemo(() => [
     ...POPULAR.filter((id) => byId.has(id)),
@@ -907,7 +920,7 @@ function Picker({ chains, initialChain, addrFor, onClose, onPick }: { chains: BC
     </label>
   );
   const chainBtn = (c: BChain) => (
-    <button key={c.id} type="button" onClick={() => setChainId(c.id)} className={c.id === chainId ? "ff-pk-chain on" : "ff-pk-chain"} aria-pressed={c.id === chainId}
+    <button key={c.id} type="button" onClick={() => pickChain(c.id)} className={c.id === chainId ? "ff-pk-chain on" : "ff-pk-chain"} aria-pressed={c.id === chainId}
       style={{ font: "inherit", width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "9px 12px", borderRadius: 12, border: "none", cursor: "pointer", color: INK, fontSize: 15, fontWeight: c.id === chainId ? 700 : 600, textAlign: "left" }}>
       <Logo src={c.logoURI} alt={c.name} size={34} />
       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span>
@@ -949,40 +962,14 @@ function Picker({ chains, initialChain, addrFor, onClose, onPick }: { chains: BC
     );
   };
 
-  return (
-    <>
-      <style>{`
-        .ff-pk-row { background: transparent; transition: background 0.12s; }
-        .ff-pk-row:hover { background: #F2F4FB; }
-        .ff-pk-chain { background: transparent; transition: background 0.12s; }
-        .ff-pk-chain:hover { background: #EEF1FB; }
-        .ff-pk-chain.on { background: #E6EBFE; box-shadow: inset 3px 0 0 #3D5AF1; }
-        .ff-pk-group { background: #FFFFFF; border: 1px solid #ECEEF6; border-radius: 16px; padding: 4px; margin-bottom: 6px; }
-        .ff-pk-group > .ff-pk-row + .ff-pk-row { border-top: 1px solid #F0F1F7 !important; border-radius: 0 !important; }
-        .ff-pk-search:focus-within { border-color: #3D5AF1 !important; box-shadow: 0 0 0 3px rgba(61,90,241,0.12); }
-        @keyframes ff-pk-in { from { opacity: 0; transform: translate(-50%,-48%) scale(0.98); } to { opacity: 1; transform: translate(-50%,-50%) scale(1); } }
-      `}</style>
-      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(22,21,28,0.4)", backdropFilter: "blur(2px)" }} />
-      <div style={{ position: "fixed", zIndex: 41, top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: "min(840px, 95vw)", height: "min(660px, 88vh)", background: "#FFFFFF", borderRadius: 26, boxShadow: "0 40px 100px -24px rgba(22,21,28,0.5)", display: "flex", flexDirection: "column", overflow: "hidden", animation: "ff-pk-in 0.18s ease-out" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "20px 24px 16px" }}>
-          <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <FlowFiMark size={32} />
-            <span style={{ fontSize: 19, fontWeight: 800, letterSpacing: "-0.01em" }}><span style={{ color: INK }}>Flow</span><span style={{ color: BLUE }}>Fi</span></span>
-            <span style={{ width: 1, height: 22, background: LINE }} />
-            <span style={{ fontSize: 18, fontWeight: 700, color: INK }}>Select token</span>
-          </span>
-          <button type="button" onClick={onClose} aria-label="Close" style={{ border: "none", background: "transparent", cursor: "pointer", display: "flex", padding: 4 }}><X size={18} color={MUTED} /></button>
-        </div>
-        <div style={{ display: "flex", flex: 1, minHeight: 0, gap: 14, padding: "0 20px 20px" }}>
-          <div style={{ width: 250, flexShrink: 0, background: "#F7F8FD", border: "1px solid #ECEEF6", borderRadius: 18, padding: 12, display: "flex", flexDirection: "column", gap: 4, minHeight: 0 }}>
+  const chainPanel = (
+          <div style={{ width: isMobile ? "100%" : 250, flexShrink: 0, background: "#F7F8FD", border: "1px solid #ECEEF6", borderRadius: 18, padding: 12, display: "flex", flexDirection: "column", gap: 4, minHeight: 0, boxSizing: "border-box", flex: isMobile ? 1 : undefined }}>
             {searchBox(chainQ, setChainQ, "Search chains")}
             <div style={{ overflowY: "auto", flex: 1, marginTop: 4 }}>
               {!cq && (
-                <button type="button" onClick={() => setChainId(ALL)} className={chainId === ALL ? "ff-pk-chain on" : "ff-pk-chain"}
+                <button type="button" onClick={() => pickChain(ALL)} className={chainId === ALL ? "ff-pk-chain on" : "ff-pk-chain"}
                   style={{ font: "inherit", width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 12, border: "none", cursor: "pointer", color: INK, fontSize: 15, fontWeight: chainId === ALL ? 700 : 600, textAlign: "left" }}>
-                  <span style={{ width: 28, height: 28, borderRadius: 8, background: BLUE, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 3, padding: 6, boxSizing: "border-box" }}>
-                    {[0, 1, 2, 3].map((k) => <span key={k} style={{ background: "#FFFFFF", borderRadius: 2 }} />)}
-                  </span>
+                  {allIcon(28)}
                   <span style={{ flex: 1 }}>All chains</span>
                   {chainId === ALL && selTick}
                 </button>
@@ -999,6 +986,8 @@ function Picker({ chains, initialChain, addrFor, onClose, onPick }: { chains: BC
               </>}
             </div>
           </div>
+  );
+  const tokenPanel = (
           <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, gap: 8, background: "#F7F8FD", border: "1px solid #ECEEF6", borderRadius: 18, padding: 12 }}>
             {searchBox(q, setQ, "Search a token or paste address")}
             <div style={{ overflowY: "auto", flex: 1 }}>
@@ -1010,7 +999,66 @@ function Picker({ chains, initialChain, addrFor, onClose, onPick }: { chains: BC
               {rest.length > 0 && <div className="ff-pk-group">{rest.map(tokenRow)}</div>}
             </div>
           </div>
+  );
+  // Phone: chains as a sideways row of chips (plus "More" for the full list), tokens below at full width.
+  const cur = byId.get(chainId);
+  const chipChains = [...(cur && !popularIds.includes(cur.id) ? [cur] : []), ...popularIds.map((id) => byId.get(id)).filter((c): c is BChain => !!c)];
+  const chip = (key: string | number, on: boolean, icon: React.ReactNode, text: string, onClick: () => void) => (
+    <button key={key} type="button" onClick={onClick} aria-pressed={on}
+      style={{ font: "inherit", flexShrink: 0, display: "flex", alignItems: "center", gap: 7, padding: "7px 12px 7px 7px", borderRadius: 999, cursor: "pointer", fontSize: 13.5, fontWeight: 700, color: on ? BLUE : INK,
+        border: on ? `1.5px solid ${BLUE}` : "1px solid #E7E9F3", background: on ? "#EEF1FE" : "#FFFFFF" }}>
+      {icon}{text}
+    </button>
+  );
+  const chipRow = (
+    <div style={{ display: "flex", gap: 8, overflowX: "auto", padding: "2px 2px 4px", flexShrink: 0, scrollbarWidth: "none" }}>
+      {chip("all", chainId === ALL, allIcon(22), "All", () => setChainId(ALL))}
+      {chipChains.map((c) => chip(c.id, c.id === chainId, <Logo src={c.logoURI} alt={c.name} size={22} />, c.name, () => setChainId(c.id)))}
+      {chip("more", false, <span style={{ width: 22, height: 22, borderRadius: 99, background: "#F2F4FB", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><ChevronDown size={14} color={MUTED} /></span>, "More", () => setChainView(true))}
+    </div>
+  );
+
+  return (
+    <>
+      <style>{`
+        .ff-pk-row { background: transparent; transition: background 0.12s; }
+        .ff-pk-row:hover { background: #F2F4FB; }
+        .ff-pk-chain { background: transparent; transition: background 0.12s; }
+        .ff-pk-chain:hover { background: #EEF1FB; }
+        .ff-pk-chain.on { background: #E6EBFE; box-shadow: inset 3px 0 0 #3D5AF1; }
+        .ff-pk-group { background: #FFFFFF; border: 1px solid #ECEEF6; border-radius: 16px; padding: 4px; margin-bottom: 6px; }
+        .ff-pk-group > .ff-pk-row + .ff-pk-row { border-top: 1px solid #F0F1F7 !important; border-radius: 0 !important; }
+        .ff-pk-search:focus-within { border-color: #3D5AF1 !important; box-shadow: 0 0 0 3px rgba(61,90,241,0.12); }
+        @keyframes ff-pk-up { from { transform: translateY(30px); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
+        @keyframes ff-pk-in { from { opacity: 0; transform: translate(-50%,-48%) scale(0.98); } to { opacity: 1; transform: translate(-50%,-50%) scale(1); } }
+      `}</style>
+      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(22,21,28,0.4)", backdropFilter: "blur(2px)" }} />
+      <div style={isMobile
+        ? { position: "fixed", zIndex: 41, left: 0, right: 0, bottom: 0, height: "92vh", background: "#FFFFFF", borderRadius: "24px 24px 0 0", boxShadow: "0 -20px 60px -20px rgba(22,21,28,0.45)", display: "flex", flexDirection: "column", overflow: "hidden", animation: "ff-pk-up 0.2s ease-out" }
+        : { position: "fixed", zIndex: 41, top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: "min(840px, 95vw)", height: "min(660px, 88vh)", background: "#FFFFFF", borderRadius: 26, boxShadow: "0 40px 100px -24px rgba(22,21,28,0.5)", display: "flex", flexDirection: "column", overflow: "hidden", animation: "ff-pk-in 0.18s ease-out" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: isMobile ? "16px 16px 12px" : "20px 24px 16px" }}>
+          <span style={{ display: "flex", alignItems: "center", gap: isMobile ? 10 : 12 }}>
+            {isMobile && chainView ? (
+              <button type="button" onClick={() => setChainView(false)} aria-label="Back to tokens" style={{ border: "none", background: "transparent", cursor: "pointer", display: "flex", padding: 2 }}><ChevronRight size={22} color={INK} style={{ transform: "rotate(180deg)" }} /></button>
+            ) : <FlowFiMark size={isMobile ? 28 : 32} />}
+            {!isMobile && <>
+              <span style={{ fontSize: 19, fontWeight: 800, letterSpacing: "-0.01em" }}><span style={{ color: INK }}>Flow</span><span style={{ color: BLUE }}>Fi</span></span>
+              <span style={{ width: 1, height: 22, background: LINE }} />
+            </>}
+            <span style={{ fontSize: 18, fontWeight: 700, color: INK }}>{isMobile && chainView ? "Select chain" : "Select token"}</span>
+          </span>
+          <button type="button" onClick={onClose} aria-label="Close" style={{ border: "none", background: "transparent", cursor: "pointer", display: "flex", padding: 4 }}><X size={18} color={MUTED} /></button>
         </div>
+        {isMobile ? (
+          <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, gap: 10, padding: "0 12px 12px" }}>
+            {chainView ? chainPanel : <>{chipRow}{tokenPanel}</>}
+          </div>
+        ) : (
+          <div style={{ display: "flex", flex: 1, minHeight: 0, gap: 14, padding: "0 20px 20px" }}>
+            {chainPanel}
+            {tokenPanel}
+          </div>
+        )}
       </div>
     </>
   );

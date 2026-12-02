@@ -2,7 +2,8 @@ import { useState, useEffect } from "react";
 import { takeCopilotPrefill, clearCopilotPrefill, COPILOT_PREFILL_EVENT, type CopilotPrefill } from "../copilotPrefill";
 import { createPublicClient, createWalletClient, custom, http, erc20Abi, formatUnits, parseUnits, toHex, encodeFunctionData } from "viem";
 import type { EIP1193Provider } from "viem";
-import { ArrowDown, Check, ChevronDown } from "lucide-react";
+import { ArrowDown, Check, ChevronRight, Search, X } from "lucide-react";
+import FlowFiMark from "./FlowFiMark";
 import { receiptOrUnknown, TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice, friendlyTxError } from "./UnconfirmedTx";
 import { arcMainnet, ARC_MAINNET_CHAIN_ID, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { TokenIcon } from "./TokenIcon";
@@ -149,6 +150,7 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
   const unconfirmed = useUnconfirmedTx(address ? `swap-${address}` : null);
   const [tick, setTick] = useState(0);
   const [picker, setPicker] = useState<"from" | "to" | null>(null);
+  const [pq, setPq] = useState(""); // token picker search
   const [bals, setBals] = useState<Record<string, bigint>>({});
   // USD prices by token address, taken from De¹'s quotes (it returns them); kept so they don't flicker.
   const [px, setPx] = useState<Record<string, number>>({});
@@ -441,8 +443,18 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
   function pick(side: "from" | "to", i: number) {
     if (side === "from") { if (i === toIdx) setToIdx(fromIdx); setFromIdx(i); }
     else { if (i === fromIdx) setFromIdx(toIdx); setToIdx(i); }
-    setPicker(null); setStep("idle"); setMsg(null);
+    setPicker(null); setPq(""); setStep("idle"); setMsg(null);
   }
+
+  // Token with the Arc badge, same look as FlowFi Swap / Bridge.
+  const arcIcon = (symbol: string, size: number, ring: string) => (
+    <span style={{ position: "relative", display: "inline-flex", flexShrink: 0 }}>
+      <TokenIcon symbol={symbol} size={size} />
+      <span style={{ position: "absolute", right: -3, bottom: -3, border: `2px solid ${ring}`, borderRadius: 6, display: "inline-flex", background: ring }}>
+        <img src="/logos/arc.jpg" alt="Arc" width={14} height={14} style={{ borderRadius: 4, objectFit: "cover", display: "block" }} />
+      </span>
+    </span>
+  );
 
   const panel = (side: "from" | "to") => {
     const t = side === "from" ? from : to;
@@ -466,9 +478,14 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
           )}
         </div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-          <button type="button" disabled={step === "busy"} onClick={() => setPicker(picker === side ? null : side)}
-            style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px 7px 7px", borderRadius: 999, border: `1px solid ${LINE}`, background: "#FFFFFF", color: INK, fontSize: 15, fontWeight: 700, cursor: "pointer", flexShrink: 0, boxShadow: "0 2px 8px -4px rgba(22,21,28,0.15)" }}>
-            <TokenIcon symbol={t.symbol} size={26} /> {t.symbol} <ChevronDown size={16} color={MUTED} />
+          <button type="button" disabled={step === "busy"} onClick={() => { setPq(""); setPicker(side); }}
+            style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 12px 8px 8px", borderRadius: 999, border: "none", background: "#EAEDF8", color: INK, cursor: "pointer", flexShrink: 0, font: "inherit" }}>
+            {arcIcon(t.symbol, 34, "#EAEDF8")}
+            <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", lineHeight: 1.2 }}>
+              <span style={{ fontSize: 16, fontWeight: 700 }}>{t.symbol}</span>
+              <span style={{ fontSize: 12, color: MUTED }}>Arc</span>
+            </span>
+            <ChevronRight size={16} color={MUTED} />
           </button>
           {side === "from" ? (
             <input className="ff-bps-amt" type="text" inputMode="decimal" placeholder="0.00" value={amount} disabled={step === "busy"} aria-label={`${from.symbol} amount`}
@@ -487,28 +504,84 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
           <span>{usdText ?? ""}</span>
         </div>
 
-        {picker === side && (
-          <>
-            <div onClick={() => setPicker(null)} style={{ position: "fixed", inset: 0, zIndex: 20 }} />
-            <div style={{ position: "absolute", top: 76, left: 12, width: 240, zIndex: 21, background: "#FFFFFF", border: `1px solid ${LINE}`, borderRadius: 16, boxShadow: "0 18px 40px -12px rgba(22,21,28,0.25)", padding: 6 }}>
-              {TOKENS.map((o, i) => {
-                const sel = (side === "from" ? fromIdx : toIdx) === i;
-                return (
-                  <button key={o.symbol} type="button" onClick={() => pick(side, i)}
-                    style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 12, border: "none", background: sel ? "#EEF1FE" : "transparent", cursor: "pointer", color: INK, fontSize: 14, fontWeight: 600, textAlign: "left" }}>
-                    <TokenIcon symbol={o.symbol} size={26} />
-                    <span style={{ flex: 1 }}>{o.symbol}</span>
-                    {bals[o.symbol] !== undefined && <span style={{ fontSize: 12, color: MUTED, fontWeight: 500 }}>{fmt(bals[o.symbol], o)}</span>}
-                    {sel && <Check size={14} color={BLUE} />}
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        )}
       </div>
     );
   };
+
+  // Token picker: same window as FlowFi Swap / Bridge, Arc tokens only (Best price swaps on Arc).
+  const pickerModal = (() => {
+    if (!picker) return null;
+    const cur = picker === "from" ? fromIdx : toIdx;
+    const s = pq.trim().toLowerCase();
+    const rows = TOKENS.map((o, i) => ({ o, i })).filter(({ o }) => !s || o.symbol.toLowerCase().includes(s) || o.address.toLowerCase() === s);
+    const held = rows.filter(({ o }) => (bals[o.symbol] ?? 0n) > 0n);
+    const rest = rows.filter(({ o }) => !((bals[o.symbol] ?? 0n) > 0n));
+    const row = ({ o, i }: { o: Tok; i: number }) => {
+      const b = bals[o.symbol];
+      const v = b && b > 0n ? usdOf(b, o) : null;
+      return (
+        <button key={o.symbol} type="button" onClick={() => pick(picker, i)} className="ff-bp-row"
+          style={{ font: "inherit", width: "100%", display: "flex", alignItems: "center", gap: 14, padding: "10px 12px", borderRadius: 14, border: "none", cursor: "pointer", color: INK, textAlign: "left" }}>
+          {arcIcon(o.symbol, 42, "#FFFFFF")}
+          <span style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1, lineHeight: 1.3 }}>
+            <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 16, fontWeight: 700 }}>
+              {o.symbol}
+              {i === cur && <span style={{ width: 18, height: 18, borderRadius: 99, background: BLUE, display: "inline-flex", alignItems: "center", justifyContent: "center" }}><Check size={11} color="#FFFFFF" strokeWidth={3} /></span>}
+            </span>
+            <span style={{ fontSize: 12.5, color: MUTED }}>Arc</span>
+          </span>
+          {b !== undefined && b > 0n && (
+            <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", flexShrink: 0, lineHeight: 1.3 }}>
+              <span style={{ fontSize: 15, fontWeight: 700 }}>{fmt(b, o)} <span style={{ fontSize: 12.5, fontWeight: 600, color: MUTED }}>{o.symbol}</span></span>
+              {v && <span style={{ fontSize: 12.5, color: MUTED }}>{v}</span>}
+            </span>
+          )}
+        </button>
+      );
+    };
+    const close = () => { setPicker(null); setPq(""); };
+    return (
+      <>
+        <style>{`
+          .ff-bp-row { background: transparent; transition: background 0.12s; }
+          .ff-bp-row:hover { background: #F2F4FB; }
+          .ff-bp-group { background: #FFFFFF; border: 1px solid #ECEEF6; border-radius: 16px; padding: 4px; margin-bottom: 6px; }
+          .ff-bp-group > .ff-bp-row + .ff-bp-row { border-top: 1px solid #F0F1F7 !important; border-radius: 0 !important; }
+          .ff-bp-search:focus-within { border-color: #3D5AF1 !important; box-shadow: 0 0 0 3px rgba(61,90,241,0.12); }
+          @keyframes ff-bp-up { from { transform: translateY(30px); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
+          @keyframes ff-bp-in { from { opacity: 0; transform: translate(-50%,-48%) scale(0.98); } to { opacity: 1; transform: translate(-50%,-50%) scale(1); } }
+        `}</style>
+        <div onClick={close} style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(22,21,28,0.4)", backdropFilter: "blur(2px)" }} />
+        <div style={isMobile
+          ? { position: "fixed", zIndex: 41, left: 0, right: 0, bottom: 0, height: "80vh", background: "#FFFFFF", borderRadius: "24px 24px 0 0", boxShadow: "0 -20px 60px -20px rgba(22,21,28,0.45)", display: "flex", flexDirection: "column", overflow: "hidden", animation: "ff-bp-up 0.2s ease-out" }
+          : { position: "fixed", zIndex: 41, top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: "min(480px, 95vw)", height: "min(620px, 88vh)", background: "#FFFFFF", borderRadius: 26, boxShadow: "0 40px 100px -24px rgba(22,21,28,0.5)", display: "flex", flexDirection: "column", overflow: "hidden", animation: "ff-bp-in 0.18s ease-out" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: isMobile ? "16px 16px 12px" : "20px 24px 16px" }}>
+            <span style={{ display: "flex", alignItems: "center", gap: isMobile ? 10 : 12 }}>
+              <FlowFiMark size={isMobile ? 28 : 32} />
+              <span style={{ fontSize: 19, fontWeight: 800, letterSpacing: "-0.01em" }}><span style={{ color: INK }}>Flow</span><span style={{ color: BLUE }}>Fi</span></span>
+              <span style={{ width: 1, height: 22, background: LINE }} />
+              <span style={{ fontSize: 18, fontWeight: 700, color: INK }}>Select token</span>
+            </span>
+            <button type="button" onClick={close} aria-label="Close" style={{ border: "none", background: "transparent", cursor: "pointer", display: "flex", padding: 4 }}><X size={18} color={MUTED} /></button>
+          </div>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, gap: 8, margin: isMobile ? "0 12px 12px" : "0 20px 20px", background: "#F7F8FD", border: "1px solid #ECEEF6", borderRadius: 18, padding: 12 }}>
+            <label className="ff-bp-search" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", borderRadius: 14, background: "#FFFFFF", border: `1px solid ${LINE}`, flexShrink: 0 }}>
+              <Search size={17} color={MUTED} />
+              <input value={pq} onChange={(e) => setPq(e.target.value)} placeholder="Search a token or paste address" aria-label="Search a token"
+                style={{ font: "inherit", border: "none", outline: "none", background: "transparent", fontSize: 15, color: INK, width: "100%" }} />
+            </label>
+            <div style={{ overflowY: "auto", flex: 1 }}>
+              {rows.length === 0 && <div style={{ padding: 14, fontSize: 13, color: MUTED }}>No tokens found.</div>}
+              {held.length > 0 && <div style={{ fontSize: 15, fontWeight: 800, color: INK, padding: "6px 6px 8px" }}>Your tokens</div>}
+              {held.length > 0 && <div className="ff-bp-group">{held.map(row)}</div>}
+              {rest.length > 0 && <div style={{ fontSize: 15, fontWeight: 800, color: INK, padding: held.length > 0 ? "22px 6px 8px" : "6px 6px 8px", marginTop: held.length > 0 ? 6 : 0, borderTop: held.length > 0 ? `1px solid ${LINE}` : "none" }}>Tokens on Arc</div>}
+              {rest.length > 0 && <div className="ff-bp-group">{rest.map(row)}</div>}
+            </div>
+          </div>
+        </div>
+      </>
+    );
+  })();
 
   // Quotes: beside the form on desktop (like LI.FI's routes panel), inside it on mobile.
   const quotesBox = quotes.length > 0 ? (
@@ -581,6 +654,7 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
         Best price across KyberSwap, De¹, Uniswap and LI.FI on Arc. You sign every step in your own wallet.
       </p>
     </div>
+    {pickerModal}
     {!isMobile && quotesBox && (
       <div style={{ flex: "0 1 380px", width: "100%", maxWidth: 380, background: "#FFFFFF", border: `1px solid ${LINE}`, borderRadius: 28, padding: "1.1rem", boxShadow: "0 24px 60px -16px rgba(61,90,241,0.18)" }}>
         {quotesBox}
