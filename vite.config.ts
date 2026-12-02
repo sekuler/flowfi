@@ -69,6 +69,13 @@ export default defineConfig(({ mode }) => {
         rewrite: (p) => p.replace(/^\/api\/uniswap/, "/v1"),
         headers: { ...(env.UNISWAP_API_KEY ? { "x-api-key": env.UNISWAP_API_KEY } : {}), "x-universal-router-version": "2.1.2" },
       },
+      // Local only: Relay API with the API key added here, like api/lifi-proxy.js (?provider=relay) does in production.
+      "/api/relay": {
+        target: "https://api.relay.link",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/api\/relay/, ""),
+        headers: env.RELAY_API_KEY ? { "x-api-key": env.RELAY_API_KEY } : {},
+      },
       // Local only: CoinGecko prices (ticker, Home values). Production uses api/coingecko-proxy.js.
       "/api/coingecko-proxy": {
         target: "https://api.coingecko.com",

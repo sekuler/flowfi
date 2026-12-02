@@ -6,6 +6,7 @@ import { ArrowRight, Check } from "lucide-react";
 import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { EURC_LOGO } from "./tokenLogos";
 import { TokenIcon } from "./TokenIcon";
+import { SOURCE_CHAINS } from "./NativeCctpBridge";
 import { BridgeKit } from "@circle-fin/bridge-kit";
 import { createKitAdapter } from "../kitAdapter";
 import { isUserRejection, friendlyTxError } from "./UnconfirmedTx";
@@ -439,7 +440,9 @@ export default function NativeEurcBridge({ address, provider }: { address: strin
           const on = i === srcIdx;
           return (
             <button key={s.key} type="button" disabled={busy || unfinished} onClick={() => setSrcIdx(i)} aria-pressed={on}
-              style={{ height: 44, borderRadius: 12, border: on ? `1.5px solid ${BLUE}` : `1px solid ${LINE}`, background: on ? "#EEF1FE" : "#FFFFFF", color: on ? BLUE : INK, fontSize: 14, fontWeight: 600, cursor: busy || unfinished ? "not-allowed" : "pointer" }}>
+              style={{ height: 44, borderRadius: 12, border: on ? `1.5px solid ${BLUE}` : `1px solid ${LINE}`, background: on ? "#EEF1FE" : "#FFFFFF", color: on ? BLUE : INK, fontSize: 14, fontWeight: 600, cursor: busy || unfinished ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+              {/* Same chain logos as the Native USDC tab. */}
+              {SOURCE_CHAINS.find((c) => c.key === s.key)?.logo && <img src={SOURCE_CHAINS.find((c) => c.key === s.key)!.logo} alt="" width={20} height={20} style={{ borderRadius: 999 }} />}
               {s.name}
             </button>
           );

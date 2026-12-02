@@ -1,0 +1,238 @@
+import { createPublicClient, createWalletClient, custom, defineChain, fallback, http, type EIP1193Provider } from "viem";
+import { createClient, executeRoute, type Route, type RouteExtended } from "@lifi/sdk";
+import { EthereumProvider } from "@lifi/sdk-provider-ethereum";
+import { SolanaProvider } from "@lifi/sdk-provider-solana";
+import { BitcoinProvider } from "@lifi/sdk-provider-bitcoin";
+import { getSolanaWallet, bitcoinWalletClient } from "./multiWallets";
+import { trackLifiRoute } from "../txTracking";
+import { ARC_MAINNET_CHAIN_ID } from "../chains";
+
+// Sends the route picked in FlowFi's own bridge list (AnyRouteBridge).
+// Safety: every transaction must go to a contract the source itself publishes for that chain
+// (LI.FI's diamond, Relay's router/approval/depository contracts). Anything else is stopped before the wallet sees it.
+// Token approvals are checked the same way: the token must be the one being sent and the spender a known contract.
+
+export type ChainMeta = { id: number; name: string; chainType?: string; metamask?: { chainId?: string; chainName?: string; nativeCurrency?: { name: string; symbol: string; decimals: number }; rpcUrls?: string[]; blockExplorerUrls?: string[] } };
+export type ExecUpdate = { text: string; hash?: string; explorer?: string };
+
+const APPROVE_SELECTOR = "0x095ea7b3";
+const lc = (s: string) => s.toLowerCase();
+const SAFETY_STOP = "This route didn't pass our safety check. Nothing was sent. Please pick another route.";
+
+function rpcUrl(chain?: ChainMeta) {
+  if (chain?.id === ARC_MAINNET_CHAIN_ID) return `${window.location.origin}/api/rpc-proxy?network=mainnet`;
+  return chain?.metamask?.rpcUrls?.[0];
+}
+export function explorerTx(chain: ChainMeta | undefined, hash: string) {
+  const base = chain?.metamask?.blockExplorerUrls?.[0];
+  return base ? `${base.replace(/\/+$/, "")}/tx/${hash}` : undefined;
+}
+
+// ---------- known contracts ----------
+
+let lifiDiamonds: Promise<Set<string>> | null = null;
+function loadLifiDiamonds(): Promise<Set<string>> {
+  lifiDiamonds ??= fetch("/api/lifi-proxy/chains?chainTypes=EVM").then((r) => r.json())
+    .then((d) => new Set<string>((d?.chains ?? []).map((c: { diamondAddress?: string }) => c.diamondAddress).filter(Boolean).map(lc)))
+    .catch(() => { lifiDiamonds = null; return new Set<string>(); });
+  return lifiDiamonds;
+}
+
+let relayChains: Promise<Map<number, Set<string>>> | null = null;
+function collectAddresses(v: unknown, out: Set<string>) {
+  if (typeof v === "string") { if (/^0x[0-9a-fA-F]{40}$/.test(v)) out.add(lc(v)); return; }
+  if (Array.isArray(v)) { v.forEach((x) => collectAddresses(x, out)); return; }
+  if (v && typeof v === "object") Object.values(v).forEach((x) => collectAddresses(x, out));
+}
+// Relay's own chain list: its contracts (router, approval proxy, receiver, ...), depository and solver addresses per chain.
+function loadRelayContracts(): Promise<Map<number, Set<string>>> {
+  relayChains ??= fetch("/api/relay/chains").then((r) => r.json()).then((d) => {
+    const m = new Map<number, Set<string>>();
+    for (const c of d?.chains ?? []) {
+      const s = new Set<string>();
+      collectAddresses(c?.contracts, s);
+      collectAddresses(c?.protocol, s);
+      collectAddresses(c?.solverAddresses, s);
+      m.set(Number(c?.id), s);
+    }
+    return m;
+  }).catch(() => { relayChains = null; return new Map<number, Set<string>>(); });
+  return relayChains;
+}
+
+// ---------- wallet helpers ----------
+
+async function switchTo(provider: EIP1193Provider, chain: ChainMeta) {
+  const hex = `0x${chain.id.toString(16)}`;
+  const cur = (await provider.request({ method: "eth_chainId" })) as string;
+  if (Number(cur) === chain.id) return;
+  try {
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex }] });
+  } catch (e) {
+    if ((e as { code?: number })?.code !== 4902 || !chain.metamask) throw e;
+    const m = chain.metamask;
+    await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: hex, chainName: m.chainName ?? chain.name, nativeCurrency: m.nativeCurrency, rpcUrls: m.rpcUrls, blockExplorerUrls: m.blockExplorerUrls }] as never });
+  }
+}
+
+function walletFor(provider: EIP1193Provider, address: string, chain?: ChainMeta) {
+  // LI.FI's SDK needs the client to know its chain; built from LI.FI's own chain data.
+  const c = chain ? defineChain({
+    id: chain.id, name: chain.name,
+    nativeCurrency: chain.metamask?.nativeCurrency ?? { name: "ETH", symbol: "ETH", decimals: 18 },
+    rpcUrls: { default: { http: [rpcUrl(chain) ?? ""] } },
+  }) : undefined;
+  return createWalletClient({ account: address as `0x${string}`, chain: c, transport: custom(provider) });
+}
+
+async function currentChain(provider: EIP1193Provider, byId: Map<number, ChainMeta>) {
+  const id = Number((await provider.request({ method: "eth_chainId" })) as string);
+  return byId.get(id);
+}
+
+// ---------- LI.FI ----------
+
+// Solana RPC for LI.FI's SDK (same setting the widget uses); Arc through FlowFi's own proxy.
+export function lifiRpcUrls(): Record<number, string[]> {
+  const urls: Record<number, string[]> = { [ARC_MAINNET_CHAIN_ID]: [`${window.location.origin}/api/rpc-proxy?network=mainnet`] };
+  const sol = import.meta.env.VITE_SOLANA_RPC as string | undefined;
+  if (sol) urls[1151111081099710] = [sol];
+  return urls;
+}
+
+// EVM wallet: the app's connected wallet. Solana/Bitcoin: the wallets connected in the bridge form (multiWallets.ts).
+export async function runLifi(route: Route, evm: { provider: EIP1193Provider; address: string } | null, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void): Promise<RouteExtended> {
+  const byId = new Map(chains.map((c) => [c.id, c]));
+  const evmSource = (byId.get(route.fromChainId)?.chainType ?? "EVM") === "EVM";
+  // The contract check covers every EVM transaction and approval. Solana and Bitcoin transactions are
+  // built by LI.FI and signed in the user's own wallet, exactly as in the LI.FI widget.
+  const diamonds = evmSource ? await loadLifiDiamonds() : new Set<string>();
+  if (evmSource && !diamonds.size) throw new Error(SAFETY_STOP);
+  if (evmSource && !evm) throw new Error("Connect your wallet first.");
+  const fromToken = lc(route.fromToken.address);
+
+  const client = createClient({
+    integrator: "flowfi",
+    apiUrl: `${window.location.origin}/api/lifi-proxy`,
+    rpcUrls: lifiRpcUrls(),
+    providers: [
+      ...(evm ? [EthereumProvider({
+        getWalletClient: async () => walletFor(evm.provider, evm.address, await currentChain(evm.provider, byId)),
+        switchChain: async (id: number) => { const c = byId.get(id); if (c) await switchTo(evm.provider, c); return walletFor(evm.provider, evm.address, c); },
+        disableMessageSigning: true, // plain approve + send only, every step visible in the wallet
+      })] : []),
+      SolanaProvider({ getWallet: async () => getSolanaWallet() }),
+      BitcoinProvider({ getWalletClient: bitcoinWalletClient }),
+    ],
+  });
+
+  const done = await executeRoute(client, route, {
+    updateTransactionRequestHook: async (tx) => {
+      // LI.FI's SDK runs this hook for every chain. Solana (base64) and Bitcoin (PSBT) transactions carry no
+      // EVM calldata; they are built by LI.FI and signed in the user's own wallet, as in the widget.
+      // Anything with EVM calldata ("0x...") must go to LI.FI's diamond, with or without an EVM source chain.
+      const isEvmTx = tx.requestType === "approve" || (tx.data ?? "").startsWith("0x") || !!tx.to;
+      if (!isEvmTx) return {};
+      if (!diamonds.size) for (const d of await loadLifiDiamonds()) diamonds.add(d);
+      const to = lc(tx.to ?? "");
+      if (tx.requestType === "approve") {
+        const data = (tx.data ?? "").toLowerCase();
+        const spender = data.startsWith(APPROVE_SELECTOR) ? `0x${data.slice(34, 74)}` : "";
+        if (to !== fromToken || !diamonds.has(spender)) throw new Error(SAFETY_STOP);
+      } else if (!diamonds.has(to)) {
+        throw new Error(SAFETY_STOP);
+      }
+      return {};
+    },
+    updateRouteHook: (r) => {
+      for (const s of r.steps) {
+        const acts = s.execution?.actions ?? [];
+        const a = acts[acts.length - 1];
+        if (!a) continue;
+        const c = byId.get(a.chainId ?? route.fromChainId);
+        const hash = a.txHash;
+        const text = a.status === "ACTION_REQUIRED" ? "Confirm in your wallet..."
+          : a.type === "SET_ALLOWANCE" || a.type === "CHECK_ALLOWANCE" ? "Approving the token..."
+          : a.type === "RECEIVING_CHAIN" ? "Waiting for the funds to arrive..."
+          : a.status === "DONE" ? "Done." : "Sending...";
+        // LI.FI gives a ready explorer link for every chain (Solana and Bitcoin included).
+        const link = (a as { txLink?: string }).txLink;
+        onUpdate({ text, hash, explorer: link ?? (hash ? explorerTx(c, hash) : undefined) });
+      }
+    },
+  });
+  // FlowFi's own volume counter (EVM txs are also seen by the wallet wrapper; the server counts each hash once).
+  trackLifiRoute(done);
+  return done;
+}
+
+// ---------- Relay ----------
+
+type RelayItem = { status?: string; data?: { to?: string; data?: string; value?: string; chainId?: number }; check?: { endpoint?: string } };
+type RelayStep = { id?: string; kind?: string; items?: RelayItem[]; data?: RelayItem["data"]; status?: string; check?: RelayItem["check"] };
+
+export async function freshRelayQuote(body: Record<string, unknown>) {
+  const r = await fetch("/api/relay/quote/v3", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => null);
+  if (!r.ok || !d?.steps) throw new Error(d?.message ? `Relay: ${d.message}` : "Relay could not quote this right now.");
+  return d as { steps: RelayStep[]; details?: { currencyOut?: { amount?: string } } };
+}
+
+export async function runRelay(quote: { steps: RelayStep[] }, fromToken: string, provider: EIP1193Provider, address: string, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void) {
+  const known = await loadRelayContracts();
+  const byId = new Map(chains.map((c) => [c.id, c]));
+  let statusEndpoint: string | undefined;
+  let lastHash: string | undefined;
+  let lastChain: ChainMeta | undefined;
+
+  for (const step of quote.steps) {
+    // Newer responses put the transaction on the step itself, older ones inside items[].
+    const items: RelayItem[] = step.items ?? (step.data ? [{ status: step.status, data: step.data, check: step.check }] : []);
+    for (const item of items) {
+      if (item.status === "complete") continue;
+      if (step.kind !== "transaction" || !item.data?.to || !item.data.chainId) throw new Error("This Relay route needs a signature step FlowFi doesn't support yet. Pick another route.");
+      const { to, data = "0x", value = "0", chainId } = item.data;
+      const allowed = known.get(chainId);
+      if (!allowed?.size) throw new Error(SAFETY_STOP);
+      const isApprove = data.toLowerCase().startsWith(APPROVE_SELECTOR);
+      if (isApprove) {
+        const spender = `0x${data.toLowerCase().slice(34, 74)}`;
+        if (lc(to) !== lc(fromToken) || !allowed.has(spender)) throw new Error(SAFETY_STOP);
+      } else if (!allowed.has(lc(to))) {
+        throw new Error(SAFETY_STOP);
+      }
+
+      const chain = byId.get(chainId);
+      if (!chain) throw new Error("Unknown chain in the Relay route.");
+      await switchTo(provider, chain);
+      onUpdate({ text: isApprove ? "Approve the token in your wallet..." : "Confirm the transfer in your wallet..." });
+      const hash = await walletFor(provider, address).sendTransaction({
+        chain: null, account: address as `0x${string}`,
+        to: to as `0x${string}`, data: data as `0x${string}`, value: BigInt(value),
+      });
+      lastHash = hash; lastChain = chain;
+      onUpdate({ text: isApprove ? "Approving..." : "Sending...", hash, explorer: explorerTx(chain, hash) });
+      // Every RPC LI.FI lists for this chain, with fallback (Arc: FlowFi's own proxy).
+      const rpcs = chain.id === ARC_MAINNET_CHAIN_ID ? [rpcUrl(chain)!] : (chain.metamask?.rpcUrls ?? []);
+      if (rpcs.length) {
+        const r = await createPublicClient({ transport: fallback(rpcs.map((u) => http(u))) }).waitForTransactionReceipt({ hash, timeout: 180_000 }).catch(() => null);
+        if (r?.status === "reverted") throw new Error("The transaction reverted. Nothing was sent.");
+      }
+      if (item.check?.endpoint) statusEndpoint = item.check.endpoint;
+    }
+  }
+
+  // Follow the transfer until Relay says it's delivered (or failed), up to 15 minutes.
+  if (!statusEndpoint) return;
+  const done = { text: "Waiting for the funds to arrive...", hash: lastHash, explorer: lastHash ? explorerTx(lastChain, lastHash) : undefined };
+  onUpdate(done);
+  const until = Date.now() + 15 * 60_000;
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 4000));
+    const s = await fetch(`/api/relay${statusEndpoint}`).then((r) => r.json()).catch(() => null);
+    const st = String(s?.status ?? "").toLowerCase();
+    if (st === "success") return;
+    if (st === "failure" || st === "refund") throw new Error(st === "refund" ? "Relay refunded the transfer to your wallet." : "Relay could not complete the transfer.");
+  }
+  throw new Error("Still processing. Check your wallet on the destination chain in a few minutes.");
+}

@@ -1,79 +1,16 @@
-import { useState, useEffect, useRef, useMemo, lazy, Suspense } from "react";
-import { LiFiWidget, ChainType, WidgetEvent, useWidgetEvents, type WidgetConfig, type FormState } from "@lifi/widget";
-import { trackLifiRoute, useTxFeature } from "../txTracking";
-import LifiWalletSync, { useLifiWalletConfig } from "./LifiWalletSync";
-import { EthereumProvider } from "@lifi/widget-provider-ethereum";
-import { SolanaProvider } from "@lifi/widget-provider-solana";
-import { BitcoinProvider } from "@lifi/widget-provider-bitcoin";
+import { useState, useEffect, lazy, Suspense } from "react";
+import { useTxFeature } from "../txTracking";
 import type { EIP1193Provider } from "viem";
 import NativeCctpBridge, { SOURCE_CHAINS } from "./NativeCctpBridge";
 import NativeEurcBridge from "./NativeEurcBridge";
 // Loaded only when the Sui tab is opened, so the Sui SDK never slows down the rest of the app.
 const SuiCctpBridge = lazy(() => import("./SuiCctpBridge"));
 import ArcTokenStrip from "./ArcTokenStrip";
+import AnyRouteBridge, { type BridgeToPick } from "./AnyRouteBridge";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 import { takeCopilotPrefill, clearCopilotPrefill, COPILOT_PREFILL_EVENT, type CopilotPrefill } from "../copilotPrefill";
 
-const ARC_MAINNET_USDC = "0x3600000000000000000000000000000000000000";
-const BASE_CHAIN_ID = 8453;
-const NATIVE_TOKEN_ADDRESS = "0x0000000000000000000000000000000000000000";
-
-
-const lifiWidgetConfig: WidgetConfig = {
-  integrator: "flowfi",
-  // EVM, Solana and Bitcoin wallets can be connected side by side (e.g. MetaMask + Backpack), Relay-style.
-  providers: [EthereumProvider(), SolanaProvider(), BitcoinProvider()],
-  fromChain: BASE_CHAIN_ID,
-  fromToken: NATIVE_TOKEN_ADDRESS,
-  toChain: ARC_MAINNET_CHAIN_ID,
-  toToken: ARC_MAINNET_USDC,
-  routePriority: "FASTEST",
-  sdkConfig: {
-    // LI.FI calls go through FlowFi's server, which adds the API key (it is never in the browser).
-    apiUrl: `${window.location.origin}/api/lifi-proxy`,
-    rpcUrls: {
-      5042: [`${window.location.origin}/api/rpc-proxy?network=mainnet`],
-      99901: ["https://rpc.elysium.kinetiq.xyz"],
-      ...(import.meta.env.VITE_SOLANA_RPC ? { 1151111081099710: [import.meta.env.VITE_SOLANA_RPC] } : {}),
-    },
-  },
-  chains: {
-    types: { allow: [ChainType.EVM, ChainType.SVM, ChainType.UTXO] },
-  },
-  theme: {
-    colorSchemes: {
-      light: { palette: { primary: { main: "#3D5AF1" } } },
-    },
-    shape: {
-      borderRadius: 16,
-    },
-    container: {
-      border: "1px solid #E7E4DD",
-      borderRadius: 24,
-      boxShadow: "0 24px 60px -16px rgba(61,90,241,0.18)",
-    },
-    components: {
-      MuiInputCard: {
-        styleOverrides: {
-          root: {
-            border: "none",
-            boxShadow: "none",
-          },
-        },
-      },
-    },
-  },
-  appearance: "light",
-};
-
 export default function MainnetBridge({ address, provider }: { address?: string; provider?: EIP1193Provider }) {
-  // Report completed LI.FI routes to FlowFi's own volume counter (see src/txTracking.ts).
-  const widgetEvents = useWidgetEvents();
-  useEffect(() => {
-    const onDone = (route: unknown) => trackLifiRoute(route);
-    widgetEvents.on(WidgetEvent.RouteExecutionCompleted, onDone);
-    return () => { widgetEvents.off(WidgetEvent.RouteExecutionCompleted, onDone); };
-  }, [widgetEvents]);
   const [mode, setMode] = useState<"cctp" | "lifi" | "eurc" | "sui">(() => {
     try {
       return sessionStorage.getItem("flowfi-bridge-mode") === "cctp" ? "cctp" : "lifi";
@@ -97,27 +34,16 @@ export default function MainnetBridge({ address, provider }: { address?: string;
     window.addEventListener(COPILOT_PREFILL_EVENT, onFill);
     return () => window.removeEventListener(COPILOT_PREFILL_EVENT, onFill);
   }, []);
+  const [toPick, setToPick] = useState<BridgeToPick | null>(null);
   const copilotSource = copilotFill ? SOURCE_CHAINS.find((c) => c.key === copilotFill.fromChain) : undefined;
   const [rotatingIdx, setRotatingIdx] = useState(0);
-  const formRef = useRef<FormState | null>(null);
 
   useEffect(() => {
     const interval = setInterval(() => setRotatingIdx((i) => (i + 1) % SOURCE_CHAINS.length), 2200);
     return () => clearInterval(interval);
   }, []);
 
-  // "wide": routes panel beside the form. The wrapper is 900px so that panel fits without sideways scroll.
-  // Height is capped to the screen (LI.FI theme.container.maxHeight); past that the widget scrolls inside itself.
   const [infoOpen, setInfoOpen] = useState(false);
-  const widgetConfig = useMemo<WidgetConfig>(() => ({
-    ...lifiWidgetConfig,
-    ...(copilotSource && copilotFill
-      ? { fromChain: copilotSource.chain.id, fromToken: copilotSource.usdc, toChain: ARC_MAINNET_CHAIN_ID, toToken: ARC_MAINNET_USDC, fromAmount: copilotFill.amount }
-      : {}),
-    variant: "wide",
-    theme: { ...lifiWidgetConfig.theme, container: { ...lifiWidgetConfig.theme?.container, maxHeight: "max(520px, calc(100vh - 190px))" } },
-  }), [copilotSource, copilotFill]);
-  const syncedWidgetConfig = useLifiWalletConfig(widgetConfig, provider);
 
   return (
     <div style={{ position: "relative", maxWidth: 900, margin: "0 auto", padding: "1rem 0.75rem 1.5rem" }}>
@@ -158,7 +84,7 @@ export default function MainnetBridge({ address, provider }: { address?: string;
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 4, padding: 4, background: "rgba(255,255,255,0.85)", border: "1px solid #E7E4DD", borderRadius: 24, width: "fit-content", maxWidth: "100%" }}>
           {([
-            { k: "lifi", t: "Any token", sub: "Swap and bridge via LI.FI" },
+            { k: "lifi", t: "Any token", sub: "Best route, any chain" },
             { k: "cctp", t: "Native USDC", sub: "1:1 via Circle CCTP" },
             { k: "eurc", t: "EURC & cirBTC", sub: "1:1 via Circle CCTP" },
             { k: "sui", t: "USDC from Sui", sub: "1:1 via Circle CCTP" },
@@ -210,27 +136,15 @@ export default function MainnetBridge({ address, provider }: { address?: string;
             </div>
           )}
 
+          {/* FlowFi's own bridge: one route list from several sources (LI.FI, direct Relay), see AnyRouteBridge.tsx. */}
           {mode === "lifi" && (
             <>
-              {/* The amount input's focus outline turned out to be the browser's
-                  own default :focus ring, not a MUI component -- theme.components
-                  (MuiInputCard above) can't reach that, so it's force-removed here
-                  with plain CSS scoped to this wrapper only. */}
-              <style>{`
-                .lifi-widget-wrap input:focus {
-                  outline: none !important;
-                  box-shadow: none !important;
-                }
-              `}</style>
-              <div className="lifi-widget-wrap" style={{ maxWidth: 900, margin: "0 auto" }}>
-                <div style={{ maxWidth: 480, margin: "0 auto" }}>
-                  <ArcTokenStrip chainId={ARC_MAINNET_CHAIN_ID} label="Bridge into"
-                    onPick={(t) => formRef.current?.setFieldValue("toToken", t.address, { setUrlSearchParam: false })} />
-                </div>
-                <LifiWalletSync provider={provider} address={address} config={syncedWidgetConfig}>
-                  <LiFiWidget key={`default-${copilotFill?.n ?? "none"}`} integrator="flowfi" config={syncedWidgetConfig} formRef={formRef} />
-                </LifiWalletSync>
+              <div style={{ maxWidth: 880, margin: "0 auto" }}>
+                <ArcTokenStrip chainId={ARC_MAINNET_CHAIN_ID} label="Bridge into"
+                  onPick={(t) => setToPick((p) => ({ address: t.address, n: (p?.n ?? 0) + 1 }))} />
               </div>
+              <AnyRouteBridge address={address} provider={provider} toPick={toPick}
+                prefill={copilotSource && copilotFill ? { fromChainId: copilotSource.chain.id, fromToken: copilotSource.usdc, amount: copilotFill.amount, n: copilotFill.n } : null} />
             </>
           )}
         </>

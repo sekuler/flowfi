@@ -50,6 +50,12 @@ const ratelimit = redis
 const UNISWAP_ORIGIN = 'https://trade-api.gateway.uniswap.org/v1';
 const UNISWAP_ALLOWED = ['/quote', '/swap'];
 
+// Relay API (Bridge route list). Same reason as Uniswap: the 12-function cap.
+// vercel.json rewrites /api/relay/<path> to ?provider=relay&path=<path>.
+// Only quote (POST), the chain list and transfer status (GET) are reachable, and RELAY_API_KEY stays server-side.
+const RELAY_ORIGIN = 'https://api.relay.link';
+const RELAY_ALLOWED = [['POST', '/quote/v3'], ['GET', '/chains'], ['GET', '/intents/status/v3']];
+
 async function readBody(req) {
   if (req.body !== undefined && req.body !== null) {
     return typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
@@ -129,6 +135,35 @@ module.exports = async function handler(req, res) {
     } catch (error) {
       console.error('zerion-proxy error:', error?.message);
       return res.status(502).json({ message: 'Unavailable.' });
+    }
+  }
+
+  if (req.query.provider === 'relay') {
+    const relayKey = process.env.RELAY_API_KEY;
+    if (!RELAY_ALLOWED.some(([m, p]) => m === method && p === path)) return res.status(400).json({ message: 'Unsupported Relay endpoint.' });
+    if (!relayKey) return res.status(503).json({ message: 'Relay quotes are not configured.' });
+    try {
+      const body = method === 'POST' ? await readBody(req) : undefined;
+      if (body && Buffer.byteLength(body) > MAX_BODY_BYTES) return res.status(413).json({ message: 'Request too large.' });
+      // GET keeps the caller's query (e.g. ?requestId=...), minus our own routing params.
+      const q = new URLSearchParams(new URL(req.url || '/', 'https://flowfi.invalid').search);
+      q.delete('path'); q.delete('provider');
+      const qs = method === 'GET' && q.toString() ? `?${q}` : '';
+      const upstream = await fetch(`${RELAY_ORIGIN}${path}${qs}`, {
+        method,
+        headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), Accept: 'application/json', 'x-api-key': relayKey },
+        body,
+        signal: AbortSignal.timeout(20000),
+      });
+      const text = await upstream.text();
+      res.status(upstream.status);
+      res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.send(text);
+    } catch (error) {
+      if (error?.status === 413) return res.status(413).json({ message: 'Request too large.' });
+      console.error('relay-proxy error:', error?.message);
+      return res.status(502).json({ message: 'Quote service unavailable. Please try again.' });
     }
   }
 

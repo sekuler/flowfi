@@ -9,6 +9,10 @@
       "destination": "/api/lifi-proxy?provider=uniswap&path=:path*"
     },
     {
+      "source": "/api/relay/:path*",
+      "destination": "/api/lifi-proxy?provider=relay&path=:path*"
+    },
+    {
       "source": "/api/lifi-proxy/:path*",
       "destination": "/api/lifi-proxy?path=:path*"
     }
