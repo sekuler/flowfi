@@ -971,7 +971,7 @@ function AppInner() {
 <Suspense fallback={<div role="status" aria-label="Loading" style={{ padding: "3rem 0", display: "flex", justifyContent: "center" }}><FlowFiMark size={44} loading /></div>}>
 {tab === "home" && wallet && <CopilotHomeMainnet address={wallet.address} balances={mainnetBalances} onNavigate={(t) => setTab(t)} provider={wallet.provider} />}
 
-            {tab === "mainnetbridge" && <MainnetBridge address={wallet?.address} provider={wallet?.provider} />}
+            {tab === "mainnetbridge" && <MainnetBridge address={wallet?.address} provider={wallet?.provider} onConnect={() => setShowConnectModal(true)} />}
             {tab === "mainnetswap" && <MainnetSwap address={wallet?.address} provider={wallet?.provider} onConnect={() => setShowConnectModal(true)} />}
             {tab === "dashboard" && wallet && <Dashboard address={wallet.address} balances={balances} />}
             {tab === "mainnethistory" && wallet && <TxHistoryMainnet address={wallet.address} />}

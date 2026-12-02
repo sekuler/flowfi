@@ -203,7 +203,7 @@ function Logo({ src, alt, size }: { src?: string; alt: string; size: number }) {
 export type BridgePrefill = { fromChainId: number; fromToken: string; amount: string; n: number };
 export type BridgeToPick = { address: string; n: number };
 
-export default function AnyRouteBridge({ address, provider, prefill, toPick }: { address?: string; provider?: EIP1193Provider; prefill?: BridgePrefill | null; toPick?: BridgeToPick | null }) {
+export default function AnyRouteBridge({ address, provider, prefill, toPick, onConnect }: { address?: string; provider?: EIP1193Provider; prefill?: BridgePrefill | null; toPick?: BridgeToPick | null; onConnect?: () => void }) {
   const [chains, setChains] = useState<BChain[]>([]);
   const [fromChain, setFromChain] = useState(BASE_CHAIN_ID);
   const [toChain, setToChain] = useState(ARC_MAINNET_CHAIN_ID);
@@ -430,7 +430,8 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick }: {
   // A Solana/Bitcoin wallet that is still missing is connected right from the main button.
   const needWallet: { type: VmType; receive: boolean } | null =
     !fromAddr ? { type: fromType, receive: false } : !toAddr ? { type: toType, receive: true } : null;
-  const canConnect = !!needWallet && needWallet.type !== "EVM";
+  // Solana/Bitcoin wallets connect here; the EVM wallet through the app's own connect window (onConnect).
+  const canConnect = !!needWallet && (needWallet.type !== "EVM" || !!onConnect);
   const evmNeeded = fromType === "EVM" && !(provider && address);
   const canSend = !needWallet && !evmNeeded && !!sel && amountIn > 0n && !tooMuch && step !== "busy";
   const cta = needWallet ? (needWallet.type === "EVM" ? "Connect your wallet" : `Connect ${VM_NAME[needWallet.type]} wallet${needWallet.receive ? " to receive" : ""}`)
@@ -517,7 +518,10 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick }: {
       <button type="button" onClick={() => setWalletModal(type)}
         style={{ font: "inherit", border: "none", background: "transparent", cursor: "pointer", color: BLUE, fontWeight: 700, padding: 0 }}>Connect {VM_NAME[type]} wallet</button>
     );
-    return <span style={{ color: MUTED }}>Not connected</span>;
+    return onConnect ? (
+      <button type="button" onClick={onConnect}
+        style={{ font: "inherit", border: "none", background: "transparent", cursor: "pointer", color: BLUE, fontWeight: 700, padding: 0 }}>Connect wallet</button>
+    ) : <span style={{ color: MUTED }}>Not connected</span>;
   };
 
   const card = { background: "#F5F7FF", borderRadius: 18, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 10 } as const;
@@ -794,7 +798,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick }: {
 
         {isMobile && routesPanel}
 
-        {step === "idle" && <button type="button" onClick={canConnect ? () => setWalletModal(needWallet!.type) : send} disabled={!canConnect && !canSend}
+        {step === "idle" && <button type="button" onClick={canConnect ? () => (needWallet!.type === "EVM" ? onConnect?.() : setWalletModal(needWallet!.type)) : send} disabled={!canConnect && !canSend}
           style={{ font: "inherit", height: 56, borderRadius: 16, border: "none", background: canConnect || canSend ? BLUE : "#E4E6EF", color: canConnect || canSend ? "#FFFFFF" : "#8A8798", fontSize: 17, fontWeight: 700, cursor: canConnect || canSend ? "pointer" : "not-allowed", boxShadow: canConnect || canSend ? "0 10px 24px -10px rgba(61,90,241,0.6)" : "none" }}>
           {cta}
         </button>}

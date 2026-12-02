@@ -10,7 +10,7 @@ import AnyRouteBridge, { type BridgeToPick } from "./AnyRouteBridge";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 import { takeCopilotPrefill, clearCopilotPrefill, COPILOT_PREFILL_EVENT, type CopilotPrefill } from "../copilotPrefill";
 
-export default function MainnetBridge({ address, provider }: { address?: string; provider?: EIP1193Provider }) {
+export default function MainnetBridge({ address, provider, onConnect }: { address?: string; provider?: EIP1193Provider; onConnect?: () => void }) {
   const [mode, setMode] = useState<"cctp" | "lifi" | "eurc" | "sui">(() => {
     try {
       return sessionStorage.getItem("flowfi-bridge-mode") === "cctp" ? "cctp" : "lifi";
@@ -143,7 +143,7 @@ export default function MainnetBridge({ address, provider }: { address?: string;
                 <ArcTokenStrip chainId={ARC_MAINNET_CHAIN_ID} label="Bridge into"
                   onPick={(t) => setToPick((p) => ({ address: t.address, n: (p?.n ?? 0) + 1 }))} />
               </div>
-              <AnyRouteBridge address={address} provider={provider} toPick={toPick}
+              <AnyRouteBridge address={address} provider={provider} toPick={toPick} onConnect={onConnect}
                 prefill={copilotSource && copilotFill ? { fromChainId: copilotSource.chain.id, fromToken: copilotSource.usdc, amount: copilotFill.amount, n: copilotFill.n } : null} />
             </>
           )}
