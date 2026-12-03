@@ -6,7 +6,7 @@ import { useIsMobile } from "../useIsMobile";
 import { TOKEN_LOGO } from "./TokenIcon";
 import FlowFiMark from "./FlowFiMark";
 import type { Route } from "@lifi/sdk";
-import { runLifi, runRelay, freshRelayQuote, type ChainMeta, type ExecUpdate } from "./bridgeExec";
+import { runLifi, runRelay, freshRelayQuote, runEco, freshEcoQuote, ecoBody, type ChainMeta, type ExecUpdate, type EcoRequest } from "./bridgeExec";
 import { useSolanaWallet, useBitcoinWallet, listSolanaWallets, listBitcoinWallets, connectSolana, connectBitcoin, disconnectSolana, disconnectBitcoin, type WalletOption } from "./multiWallets";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 
@@ -75,7 +75,7 @@ async function loadTokens(chainId: number): Promise<BToken[]> {
   return list;
 }
 
-export type RouteRow = { id: string; source: "lifi" | "relay"; name: string; logo?: string; out: bigint; minOut?: bigint; gasUsd?: number; feesUsd?: number; steps?: { name: string; logo?: string }[]; secs?: number; tools: string[]; raw: unknown };
+export type RouteRow = { id: string; source: "lifi" | "relay" | "eco"; name: string; logo?: string; out: bigint; minOut?: bigint; gasUsd?: number; feesUsd?: number; steps?: { name: string; logo?: string }[]; secs?: number; tools: string[]; raw: unknown };
 
 // A dollar amount from an API field that may come as a number or a numeric string.
 const num = (v: unknown): number | undefined => {
@@ -164,6 +164,43 @@ async function relayQuote(from: BToken, to: BToken, amountIn: bigint, address: s
       })(),
       steps: [{ name: "Relay" }],
       tools: ["relay"], raw: d,
+    };
+  } catch { return null; }
+}
+
+// Eco Routes: direct quote (EVM <-> EVM). Logo: public/logos/eco.jpg (letter badge if the file is missing).
+const ECO_LOGO = "/logos/eco.jpg";
+// Eco v1 quote (docs.eco.com/routes-api/v1/quotes): time = steps[].estimatedDurationSec; fees[] = { amount (base units),
+// token { chainId, address, decimals } }. No USD in the response, so a fee is priced with LI.FI's price of the same token
+// (the token being sent or received); if any fee can't be priced, the fee stays unknown ("—") instead of a guess.
+async function ecoQuote(req: EcoRequest, priced: BToken[], signal: AbortSignal): Promise<RouteRow | null> {
+  try {
+    const r = await fetch("/api/eco/v1/quotes", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(ecoBody(req)) });
+    const d = await r.json();
+    const amt = d?.destination?.amountOut;
+    if (!r.ok || typeof amt !== "string" || !d?.execution?.transaction) return null;
+    return {
+      id: "eco", source: "eco", name: "Eco", logo: ECO_LOGO,
+      out: BigInt(amt),
+      minOut: typeof d?.destination?.minAmountOut === "string" ? BigInt(d.destination.minAmountOut) : undefined,
+      secs: (() => {
+        const t = (Array.isArray(d?.steps) ? d.steps : []).map((st: { estimatedDurationSec?: unknown }) => st?.estimatedDurationSec).filter((v: unknown): v is number => typeof v === "number");
+        return t.length ? t.reduce((a: number, b: number) => a + b, 0) : undefined;
+      })(),
+      feesUsd: (() => {
+        const fees: { amount?: string; token?: { chainId?: number; address?: string; decimals?: number | null } }[] = Array.isArray(d?.fees) ? d.fees : [];
+        let total = 0;
+        for (const f of fees) {
+          const t = priced.find((x) => x.chainId === f.token?.chainId && same(x.address, f.token?.address ?? ""));
+          const px = num(t?.priceUSD);
+          const dec = typeof f.token?.decimals === "number" ? f.token.decimals : t?.decimals;
+          if (!t || px === undefined || dec === undefined || typeof f.amount !== "string") return undefined;
+          total += Number(formatUnits(BigInt(f.amount), dec)) * px;
+        }
+        return total;
+      })(),
+      steps: [{ name: "Eco", logo: ECO_LOGO }],
+      tools: ["eco"], raw: d,
     };
   } catch { return null; }
 }
@@ -339,19 +376,23 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
     if (isRefresh) setRefreshing(true); else setLoadingRoutes(true);
     const ctrl = new AbortController();
     const timer = setTimeout(async () => {
-      const [lifi, relay] = await Promise.all([
+      const evmPair = fromType === "EVM" && toType === "EVM";
+      const [lifi, relay, eco] = await Promise.all([
         lifiRoutes(fromToken, toToken, amountIn, fromAddr, toAddr, ctrl.signal),
-        fromType === "EVM" && toType === "EVM" && fromAddr ? relayQuote(fromToken, toToken, amountIn, fromAddr, ctrl.signal) : Promise.resolve(null),
+        evmPair && fromAddr ? relayQuote(fromToken, toToken, amountIn, fromAddr, ctrl.signal) : Promise.resolve(null),
+        evmPair && fromAddr && toAddr ? ecoQuote({ fromChainId: fromToken.chainId, fromToken: fromToken.address, amount: amountIn.toString(), funder: fromAddr, toChainId: toToken.chainId, toToken: toToken.address, recipient: toAddr }, [fromToken, toToken], ctrl.signal) : Promise.resolve(null),
       ]);
       if (ctrl.signal.aborted) return;
       if (relay && !relay.logo) { await loadRelayLogo(); if (ctrl.signal.aborted) return; relay.logo = relayLogo; }
       if (relay?.steps?.[0]) relay.steps[0].logo = relay.logo;
       // Direct Relay always beats Relay through LI.FI (no LI.FI fee), so the LI.FI copy is hidden when we have it.
-      const rows = [...(relay ? lifi.filter((r) => !r.tools.includes("relay")) : lifi), ...(relay ? [relay] : [])];
+      // Same for Eco: LI.FI's own Eco route (if it has one) is hidden when the direct quote is there.
+      const viaLifi = lifi.filter((r) => !(relay && r.tools.includes("relay")) && !(eco && r.tools.some((t) => t.startsWith("eco"))));
+      const rows = [...viaLifi, ...(relay ? [relay] : []), ...(eco ? [eco] : [])];
       setRoutes(rows);
       setLoadingRoutes(false); setRefreshing(false);
       if (!rows.length) setRouteNote("No route found for this pair and amount.");
-      else if (fromType === "EVM" && toType === "EVM" && !fromAddr) setRouteNote("Connect your wallet to also see Relay's price.");
+      else if (fromType === "EVM" && toType === "EVM" && !fromAddr) setRouteNote("Connect your wallet to also see Relay and Eco prices.");
     }, 600);
     return () => { clearTimeout(timer); ctrl.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -395,7 +436,16 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
       });
     };
     try {
-      if (sel.source === "relay") {
+      if (sel.source === "eco") {
+        if (!provider || !address) throw new Error("Connect your wallet first.");
+        const req: EcoRequest = { fromChainId: fromToken.chainId, fromToken: fromToken.address, amount: amountIn.toString(), funder: address, toChainId: toToken.chainId, toToken: toToken.address, recipient: to };
+        // Fresh quote right before sending; stop if the price got worse than what was shown (0.5% margin).
+        const q = await freshEcoQuote(req);
+        const out = BigInt(q.destination?.amountOut ?? "0");
+        if (out < (sel.out * 995n) / 1000n) { setStep("error"); setStatus({ text: "Eco's price changed. Review the routes again." }); setTick((t) => t + 1); return; }
+        await runEco(q, req, provider, address, chains, push);
+        setResult({ token: tok, chain: dstChain, amount: out, final: false, srcLink, to });
+      } else if (sel.source === "relay") {
         if (!provider || !address) throw new Error("Connect your wallet first.");
         // Fresh quote right before sending; stop if the price got worse than what was shown (0.5% margin).
         const q = await freshRelayQuote({

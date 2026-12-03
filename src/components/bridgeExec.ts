@@ -1,4 +1,4 @@
-import { createPublicClient, createWalletClient, custom, defineChain, fallback, http, type EIP1193Provider } from "viem";
+import { createPublicClient, createWalletClient, custom, defineChain, encodeFunctionData, erc20Abi, fallback, http, type EIP1193Provider } from "viem";
 import { createClient, executeRoute, type Route, type RouteExtended } from "@lifi/sdk";
 import { EthereumProvider } from "@lifi/sdk-provider-ethereum";
 import { SolanaProvider } from "@lifi/sdk-provider-solana";
@@ -233,6 +233,108 @@ export async function runRelay(quote: { steps: RelayStep[] }, fromToken: string,
     const st = String(s?.status ?? "").toLowerCase();
     if (st === "success") return;
     if (st === "failure" || st === "refund") throw new Error(st === "refund" ? "Relay refunded the transfer to your wallet." : "Relay could not complete the transfer.");
+  }
+  throw new Error("Still processing. Check your wallet on the destination chain in a few minutes.");
+}
+
+// ---------- Eco Routes (API v1, docs.eco.com/routes/integrate/api) ----------
+
+export type EcoQuote = {
+  id?: string; expiresAt?: number; intentHash?: string | null;
+  source?: { chainId?: number; token?: string; amount?: string; funder?: string };
+  destination?: { chainId?: number; token?: string; amountOut?: string; minAmountOut?: string; recipient?: string };
+  steps?: { intents?: { intentHash?: string | null; role?: string }[] }[];
+  execution?: { transaction?: { type?: string; chainId?: number; to?: string; data?: string; value?: string }; intent?: { reward?: { tokens?: { token: string; amount: string }[] } } };
+};
+export type EcoRequest = { fromChainId: number; fromToken: string; amount: string; funder: string; toChainId: number; toToken: string; recipient: string };
+
+export function ecoBody(r: EcoRequest) {
+  return {
+    type: "exact-in",
+    source: { chainId: r.fromChainId, token: r.fromToken, amount: r.amount, funder: r.funder },
+    destination: { chainId: r.toChainId, token: r.toToken, recipient: r.recipient },
+    slippage: 0.005,
+    dappId: "flowfi",
+  };
+}
+
+export async function freshEcoQuote(r: EcoRequest): Promise<EcoQuote> {
+  const res = await fetch("/api/eco/v1/quotes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ecoBody(r)) });
+  const d = await res.json().catch(() => null);
+  if (!res.ok || !d?.execution?.transaction) throw new Error("Eco could not quote this right now.");
+  return d as EcoQuote;
+}
+
+// Eco's own chain list: the Portal contract each live chain uses.
+let ecoPortals: Promise<Map<number, string>> | null = null;
+function loadEcoPortals(): Promise<Map<number, string>> {
+  ecoPortals ??= fetch("/api/eco/v1/chains").then((r) => r.json()).then((d) => {
+    const m = new Map<number, string>();
+    for (const c of d?.chains ?? []) if (c?.status === "live" && typeof c?.contracts?.portal === "string") m.set(Number(c.chainId), lc(c.contracts.portal));
+    return m;
+  }).catch(() => { ecoPortals = null; return new Map<number, string>(); });
+  return ecoPortals;
+}
+
+export async function runEco(q: EcoQuote, req: EcoRequest, provider: EIP1193Provider, address: string, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void) {
+  const tx = q.execution?.transaction;
+  const portal = (await loadEcoPortals()).get(req.fromChainId);
+  // The quote must be exactly what was asked (chains, tokens, amount, wallets) and the transaction must go to Eco's Portal.
+  const ok = !!tx && !!portal && tx.type === "evm" && tx.chainId === req.fromChainId && !!tx.to && lc(tx.to) === portal && !!tx.data
+    && q.source?.chainId === req.fromChainId && lc(q.source?.token ?? "") === lc(req.fromToken) && q.source?.amount === req.amount
+    && lc(q.source?.funder ?? "") === lc(req.funder)
+    && q.destination?.chainId === req.toChainId && lc(q.destination?.token ?? "") === lc(req.toToken) && lc(q.destination?.recipient ?? "") === lc(req.recipient);
+  if (!ok || !tx?.to || !tx.data) throw new Error(SAFETY_STOP);
+  const rewardTokens = q.execution?.intent?.reward?.tokens ?? [];
+  if (rewardTokens.some((t) => lc(t.token) !== lc(req.fromToken))) throw new Error(SAFETY_STOP);
+
+  const byId = new Map(chains.map((c) => [c.id, c]));
+  const chain = byId.get(req.fromChainId);
+  if (!chain) throw new Error("Unknown chain in the Eco route.");
+  await switchTo(provider, chain);
+  const rpcs = chain.id === ARC_MAINNET_CHAIN_ID ? [rpcUrl(chain)!] : (chain.metamask?.rpcUrls ?? []);
+  const pc = rpcs.length ? createPublicClient({ transport: fallback(rpcs.map((u) => http(u))) }) : null;
+  const wallet = walletFor(provider, address);
+  const expired = () => typeof q.expiresAt === "number" && q.expiresAt * 1000 < Date.now() + 10_000;
+
+  // Approve the Portal for exactly what the intent takes, only if the current allowance is short.
+  for (const t of rewardTokens) {
+    const need = BigInt(t.amount);
+    const have = pc ? await pc.readContract({ address: t.token as `0x${string}`, abi: erc20Abi, functionName: "allowance", args: [address as `0x${string}`, tx.to as `0x${string}`] }).catch(() => 0n) : 0n;
+    if (have >= need) continue;
+    onUpdate({ text: "Approve the token in your wallet..." });
+    const hash = await wallet.sendTransaction({
+      chain: null, account: address as `0x${string}`, to: t.token as `0x${string}`,
+      data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [tx.to as `0x${string}`, need] }),
+    });
+    onUpdate({ text: "Approving...", hash, explorer: explorerTx(chain, hash) });
+    const r = pc ? await pc.waitForTransactionReceipt({ hash, timeout: 180_000 }).catch(() => null) : null;
+    if (r?.status === "reverted") throw new Error("The approval reverted. Nothing was sent.");
+  }
+  if (expired()) throw new Error("Eco's price expired. Review the routes again.");
+
+  onUpdate({ text: "Confirm the transfer in your wallet..." });
+  const hash = await wallet.sendTransaction({
+    chain: null, account: address as `0x${string}`,
+    to: tx.to as `0x${string}`, data: tx.data as `0x${string}`, value: BigInt(tx.value ?? "0"),
+  });
+  onUpdate({ text: "Sending...", hash, explorer: explorerTx(chain, hash) });
+  const r = pc ? await pc.waitForTransactionReceipt({ hash, timeout: 180_000 }).catch(() => null) : null;
+  if (r?.status === "reverted") throw new Error("The transaction reverted. Nothing was sent.");
+
+  // Track the delivery intent: the quote's intentHash, or the last intent in the route (multi-intent routes).
+  const intents = (q.steps ?? []).flatMap((s) => s.intents ?? []).filter((i) => i.intentHash);
+  const intentHash = q.intentHash ?? intents[intents.length - 1]?.intentHash;
+  if (!intentHash) return;
+  onUpdate({ text: "Waiting for the funds to arrive...", hash, explorer: explorerTx(chain, hash) });
+  const until = Date.now() + 15 * 60_000;
+  while (Date.now() < until) {
+    await new Promise((res) => setTimeout(res, 4000));
+    const s = await fetch(`/api/eco/v1/intents/status?intentHash=${intentHash}`).then((x) => x.json()).catch(() => null);
+    const st = String(s?.results?.[0]?.status ?? "").toLowerCase();
+    if (st === "filled" || st === "settled") return;
+    if (st === "refunded") throw new Error("Eco refunded the transfer to your wallet.");
+    if (st === "failed" || st === "expired" || st === "refundable") throw new Error("Eco could not complete the transfer. Your funds can be refunded to your wallet.");
   }
   throw new Error("Still processing. Check your wallet on the destination chain in a few minutes.");
 }

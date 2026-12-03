@@ -56,6 +56,11 @@ const UNISWAP_ALLOWED = ['/quote', '/swap'];
 const RELAY_ORIGIN = 'https://api.relay.link';
 const RELAY_ALLOWED = [['POST', '/quote/v3'], ['GET', '/chains'], ['GET', '/intents/status/v3']];
 
+// Eco Routes API v1 (Bridge route list), same pattern: /api/eco/<path> -> ?provider=eco&path=<path>.
+// Only quote (POST), chains, tokens and intent status (GET); ECO_API_KEY stays server-side.
+const ECO_ORIGIN = 'https://api.eco.com';
+const ECO_ALLOWED = [['POST', '/v1/quotes'], ['GET', '/v1/chains'], ['GET', '/v1/tokens'], ['GET', '/v1/intents/status']];
+
 async function readBody(req) {
   if (req.body !== undefined && req.body !== null) {
     return typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
@@ -135,6 +140,34 @@ module.exports = async function handler(req, res) {
     } catch (error) {
       console.error('zerion-proxy error:', error?.message);
       return res.status(502).json({ message: 'Unavailable.' });
+    }
+  }
+
+  if (req.query.provider === 'eco') {
+    const ecoKey = process.env.ECO_API_KEY;
+    if (!ECO_ALLOWED.some(([m, p]) => m === method && p === path)) return res.status(400).json({ message: 'Unsupported Eco endpoint.' });
+    if (!ecoKey) return res.status(503).json({ message: 'Eco quotes are not configured.' });
+    try {
+      const body = method === 'POST' ? await readBody(req) : undefined;
+      if (body && Buffer.byteLength(body) > MAX_BODY_BYTES) return res.status(413).json({ message: 'Request too large.' });
+      const q = new URLSearchParams(new URL(req.url || '/', 'https://flowfi.invalid').search);
+      q.delete('path'); q.delete('provider');
+      const qs = method === 'GET' && q.toString() ? `?${q}` : '';
+      const upstream = await fetch(`${ECO_ORIGIN}${path}${qs}`, {
+        method,
+        headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), Accept: 'application/json', 'x-api-key': ecoKey },
+        body,
+        signal: AbortSignal.timeout(20000),
+      });
+      const text = await upstream.text();
+      res.status(upstream.status);
+      res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.send(text);
+    } catch (error) {
+      if (error?.status === 413) return res.status(413).json({ message: 'Request too large.' });
+      console.error('eco-proxy error:', error?.message);
+      return res.status(502).json({ message: 'Quote service unavailable. Please try again.' });
     }
   }
 

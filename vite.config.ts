@@ -76,6 +76,13 @@ export default defineConfig(({ mode }) => {
         rewrite: (p) => p.replace(/^\/api\/relay/, ""),
         headers: env.RELAY_API_KEY ? { "x-api-key": env.RELAY_API_KEY } : {},
       },
+      // Local only: Eco Routes API with the API key added here, like api/lifi-proxy.js (?provider=eco) does in production.
+      "/api/eco": {
+        target: "https://api.eco.com",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/api\/eco/, ""),
+        headers: env.ECO_API_KEY ? { "x-api-key": env.ECO_API_KEY } : {},
+      },
       // Local only: CoinGecko prices (ticker, Home values). Production uses api/coingecko-proxy.js.
       "/api/coingecko-proxy": {
         target: "https://api.coingecko.com",
