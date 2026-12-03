@@ -1,0 +1,249 @@
+// FlowFi Agent API: best swap price on Arc, sold to AI agents per request over x402 (USDC on Arc).
+// Payments are settled by Circle's Facilitator Service. No user funds are touched: the API only returns quotes.
+import http from "node:http";
+import { randomBytes } from "node:crypto";
+import { keccak256, toBytes, toHex, parseUnits, formatUnits, getAddress } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+
+// ---------- config ----------
+const PORT = Number(process.env.PORT || 8402);
+const TESTNET = process.env.NETWORK !== "mainnet"; // payments: Arc testnet unless NETWORK=mainnet
+const CHAIN_ID = TESTNET ? 5042002 : 5042;
+const NETWORK = `eip155:${CHAIN_ID}`;
+const USDC = "0x3600000000000000000000000000000000000000"; // same address on Arc mainnet and testnet
+const PRICE = process.env.PRICE_ATOMIC || "10000"; // 0.01 USDC (6 decimals)
+const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
+const FACILITATOR = "https://api.circle.com/v1/facilitator/x402";
+const CIRCLE_API_KEY = process.env.CIRCLE_API_KEY || ""; // mainnet
+const seller = privateKeyToAccount(process.env.SELLER_PRIVATE_KEY);
+const PAY_TO = getAddress(process.env.PAY_TO);
+if (seller.address !== PAY_TO) throw new Error("SELLER_PRIVATE_KEY does not belong to PAY_TO");
+
+// Quote sources (all Arc mainnet liquidity; the payment network is separate).
+const ARC_MAINNET = 5042;
+const KYBER_API = "https://aggregator-api.kyberswap.com/arc/api/v1";
+const KYBER_ROUTER = "0x6131b5fae19ea4f9d964eac0408e4408b66337b5";
+const DE1_API = "https://open-api.de1.exchange/v4/arc";
+const DE1_ROUTER = "0x6352a56caadc4f1e25cd6c75970fa768a3304e64";
+const LIFI_API = "https://li.quest/v1";
+const UNI_API = "https://trade-api.gateway.uniswap.org/v1";
+const QUOTE_ADDRESS = "0x000000000000000000000000000000000000dEaD";
+const TOKENS = {
+  USDC: { address: "0x3600000000000000000000000000000000000000", decimals: 6 },
+  EURC: { address: "0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1", decimals: 6 },
+  CIRBTC: { address: "0x171A4217b86A807A64eB94757Db6849fb4bDbAA0", decimals: 8 },
+  USYC: { address: "0x8a5D989Bbb96929F689B0200f435f53dA42bF490", decimals: 6 },
+};
+const SYMBOL = { USDC: "USDC", EURC: "EURC", CIRBTC: "cirBTC", USYC: "USYC" };
+
+// ---------- helpers ----------
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
+const unb64 = (s) => JSON.parse(Buffer.from(s, "base64").toString("utf8"));
+const timeout = (ms) => AbortSignal.timeout(ms);
+
+function send(res, status, body, headers = {}) {
+  res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*",
+    "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE", ...headers });
+  res.end(JSON.stringify(body));
+}
+
+// Simple per-IP limit so nobody can burn the upstream quote APIs.
+const hits = new Map();
+function limited(ip) {
+  const now = Date.now();
+  const arr = (hits.get(ip) || []).filter((t) => now - t < 60000);
+  arr.push(now); hits.set(ip, arr);
+  return arr.length > 30;
+}
+
+// ---------- quotes ----------
+async function kyber(from, to, amt) {
+  try {
+    const r = await fetch(`${KYBER_API}/routes?tokenIn=${from.address}&tokenOut=${to.address}&amountIn=${amt}&gasInclude=true&excludeRFQSources=true`,
+      { headers: { "x-client-id": "flowfi" }, signal: timeout(8000) });
+    const d = await r.json();
+    const rs = d?.data?.routeSummary;
+    if (!r.ok || !rs?.amountOut || String(d.data.routerAddress).toLowerCase() !== KYBER_ROUTER) return null;
+    return { source: "KyberSwap", out: BigInt(rs.amountOut) };
+  } catch { return null; }
+}
+async function de1(from, to, amt) {
+  try {
+    const q = new URLSearchParams({ inTokenAddress: from.address, outTokenAddress: to.address, amountDecimals: amt.toString(),
+      gasPriceDecimals: "160000000000", slippage: "0.5" });
+    const r = await fetch(`${DE1_API}/quote?${q}`, { signal: timeout(8000) });
+    const d = await r.json();
+    if (!r.ok || d?.code !== 200 || !d?.data?.outAmount || String(d.data.exchange).toLowerCase() !== DE1_ROUTER) return null;
+    return { source: "De¹", out: BigInt(d.data.outAmount) };
+  } catch { return null; }
+}
+async function lifi(from, to, amt) {
+  try {
+    const q = new URLSearchParams({ fromChain: String(ARC_MAINNET), toChain: String(ARC_MAINNET), fromToken: from.address, toToken: to.address,
+      fromAmount: amt.toString(), fromAddress: QUOTE_ADDRESS, integrator: "flowfi", slippage: "0.005" });
+    const headers = process.env.LIFI_API_KEY ? { "x-lifi-api-key": process.env.LIFI_API_KEY } : {};
+    const r = await fetch(`${LIFI_API}/quote?${q}`, { headers, signal: timeout(10000) });
+    const d = await r.json();
+    if (!r.ok || !d?.estimate?.toAmount) return null;
+    return { source: "LI.FI", out: BigInt(d.estimate.toAmount) };
+  } catch { return null; }
+}
+async function uniswap(from, to, amt) {
+  if (!process.env.UNISWAP_API_KEY) return null;
+  try {
+    const r = await fetch(`${UNI_API}/quote`, {
+      method: "POST", signal: timeout(10000),
+      headers: { "Content-Type": "application/json", "x-api-key": process.env.UNISWAP_API_KEY, "x-universal-router-version": "2.1.2" },
+      body: JSON.stringify({ type: "EXACT_INPUT", amount: amt.toString(), tokenIn: from.address, tokenOut: to.address,
+        tokenInChainId: String(ARC_MAINNET), tokenOutChainId: String(ARC_MAINNET), swapper: QUOTE_ADDRESS,
+        slippageTolerance: 0.5, routingPreference: "BEST_PRICE", protocols: ["V2", "V3", "V4"] }),
+    });
+    const d = await r.json();
+    if (!r.ok || d?.routing !== "CLASSIC" || !d?.quote?.output?.amount) return null;
+    return { source: "Uniswap", out: BigInt(d.quote.output.amount) };
+  } catch { return null; }
+}
+
+function parseQuery(url) {
+  const f = (url.searchParams.get("from") || "").toUpperCase();
+  const t = (url.searchParams.get("to") || "").toUpperCase();
+  const a = url.searchParams.get("amount") || "";
+  if (!TOKENS[f] || !TOKENS[t] || f === t) return { error: `from/to must be two different tokens of: ${Object.values(SYMBOL).join(", ")}` };
+  if (!/^\d+(\.\d+)?$/.test(a) || Number(a) <= 0 || Number(a) > 1e9) return { error: "amount must be a positive number, e.g. 100" };
+  let amt;
+  try { amt = parseUnits(a, TOKENS[f].decimals); } catch { return { error: "amount has too many decimals" }; }
+  return { f, t, a, amt };
+}
+
+async function bestQuote({ f, t, a, amt }) {
+  const from = TOKENS[f], to = TOKENS[t];
+  const all = (await Promise.all([kyber(from, to, amt), de1(from, to, amt), lifi(from, to, amt), uniswap(from, to, amt)])).filter(Boolean);
+  if (!all.length) return null;
+  all.sort((x, y) => (y.out > x.out ? 1 : y.out < x.out ? -1 : 0));
+  const fmt = (q) => ({ source: q.source, amountOut: formatUnits(q.out, to.decimals), amountOutRaw: q.out.toString() });
+  return {
+    chain: "Arc mainnet", chainId: ARC_MAINNET,
+    from: SYMBOL[f], to: SYMBOL[t], amountIn: a,
+    best: fmt(all[0]), quotes: all.map(fmt),
+    validForSeconds: 30, timestamp: new Date().toISOString(),
+  };
+}
+
+// ---------- x402 ----------
+function requirements(resourceUrl) {
+  return {
+    scheme: "exact", network: NETWORK, amount: PRICE, asset: USDC, payTo: PAY_TO, maxTimeoutSeconds: 60,
+    extra: { name: "USDC", version: "2", assetTransferMethod: "eip3009" },
+  };
+}
+function paymentRequired(resourceUrl, error = "Payment required") {
+  return {
+    x402Version: 2, error,
+    resource: { url: resourceUrl, description: "Best swap price on Arc across KyberSwap, De¹, Uniswap and LI.FI", mimeType: "application/json" },
+    accepts: [requirements(resourceUrl)],
+  };
+}
+
+async function sellerProof(purpose, method, body) {
+  const issuedAt = Math.floor(Date.now() / 1000), expiresAt = issuedAt + 300;
+  const nonce = toHex(randomBytes(32));
+  const signature = await seller.signTypedData({
+    domain: { name: "Circle Facilitator Seller Request", version: "1", chainId: CHAIN_ID },
+    types: { SellerRequest: [
+      { name: "purpose", type: "string" }, { name: "method", type: "string" }, { name: "bodyHash", type: "bytes32" },
+      { name: "network", type: "string" }, { name: "payTo", type: "address" }, { name: "nonce", type: "bytes32" },
+      { name: "issuedAt", type: "uint64" }, { name: "expiresAt", type: "uint64" } ] },
+    primaryType: "SellerRequest",
+    message: { purpose, method, bodyHash: keccak256(toBytes(body)), network: NETWORK, payTo: PAY_TO, nonce,
+      issuedAt: BigInt(issuedAt), expiresAt: BigInt(expiresAt) },
+  });
+  const env = { version: 1, signature, network: NETWORK, payTo: PAY_TO, nonce, issuedAt, expiresAt };
+  return Buffer.from(JSON.stringify(env)).toString("base64url");
+}
+
+async function facilitator(purpose, method, path, body = "") {
+  const headers = { "Facilitator-Seller-Proof": await sellerProof(purpose, method, body) };
+  if (method === "POST") headers["Content-Type"] = "application/json";
+  if (CIRCLE_API_KEY) headers.Authorization = `Bearer ${CIRCLE_API_KEY}`;
+  const r = await fetch(`${FACILITATOR}${path}`, { method, headers, body: method === "POST" ? body : undefined, signal: timeout(20000) });
+  const text = await r.text();
+  let json; try { json = JSON.parse(text); } catch { json = { raw: text }; }
+  return { status: r.status, json };
+}
+
+// Returns { ok, tx, payer } once Circle reports the payment completed; never serves on "pending".
+async function settle(paymentPayload, req) {
+  const body = JSON.stringify({ x402Version: 2, paymentPayload, paymentRequirements: req });
+  const s = await facilitator("settle", "POST", "/settle", body);
+  if (s.json?.success) return { ok: true, tx: s.json.transaction, payer: s.json.payer };
+  const st = s.json?.extensions?.["settlement-status"];
+  if (s.json?.errorReason === "settlement_pending" && st?.paymentId) {
+    for (let i = 0; i < 8; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      // GET status: body is empty, so bodyHash = keccak256 of an empty string.
+      const p = await facilitator("status", "GET", `/status/${encodeURIComponent(st.paymentId)}`, "");
+      if (p.json?.status === "completed") return { ok: true, tx: p.json.transaction, payer: p.json.payer };
+      if (p.json?.status === "failed") return { ok: false, reason: p.json.reason || "failed" };
+    }
+    return { ok: false, pending: true, reason: "settlement_pending" };
+  }
+  console.error("settle rejected:", s.status, JSON.stringify(s.json));
+  return { ok: false, reason: s.json?.errorReason || s.json?.message || `facilitator_${s.status}` };
+}
+
+function checkPayload(p, req) {
+  const a = p?.accepted || {};
+  const auth = p?.payload?.authorization || {};
+  if (p?.x402Version !== 2) return "x402Version must be 2";
+  if (a.scheme !== req.scheme || a.network !== req.network || String(a.amount) !== req.amount) return "payment does not match requirements";
+  if (String(a.asset).toLowerCase() !== USDC || String(a.payTo).toLowerCase() !== PAY_TO.toLowerCase()) return "wrong asset or payTo";
+  if (String(auth.to || "").toLowerCase() !== PAY_TO.toLowerCase() || String(auth.value) !== req.amount) return "authorization does not match";
+  return null;
+}
+
+// ---------- routes ----------
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, PUBLIC_URL);
+    const ip = req.headers["x-forwarded-for"]?.split(",")[0].trim() || req.socket.remoteAddress;
+    if (req.method === "OPTIONS") return send(res, 204, {}, { "Access-Control-Allow-Headers": "PAYMENT-SIGNATURE, Content-Type" });
+    if (url.pathname === "/health") return send(res, 200, { ok: true, network: NETWORK, payTo: PAY_TO, priceUsdc: formatUnits(BigInt(PRICE), 6) });
+    if (url.pathname !== "/v1/quote" || req.method !== "GET") return send(res, 404, { error: "Not found. Use GET /v1/quote?from=USDC&to=EURC&amount=100" });
+    if (limited(ip)) return send(res, 429, { error: "Too many requests, try again in a minute." });
+
+    const q = parseQuery(url);
+    if (q.error) return send(res, 400, { error: q.error });
+    const resourceUrl = `${PUBLIC_URL}/v1/quote`;
+    const reqs = requirements(resourceUrl);
+    const sig = req.headers["payment-signature"];
+    if (!sig) {
+      const pr = paymentRequired(resourceUrl);
+      return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) });
+    }
+
+    let payload;
+    try { payload = unb64(sig); } catch { return send(res, 400, { error: "PAYMENT-SIGNATURE is not valid base64 JSON" }); }
+    const bad = checkPayload(payload, reqs);
+    if (bad) { const pr = paymentRequired(resourceUrl, bad); return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) }); }
+    // Idempotency key derived from the signed nonce, so a retry of the same payment never charges twice.
+    payload.extensions ??= {};
+    payload.extensions["payment-identifier"] ??= { info: { required: true, id: `ff_${String(payload.payload.authorization.nonce).replace(/^0x/, "")}` } };
+
+    // Quote first: if no route exists, the agent is not charged.
+    const quote = await bestQuote(q);
+    if (!quote) return send(res, 404, { error: "No route found for this pair and amount. You were not charged." });
+
+    const s = await settle(payload, reqs);
+    if (!s.ok) {
+      const pr = paymentRequired(resourceUrl, `Payment not settled: ${s.reason}`);
+      return send(res, s.pending ? 503 : 402, pr, { "PAYMENT-REQUIRED": b64(pr) });
+    }
+    console.log(`paid ${formatUnits(BigInt(PRICE), 6)} USDC by ${s.payer} tx ${s.tx} | ${q.a} ${q.f}->${q.t} best=${quote.best.source}`);
+    return send(res, 200, quote, { "PAYMENT-RESPONSE": b64({ success: true, transaction: s.tx, network: NETWORK, payer: s.payer }) });
+  } catch (e) {
+    console.error(e);
+    return send(res, 500, { error: "Internal error" });
+  }
+});
+
+server.listen(PORT, () => console.log(`FlowFi Agent API on :${PORT} | ${NETWORK} | payTo ${PAY_TO} | price ${formatUnits(BigInt(PRICE), 6)} USDC`));
