@@ -6,7 +6,7 @@ import { useIsMobile } from "../useIsMobile";
 import { TOKEN_LOGO } from "./TokenIcon";
 import FlowFiMark from "./FlowFiMark";
 import type { Route } from "@lifi/sdk";
-import { runLifi, runRelay, freshRelayQuote, runEco, freshEcoQuote, ecoBody, type ChainMeta, type ExecUpdate, type EcoRequest } from "./bridgeExec";
+import { runLifi, runRelay, freshRelayQuote, runEco, freshEcoQuote, ecoBody, estimateEcoGas, type ChainMeta, type ExecUpdate, type EcoRequest, type EcoQuote } from "./bridgeExec";
 import { useSolanaWallet, useBitcoinWallet, listSolanaWallets, listBitcoinWallets, connectSolana, connectBitcoin, disconnectSolana, disconnectBitcoin, type WalletOption } from "./multiWallets";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 
@@ -328,6 +328,10 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
   try { amountIn = fromToken && amount ? parseUnits(amount, fromToken.decimals) : 0n; } catch { amountIn = 0n; }
   const usdIn = fromToken?.priceUSD && amountIn > 0n ? Number(formatUnits(amountIn, fromToken.decimals)) * Number(fromToken.priceUSD) : null;
   const tooMuch = balance !== null && amountIn > balance;
+  // Same coin on both sides (e.g. USDC -> USDC): the received side is priced with the sent side's price,
+  // so two price feeds for the same coin don't show up as a fake gain or loss (5 -> 5 = 0%).
+  const sameAsset = !!fromToken && !!toToken && fromToken.symbol === toToken.symbol;
+  const toPx = sameAsset ? fromToken?.priceUSD : toToken?.priceUSD;
 
   // What MAX/% are based on: the full balance, minus a gas reserve when it's the chain's own coin.
   const isNative = !!fromToken && !!fromC?.nativeToken?.address && same(fromToken.address, fromC.nativeToken.address);
@@ -377,12 +381,24 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
     const ctrl = new AbortController();
     const timer = setTimeout(async () => {
       const evmPair = fromType === "EVM" && toType === "EVM";
+      const ecoReq: EcoRequest | null = evmPair && fromAddr && toAddr ? { fromChainId: fromToken.chainId, fromToken: fromToken.address, amount: amountIn.toString(), funder: fromAddr, toChainId: toToken.chainId, toToken: toToken.address, recipient: toAddr } : null;
       const [lifi, relay, eco] = await Promise.all([
         lifiRoutes(fromToken, toToken, amountIn, fromAddr, toAddr, ctrl.signal),
         evmPair && fromAddr ? relayQuote(fromToken, toToken, amountIn, fromAddr, ctrl.signal) : Promise.resolve(null),
-        evmPair && fromAddr && toAddr ? ecoQuote({ fromChainId: fromToken.chainId, fromToken: fromToken.address, amount: amountIn.toString(), funder: fromAddr, toChainId: toToken.chainId, toToken: toToken.address, recipient: toAddr }, [fromToken, toToken], ctrl.signal) : Promise.resolve(null),
+        ecoReq ? ecoQuote(ecoReq, [fromToken, toToken], ctrl.signal) : Promise.resolve(null),
       ]);
       if (ctrl.signal.aborted) return;
+      // Eco's quote has no network cost, so it's estimated on the source chain and priced with LI.FI's price
+      // of that chain's own coin. If either is missing, it stays unknown ("—") rather than showing as free.
+      if (eco && ecoReq && fromC) {
+        const [wei, list] = await Promise.all([
+          estimateEcoGas(eco.raw as EcoQuote, ecoReq, fromC).catch(() => undefined),
+          loadTokens(fromC.id).catch(() => [] as BToken[]),
+        ]);
+        if (ctrl.signal.aborted) return;
+        const px = num(list.find((t) => same(t.address, fromC.nativeToken?.address ?? NATIVE))?.priceUSD);
+        if (wei !== undefined && px !== undefined) eco.gasUsd = Number(formatUnits(wei, fromC.metamask?.nativeCurrency?.decimals ?? 18)) * px;
+      }
       if (relay && !relay.logo) { await loadRelayLogo(); if (ctrl.signal.aborted) return; relay.logo = relayLogo; }
       if (relay?.steps?.[0]) relay.steps[0].logo = relay.logo;
       // Direct Relay always beats Relay through LI.FI (no LI.FI fee), so the LI.FI copy is hidden when we have it.
@@ -421,14 +437,16 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
 
   async function send() {
     if (!sel || !fromToken || !toToken || !fromAddr || !toAddr) return;
-    const tok = toToken, dstChain = toC, to = toAddr;
+    const tok = { ...toToken, priceUSD: toPx ?? toToken.priceUSD }, dstChain = toC, to = toAddr;
+    let arrived = false; // delivery confirmed on the destination chain
     setStep("busy"); setStatus({ text: "Preparing..." }); setLog([]); setCopied(false);
     setResult({ token: tok, chain: dstChain, amount: sel.out, final: false, to });
     let srcLink: string | undefined;
     // Each progress update: shown as the current status and kept as a line on the transfer screen.
     const push = (u: ExecUpdate) => {
       setStatus(u);
-      if (u.explorer && !srcLink) srcLink = u.explorer;
+      // Last link wins: the transfer itself, not the approval before it.
+      if (u.explorer) srcLink = u.explorer;
       setLog((prev) => {
         const last = prev[prev.length - 1];
         if (last && last.text === u.text) return [...prev.slice(0, -1), { ...last, ...u }];
@@ -443,8 +461,8 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
         const q = await freshEcoQuote(req);
         const out = BigInt(q.destination?.amountOut ?? "0");
         if (out < (sel.out * 995n) / 1000n) { setStep("error"); setStatus({ text: "Eco's price changed. Review the routes again." }); setTick((t) => t + 1); return; }
-        await runEco(q, req, provider, address, chains, push);
-        setResult({ token: tok, chain: dstChain, amount: out, final: false, srcLink, to });
+        arrived = await runEco(q, req, provider, address, chains, push);
+        setResult({ token: tok, chain: dstChain, amount: out, final: arrived, srcLink, to });
       } else if (sel.source === "relay") {
         if (!provider || !address) throw new Error("Connect your wallet first.");
         // Fresh quote right before sending; stop if the price got worse than what was shown (0.5% margin).
@@ -455,8 +473,8 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
         });
         const out = BigInt(q.details?.currencyOut?.amount ?? "0");
         if (out < (sel.out * 995n) / 1000n) { setStep("error"); setStatus({ text: "Relay's price changed. Review the routes again." }); setTick((t) => t + 1); return; }
-        await runRelay(q, fromToken.address, provider, address, chains, push);
-        setResult({ token: tok, chain: dstChain, amount: out, final: false, srcLink, to });
+        arrived = await runRelay(q, fromToken.address, provider, address, chains, push);
+        setResult({ token: tok, chain: dstChain, amount: out, final: arrived, srcLink, to });
       } else {
         const done = await runLifi(sel.raw as Route, provider && address ? { provider, address } : null, chains, push);
         // What LI.FI reports as actually received, and the source / destination transaction links.
@@ -470,10 +488,12 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
           const ex = st.execution;
           if (ex?.toAmount && (!ex.toToken || same(ex.toToken.address, tok.address))) got = BigInt(ex.toAmount);
         }
-        setResult({ token: tok, chain: dstChain, amount: got ?? sel.out, final: got !== undefined, srcLink: src ?? srcLink, dstLink: dst, to });
+        arrived = got !== undefined;
+        setResult({ token: tok, chain: dstChain, amount: got ?? sel.out, final: arrived, srcLink: src ?? srcLink, dstLink: dst, to });
       }
       setStep("done");
-      setStatus({ text: `${tok.symbol} is on its way to your wallet on ${dstChain?.name ?? "the destination chain"}.` });
+      const where = dstChain?.name ?? "the destination chain";
+      setStatus({ text: arrived ? `${tok.symbol} has arrived in your wallet on ${where}.` : `${tok.symbol} is on its way to your wallet on ${where}.` });
       setAmount(""); setTick((t) => t + 1);
     } catch (e) {
       const m = (e as { shortMessage?: string; message?: string })?.shortMessage ?? (e as Error)?.message ?? "Something went wrong.";
@@ -492,7 +512,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
   const cta = needWallet ? (needWallet.type === "EVM" ? "Connect your wallet" : `Connect ${VM_NAME[needWallet.type]} wallet${needWallet.receive ? " to receive" : ""}`)
     : amountIn === 0n ? "Enter an amount" : tooMuch ? "Not enough balance"
     : loadingRoutes ? "Finding routes..." : !sel ? "No route" : step === "busy" ? "Working..." : `${title} via ${sel.name}`;
-  const usdOut = sel && toToken?.priceUSD ? Number(formatUnits(sel.out, toToken.decimals)) * Number(toToken.priceUSD) : null;
+  const usdOut = sel && toToken && toPx ? Number(formatUnits(sel.out, toToken.decimals)) * Number(toPx) : null;
 
   function choose(side: "from" | "to", t: BToken) {
     if (side === "from") { setFromChain(t.chainId); setFromToken(t); }
@@ -630,7 +650,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
           const on = r.id === sel?.id;
           const slowR = (r.secs ?? 0) > SLOW_SECS;
           const outN = Number(formatUnits(r.out, toToken.decimals));
-          const rUsd = toToken.priceUSD ? outN * Number(toToken.priceUSD) : null;
+          const rUsd = toPx ? outN * Number(toPx) : null;
           const pct = rUsd !== null && usdIn ? ((rUsd - usdIn) / usdIn) * 100 : null;
           const rRate = amountIn > 0n ? outN / Number(formatUnits(amountIn, fromToken.decimals)) : null;
           const isBest = r.id === bestId && routes.length > 1;
@@ -774,7 +794,8 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
 
         {/* Rate | Time | Fee of the selected route */}
         {sel && fromToken && toToken && (() => {
-          const fee = sel.gasUsd !== undefined || sel.feesUsd !== undefined ? (sel.gasUsd ?? 0) + (sel.feesUsd ?? 0) : null;
+          // Unknown network cost = unknown total ("—"), never shown as free.
+          const fee = sel.gasUsd !== undefined ? sel.gasUsd + (sel.feesUsd ?? 0) : null;
           const cell = (icon: React.ReactNode, label: string, value: string, grow: number, last = false) => (
             <div style={{ flex: `${grow} 1 0`, minWidth: 0, display: "flex", flexDirection: "column", gap: 4, padding: "0 12px", borderRight: last ? "none" : "1px solid #E3E6F5" }}>
               <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: MUTED }}>{icon}{label}</span>
@@ -815,7 +836,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
               <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
                 {step === "done" ? <>
                   {stepLine("src", "Transaction confirmed", "done", result.srcLink)}
-                  {stepLine("dst", `${title} completed`, "done", result.dstLink)}
+                  {stepLine("dst", result.final ? `${title} completed` : `${title} sent`, "done", result.dstLink)}
                   {stepLine("to", `Sent to wallet: ${short(result.to)}`, "done", undefined, (
                     <button type="button" aria-label="Copy address" onClick={() => { void navigator.clipboard?.writeText(result.to); setCopied(true); }}
                       style={{ border: "none", background: "transparent", cursor: "pointer", display: "flex", padding: 0, color: copied ? "#16A34A" : MUTED, fontSize: 12, fontWeight: 600 }}>

@@ -178,7 +178,8 @@ export async function freshRelayQuote(body: Record<string, unknown>) {
   return d as { steps: RelayStep[]; details?: { currencyOut?: { amount?: string } } };
 }
 
-export async function runRelay(quote: { steps: RelayStep[] }, fromToken: string, provider: EIP1193Provider, address: string, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void) {
+// Returns true once Relay confirms delivery; false when Relay gives no status to follow.
+export async function runRelay(quote: { steps: RelayStep[] }, fromToken: string, provider: EIP1193Provider, address: string, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void): Promise<boolean> {
   const known = await loadRelayContracts();
   const byId = new Map(chains.map((c) => [c.id, c]));
   let statusEndpoint: string | undefined;
@@ -223,7 +224,7 @@ export async function runRelay(quote: { steps: RelayStep[] }, fromToken: string,
   }
 
   // Follow the transfer until Relay says it's delivered (or failed), up to 15 minutes.
-  if (!statusEndpoint) return;
+  if (!statusEndpoint) return false;
   const done = { text: "Waiting for the funds to arrive...", hash: lastHash, explorer: lastHash ? explorerTx(lastChain, lastHash) : undefined };
   onUpdate(done);
   const until = Date.now() + 15 * 60_000;
@@ -231,7 +232,7 @@ export async function runRelay(quote: { steps: RelayStep[] }, fromToken: string,
     await new Promise((r) => setTimeout(r, 4000));
     const s = await fetch(`/api/relay${statusEndpoint}`).then((r) => r.json()).catch(() => null);
     const st = String(s?.status ?? "").toLowerCase();
-    if (st === "success") return;
+    if (st === "success") return true;
     if (st === "failure" || st === "refund") throw new Error(st === "refund" ? "Relay refunded the transfer to your wallet." : "Relay could not complete the transfer.");
   }
   throw new Error("Still processing. Check your wallet on the destination chain in a few minutes.");
@@ -276,7 +277,43 @@ function loadEcoPortals(): Promise<Map<number, string>> {
   return ecoPortals;
 }
 
-export async function runEco(q: EcoQuote, req: EcoRequest, provider: EIP1193Provider, address: string, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void) {
+// Source-chain RPC client (every RPC LI.FI lists for the chain, with fallback; Arc through FlowFi's own proxy).
+function publicFor(chain: ChainMeta) {
+  const rpcs = chain.id === ARC_MAINNET_CHAIN_ID ? [rpcUrl(chain)!] : (chain.metamask?.rpcUrls ?? []);
+  return rpcs.length ? createPublicClient({ transport: fallback(rpcs.map((u) => http(u))) }) : null;
+}
+
+// Network cost of an Eco quote on the source chain, in the chain's native coin (wei), at the current gas price:
+// the approval (only when the allowance is short, same as runEco) plus the Portal transaction.
+// With an approval still needed, both are simulated in order (eth_simulateV1), since the Portal call can't be
+// estimated on its own before the approval. If the chain's RPC can't do that, the cost stays unknown (undefined).
+export async function estimateEcoGas(q: EcoQuote, req: EcoRequest, chain: ChainMeta): Promise<bigint | undefined> {
+  const tx = q.execution?.transaction;
+  const pc = publicFor(chain);
+  if (!tx?.to || !tx.data || !pc) return undefined;
+  const from = req.funder as `0x${string}`;
+  const value = BigInt(tx.value ?? "0");
+  const approvals: { to: `0x${string}`; data: `0x${string}` }[] = [];
+  for (const t of q.execution?.intent?.reward?.tokens ?? []) {
+    const need = BigInt(t.amount);
+    const have = await pc.readContract({ address: t.token as `0x${string}`, abi: erc20Abi, functionName: "allowance", args: [from, tx.to as `0x${string}`] }).catch(() => 0n);
+    if (have < need) approvals.push({ to: t.token as `0x${string}`, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [tx.to as `0x${string}`, need] }) });
+  }
+  let gas: bigint;
+  if (!approvals.length) {
+    gas = await pc.estimateGas({ account: from, to: tx.to as `0x${string}`, data: tx.data as `0x${string}`, value });
+  } else {
+    const calls = [...approvals.map((a) => ({ from, ...a })), { from, to: tx.to, data: tx.data, value: `0x${value.toString(16)}` }];
+    const res = (await pc.request({ method: "eth_simulateV1", params: [{ blockStateCalls: [{ calls }], validation: false }, "latest"] } as never)) as { calls?: { status?: string; gasUsed?: string }[] }[];
+    const out = res?.[0]?.calls ?? [];
+    if (out.length !== calls.length || out.some((c) => c.status !== "0x1" || !c.gasUsed)) return undefined;
+    gas = out.reduce((s, c) => s + BigInt(c.gasUsed!), 0n);
+  }
+  return gas * (await pc.getGasPrice());
+}
+
+// Returns true once Eco reports the intent filled; false when there's no intent to follow.
+export async function runEco(q: EcoQuote, req: EcoRequest, provider: EIP1193Provider, address: string, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void): Promise<boolean> {
   const tx = q.execution?.transaction;
   const portal = (await loadEcoPortals()).get(req.fromChainId);
   // The quote must be exactly what was asked (chains, tokens, amount, wallets) and the transaction must go to Eco's Portal.
@@ -325,14 +362,14 @@ export async function runEco(q: EcoQuote, req: EcoRequest, provider: EIP1193Prov
   // Track the delivery intent: the quote's intentHash, or the last intent in the route (multi-intent routes).
   const intents = (q.steps ?? []).flatMap((s) => s.intents ?? []).filter((i) => i.intentHash);
   const intentHash = q.intentHash ?? intents[intents.length - 1]?.intentHash;
-  if (!intentHash) return;
+  if (!intentHash) return false;
   onUpdate({ text: "Waiting for the funds to arrive...", hash, explorer: explorerTx(chain, hash) });
   const until = Date.now() + 15 * 60_000;
   while (Date.now() < until) {
     await new Promise((res) => setTimeout(res, 4000));
     const s = await fetch(`/api/eco/v1/intents/status?intentHash=${intentHash}`).then((x) => x.json()).catch(() => null);
     const st = String(s?.results?.[0]?.status ?? "").toLowerCase();
-    if (st === "filled" || st === "settled") return;
+    if (st === "filled" || st === "settled") return true;
     if (st === "refunded") throw new Error("Eco refunded the transfer to your wallet.");
     if (st === "failed" || st === "expired" || st === "refundable") throw new Error("Eco could not complete the transfer. Your funds can be refunded to your wallet.");
   }
