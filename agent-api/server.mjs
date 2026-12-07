@@ -38,6 +38,7 @@ const TOKENS = {
 const SYMBOL = { USDC: "USDC", EURC: "EURC", CIRBTC: "cirBTC", USYC: "USYC" };
 
 const LANDING = readFileSync(new URL("./landing.html", import.meta.url), "utf8");
+const OPENAPI = readFileSync(new URL("./openapi.json", import.meta.url), "utf8");
 
 // ---------- helpers ----------
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
@@ -214,6 +215,10 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/" && req.method === "GET") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
       return res.end(LANDING);
+    }
+    if (url.pathname === "/openapi.json") {
+      res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
+      return res.end(OPENAPI);
     }
     if (url.pathname === "/health") return send(res, 200, { ok: true, network: NETWORK, payTo: PAY_TO, priceUsdc: formatUnits(BigInt(PRICE), 6) });
     if (url.pathname !== "/v1/quote" || req.method !== "GET") return send(res, 404, { error: "Not found. Use GET /v1/quote?from=USDC&to=EURC&amount=100" });

@@ -1,0 +1,77 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "FlowFi Agent API",
+    "version": "1.0.0",
+    "description": "Best swap price on Arc, paid per request with x402. Each quote costs 0.01 USDC on Arc, settled by Circle's Facilitator Service. Quotes are compared live across KyberSwap, De¹, Uniswap and LI.FI. If no route exists, the agent is not charged.",
+    "contact": { "name": "FlowFi", "url": "https://flowfi.finance", "email": "contact@flowfi.finance" }
+  },
+  "servers": [{ "url": "https://agent.flowfi.finance" }],
+  "paths": {
+    "/v1/quote": {
+      "get": {
+        "operationId": "getBestQuote",
+        "summary": "Best swap quote on Arc (paid, 0.01 USDC via x402)",
+        "description": "Call without payment to receive 402 Payment Required with a PAYMENT-REQUIRED header (base64 JSON, x402 v2). Sign the USDC TransferWithAuthorization (EIP-3009) and retry with a PAYMENT-SIGNATURE header. The quote is returned only after the payment is settled on Arc.",
+        "tags": ["swap", "dex", "quotes", "arc", "usdc"],
+        "parameters": [
+          { "name": "from", "in": "query", "required": true, "description": "Token to sell", "schema": { "type": "string", "enum": ["USDC", "EURC", "cirBTC", "USYC"] }, "example": "USDC" },
+          { "name": "to", "in": "query", "required": true, "description": "Token to buy", "schema": { "type": "string", "enum": ["USDC", "EURC", "cirBTC", "USYC"] }, "example": "EURC" },
+          { "name": "amount", "in": "query", "required": true, "description": "Amount of the 'from' token in human units", "schema": { "type": "string", "pattern": "^\\d+(\\.\\d+)?$" }, "example": "100" },
+          { "name": "PAYMENT-SIGNATURE", "in": "header", "required": false, "description": "Base64 JSON x402 v2 payment payload (EIP-3009 authorization signed by the payer)", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paid. Best quote and the full comparison. The PAYMENT-RESPONSE header holds the settlement receipt.",
+            "headers": { "PAYMENT-RESPONSE": { "description": "Base64 JSON: success, transaction, network, payer", "schema": { "type": "string" } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Quote" } } }
+          },
+          "402": {
+            "description": "Payment required: 0.01 USDC on Arc (eip155:5042), scheme exact.",
+            "headers": { "PAYMENT-REQUIRED": { "description": "Base64 JSON x402 v2 payment requirements", "schema": { "type": "string" } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaymentRequired" } } }
+          },
+          "400": { "description": "Invalid parameters", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "404": { "description": "No route found. The agent is not charged.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "429": { "description": "Rate limit reached, retry in a minute", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "Service status, payment network and price (free)",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "object", "properties": {
+          "ok": { "type": "boolean" }, "network": { "type": "string" }, "payTo": { "type": "string" }, "priceUsdc": { "type": "string" } } } } } } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SourceQuote": { "type": "object", "properties": {
+        "source": { "type": "string", "example": "KyberSwap" },
+        "amountOut": { "type": "string", "example": "92.051486" },
+        "amountOutRaw": { "type": "string", "example": "92051486" } } },
+      "Quote": { "type": "object", "properties": {
+        "chain": { "type": "string", "example": "Arc mainnet" },
+        "chainId": { "type": "integer", "example": 5042 },
+        "from": { "type": "string" }, "to": { "type": "string" }, "amountIn": { "type": "string" },
+        "best": { "$ref": "#/components/schemas/SourceQuote" },
+        "quotes": { "type": "array", "items": { "$ref": "#/components/schemas/SourceQuote" } },
+        "validForSeconds": { "type": "integer", "example": 30 },
+        "timestamp": { "type": "string", "format": "date-time" } } },
+      "PaymentRequired": { "type": "object", "properties": {
+        "x402Version": { "type": "integer", "example": 2 },
+        "error": { "type": "string" },
+        "resource": { "type": "object" },
+        "accepts": { "type": "array", "items": { "type": "object", "properties": {
+          "scheme": { "type": "string", "example": "exact" },
+          "network": { "type": "string", "example": "eip155:5042" },
+          "amount": { "type": "string", "example": "10000" },
+          "asset": { "type": "string", "example": "0x3600000000000000000000000000000000000000" },
+          "payTo": { "type": "string" },
+          "maxTimeoutSeconds": { "type": "integer" } } } } } },
+      "Error": { "type": "object", "properties": { "error": { "type": "string" } } }
+    }
+  }
+}
