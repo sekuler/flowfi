@@ -1,6 +1,7 @@
 // FlowFi Agent API: best swap price on Arc, sold to AI agents per request over x402 (USDC on Arc).
 // Payments are settled by Circle's Facilitator Service. No user funds are touched: the API only returns quotes.
 import http from "node:http";
+import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { keccak256, toBytes, toHex, parseUnits, formatUnits, getAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -35,6 +36,8 @@ const TOKENS = {
   USYC: { address: "0x8a5D989Bbb96929F689B0200f435f53dA42bF490", decimals: 6 },
 };
 const SYMBOL = { USDC: "USDC", EURC: "EURC", CIRBTC: "cirBTC", USYC: "USYC" };
+
+const LANDING = readFileSync(new URL("./landing.html", import.meta.url), "utf8");
 
 // ---------- helpers ----------
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
@@ -162,7 +165,8 @@ async function sellerProof(purpose, method, body) {
 }
 
 async function facilitator(purpose, method, path, body = "") {
-  const headers = { "Facilitator-Seller-Proof": await sellerProof(purpose, method, body) };
+  // With an API key (mainnet) Circle expects only the key; the seller proof is for keyless use.
+  const headers = CIRCLE_API_KEY ? {} : { "Facilitator-Seller-Proof": await sellerProof(purpose, method, body) };
   if (method === "POST") headers["Content-Type"] = "application/json";
   if (CIRCLE_API_KEY) headers.Authorization = `Bearer ${CIRCLE_API_KEY}`;
   const r = await fetch(`${FACILITATOR}${path}`, { method, headers, body: method === "POST" ? body : undefined, signal: timeout(20000) });
@@ -207,6 +211,10 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, PUBLIC_URL);
     const ip = req.headers["x-forwarded-for"]?.split(",")[0].trim() || req.socket.remoteAddress;
     if (req.method === "OPTIONS") return send(res, 204, {}, { "Access-Control-Allow-Headers": "PAYMENT-SIGNATURE, Content-Type" });
+    if (url.pathname === "/" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      return res.end(LANDING);
+    }
     if (url.pathname === "/health") return send(res, 200, { ok: true, network: NETWORK, payTo: PAY_TO, priceUsdc: formatUnits(BigInt(PRICE), 6) });
     if (url.pathname !== "/v1/quote" || req.method !== "GET") return send(res, 404, { error: "Not found. Use GET /v1/quote?from=USDC&to=EURC&amount=100" });
     if (limited(ip)) return send(res, 429, { error: "Too many requests, try again in a minute." });

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FlowFi Agent API · Best swap price on Arc, paid per request</title>
+<link rel="icon" href="https://flowfi.finance/favicon.svg">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Inter,"Helvetica Neue",Arial,sans-serif;background:#F4F6FF;color:#16151C}
+.wrap{max-width:980px;margin:0 auto;padding:40px 24px 80px}
+.brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:22px}.brand img{width:40px;height:40px}.brand span{color:#3D5AF1}
+.live{display:inline-flex;align-items:center;gap:8px;margin-top:40px;font:600 13px ui-monospace,Menlo,monospace;letter-spacing:2px;color:#3D5AF1}
+.dot{width:9px;height:9px;border-radius:50%;background:#aaa}.dot.ok{background:#18A058}
+h1{font-size:48px;line-height:1.08;letter-spacing:-1px;margin:14px 0 0}h1 b{color:#3D5AF1}
+.lead{font-size:19px;color:#5E5B6B;line-height:1.6;max-width:760px}
+.card{background:#fff;border:1px solid #E3E7F7;border-radius:18px;padding:24px;margin-top:22px}
+h2{font-size:22px;margin:0 0 14px}
+ol{margin:0;padding-left:22px;line-height:1.9;font-size:16px}
+code,pre{font-family:ui-monospace,Menlo,monospace}code{background:#EEF1FF;color:#2238C9;padding:2px 7px;border-radius:6px;font-size:14px}
+pre{background:#0E1020;color:#DDE3FF;border-radius:14px;padding:18px;overflow:auto;font-size:13px;line-height:1.55;margin:12px 0 0;white-space:pre-wrap;word-break:break-all}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.src{border:1px solid #E3E7F7;border-radius:14px;padding:14px;text-align:center;font-weight:700}
+select,input,button{font:inherit;font-size:15px;padding:10px 12px;border-radius:10px;border:1px solid #D9DEF5;background:#fff}
+button{background:#3D5AF1;color:#fff;border:0;font-weight:600;cursor:pointer}button:hover{background:#2238C9}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.muted{color:#5E5B6B;font-size:14px;line-height:1.6}a{color:#3D5AF1}
+@media(max-width:720px){h1{font-size:34px}.grid{grid-template-columns:repeat(2,1fr)}}
+</style></head><body><div class="wrap">
+<div class="brand"><img src="https://flowfi.finance/favicon.svg" alt=""><div>Flow<span>Fi</span> Agent API</div></div>
+<div class="live"><span class="dot" id="dot"></span><span id="status">CHECKING…</span></div>
+<h1>Best swap price on Arc,<br><b>paid per request with x402.</b></h1>
+<p class="lead">AI agents pay <b>0.01 USDC</b> per quote and get the best route to swap tokens on Arc, compared live across four liquidity sources. No accounts, no API keys, no subscriptions. Payments are settled by Circle's Facilitator Service.</p>
+
+<div class="card"><h2>Sources compared on every request</h2>
+<div class="grid"><div class="src">KyberSwap</div><div class="src">De¹</div><div class="src">Uniswap</div><div class="src">LI.FI</div></div></div>
+
+<div class="card"><h2>How a paid request works</h2><ol>
+<li>Agent calls <code>GET /v1/quote?from=USDC&amp;to=EURC&amp;amount=100</code></li>
+<li>API answers <code>402 Payment Required</code> with a <code>PAYMENT-REQUIRED</code> header: 0.01 USDC on Arc</li>
+<li>Agent signs a USDC <code>TransferWithAuthorization</code> (EIP-3009) and retries with <code>PAYMENT-SIGNATURE</code></li>
+<li>Circle's Facilitator Service settles the payment on Arc</li>
+<li>Only after settlement completes, the API returns the best quote and the full comparison</li></ol></div>
+
+<div class="card"><h2>Try it live: step 1 (the 402 an agent receives)</h2>
+<div class="row"><select id="f"><option>USDC</option><option>EURC</option><option>cirBTC</option><option>USYC</option></select>
+<span>→</span><select id="t"><option>EURC</option><option>USDC</option><option>cirBTC</option><option>USYC</option></select>
+<input id="a" value="100" size="8"><button id="go">Request a quote</button></div>
+<p class="muted">This sends a real, unpaid request to the API. You will see the payment requirements an agent receives. Paying needs a wallet with USDC on Arc: use the test buyer script or a Circle Agent Wallet.</p>
+<pre id="out">Click "Request a quote".</pre></div>
+
+<div class="card"><h2>Pay with a Circle Agent Wallet</h2>
+<pre>circle services pay '<span class="base"></span>/v1/quote?from=USDC&amp;to=EURC&amp;amount=100' -X GET --address '&lt;agent wallet&gt;' --chain '&lt;chain&gt;'</pre>
+<p class="muted">Or run the open-source test buyer: <a href="https://github.com/sekuler/flowfi/tree/main/agent-api">github.com/sekuler/flowfi/tree/main/agent-api</a></p></div>
+
+<div class="card"><h2>Example paid response</h2><pre>{
+  "chain": "Arc mainnet", "from": "USDC", "to": "EURC", "amountIn": "100",
+  "best": { "source": "KyberSwap", "amountOut": "92.442251" },
+  "quotes": [ { "source": "KyberSwap", "amountOut": "92.442251" },
+              { "source": "LI.FI", "amountOut": "92.209797" } ],
+  "validForSeconds": 30
+}</pre>
+<p class="muted">If no route exists, the agent is not charged. Quotes only: no user funds are ever touched.</p></div>
+
+<p class="muted" style="margin-top:30px">Built by <a href="https://flowfi.finance">FlowFi</a> · live on Arc mainnet</p>
+</div>
+<script>
+const base=location.origin;document.querySelectorAll('.base').forEach(e=>e.textContent=base);
+fetch('/health').then(r=>r.json()).then(h=>{document.getElementById('dot').classList.add('ok');
+document.getElementById('status').textContent='LIVE · PAYMENTS ON '+(h.network==='eip155:5042'?'ARC MAINNET':'ARC TESTNET')+' · '+h.priceUsdc+' USDC / QUOTE'}).catch(()=>{document.getElementById('status').textContent='OFFLINE'});
+document.getElementById('go').onclick=async()=>{const o=document.getElementById('out');o.textContent='Requesting…';
+const q=new URLSearchParams({from:document.getElementById('f').value,to:document.getElementById('t').value,amount:document.getElementById('a').value});
+try{const r=await fetch('/v1/quote?'+q);const h=r.headers.get('payment-required');
+o.textContent='HTTP '+r.status+(r.status===402?' Payment Required':'')+'\n\n'+JSON.stringify(h?JSON.parse(atob(h)):await r.json(),null,2);}catch(e){o.textContent='Error: '+e.message}};
+</script></body></html>
