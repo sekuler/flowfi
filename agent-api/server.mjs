@@ -32,8 +32,6 @@ if (seller.address !== PAY_TO) throw new Error("SELLER_PRIVATE_KEY does not belo
 const ARC_MAINNET = 5042;
 const KYBER_API = "https://aggregator-api.kyberswap.com/arc/api/v1";
 const KYBER_ROUTER = "0x6131b5fae19ea4f9d964eac0408e4408b66337b5";
-const DE1_API = "https://open-api.de1.exchange/v4/arc";
-const DE1_ROUTER = "0x6352a56caadc4f1e25cd6c75970fa768a3304e64";
 const LIFI_API = "https://li.quest/v1";
 const UNI_API = "https://trade-api.gateway.uniswap.org/v1";
 const QUOTE_ADDRESS = "0x000000000000000000000000000000000000dEaD";
@@ -79,16 +77,6 @@ async function kyber(from, to, amt) {
     return { source: "KyberSwap", out: BigInt(rs.amountOut) };
   } catch { return null; }
 }
-async function de1(from, to, amt) {
-  try {
-    const q = new URLSearchParams({ inTokenAddress: from.address, outTokenAddress: to.address, amountDecimals: amt.toString(),
-      gasPriceDecimals: "160000000000", slippage: "0.5" });
-    const r = await fetch(`${DE1_API}/quote?${q}`, { signal: timeout(8000) });
-    const d = await r.json();
-    if (!r.ok || d?.code !== 200 || !d?.data?.outAmount || String(d.data.exchange).toLowerCase() !== DE1_ROUTER) return null;
-    return { source: "De¹", out: BigInt(d.data.outAmount) };
-  } catch { return null; }
-}
 async function lifi(from, to, amt) {
   try {
     const q = new URLSearchParams({ fromChain: String(ARC_MAINNET), toChain: String(ARC_MAINNET), fromToken: from.address, toToken: to.address,
@@ -129,7 +117,7 @@ function parseQuery(url) {
 
 async function bestQuote({ f, t, a, amt }) {
   const from = TOKENS[f], to = TOKENS[t];
-  const all = (await Promise.all([kyber(from, to, amt), de1(from, to, amt), lifi(from, to, amt), uniswap(from, to, amt)])).filter(Boolean);
+  const all = (await Promise.all([kyber(from, to, amt), lifi(from, to, amt), uniswap(from, to, amt)])).filter(Boolean);
   if (!all.length) return null;
   all.sort((x, y) => (y.out > x.out ? 1 : y.out < x.out ? -1 : 0));
   const fmt = (q) => ({ source: q.source, amountOut: formatUnits(q.out, to.decimals), amountOutRaw: q.out.toString() });
@@ -150,7 +138,7 @@ function requirements() {
 function paymentRequired(resourceUrl, error = "Payment required") {
   const description = resourceUrl.endsWith("/v1/swap")
     ? "Ready-to-sign swap transaction on Arc at the best verified price (KyberSwap or LI.FI), for the agent's own wallet"
-    : "Best swap price on Arc across KyberSwap, De¹, Uniswap and LI.FI";
+    : "Best swap price on Arc across KyberSwap, Uniswap and LI.FI";
   return {
     x402Version: 2, error,
     resource: { url: resourceUrl, description, mimeType: "application/json" },

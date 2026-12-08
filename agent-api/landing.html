@@ -15,7 +15,7 @@ h2{font-size:22px;margin:0 0 14px}
 ol{margin:0;padding-left:22px;line-height:1.9;font-size:16px}
 code,pre{font-family:ui-monospace,Menlo,monospace}code{background:#EEF1FF;color:#2238C9;padding:2px 7px;border-radius:6px;font-size:14px}
 pre{background:#0E1020;color:#DDE3FF;border-radius:14px;padding:18px;overflow:auto;font-size:13px;line-height:1.55;margin:12px 0 0;white-space:pre-wrap;word-break:break-all}
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .src{display:flex;align-items:center;justify-content:center;gap:10px;padding:14px;border-radius:14px;font-weight:700;color:#E8EDF3;background:linear-gradient(180deg,#00193A 0%,#0B2A55 55%,#4F7AA6 100%);box-shadow:0 8px 20px rgba(0,25,58,.28)}
 .src img{width:28px;height:28px;border-radius:8px;background:#fff;padding:3px;object-fit:contain}
 .foot{margin-top:40px;display:flex;flex-direction:column;align-items:center;gap:14px;color:#5B6478;font-size:14px;text-align:center}
@@ -25,7 +25,7 @@ select,input,button{font:inherit;font-size:15px;padding:10px 12px;border-radius:
 button{background:#3D5AF1;color:#fff;border:0;font-weight:600;cursor:pointer}button:hover{background:#2238C9}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .muted{color:#5E5B6B;font-size:14px;line-height:1.6}a{color:#3D5AF1}
-@media(max-width:720px){h1{font-size:34px}.grid{grid-template-columns:repeat(2,1fr)}.foot-pill{padding:10px 18px;font-size:14px}}
+@media(max-width:720px){h1{font-size:34px}.grid{grid-template-columns:1fr}.foot-pill{padding:10px 18px;font-size:14px}}
 </style></head><body><div class="wrap">
 <div class="brand"><img src="https://flowfi.finance/favicon.svg" alt=""><div>Flow<span>Fi</span> Agent API</div></div>
 <div class="live"><span class="dot" id="dot"></span><span id="status">CHECKING…</span></div>
@@ -33,7 +33,7 @@ button{background:#3D5AF1;color:#fff;border:0;font-weight:600;cursor:pointer}but
 <p class="lead">AI agents pay <b>0.01 USDC</b> per request to get the best price on Arc, or a ready-to-sign swap at the best verified route. Paid in USDC on Arc or Base, settled by Circle. No accounts, no API keys, no subscriptions.</p>
 
 <div class="card"><h2>Sources compared for every quote</h2>
-<div class="grid"><div class="src"><img src="https://flowfi.finance/logos/kyberswap.svg" alt="">KyberSwap</div><div class="src"><img src="https://flowfi.finance/logos/de1.png" alt="">De¹</div><div class="src"><img src="https://flowfi.finance/logos/uniswap.svg" alt="">Uniswap</div><div class="src"><img src="https://flowfi.finance/logos/lifi.svg" alt="">LI.FI</div></div></div>
+<div class="grid"><div class="src"><img src="https://flowfi.finance/logos/kyberswap.svg" alt="">KyberSwap</div><div class="src"><img src="https://flowfi.finance/logos/uniswap.svg" alt="">Uniswap</div><div class="src"><img src="https://flowfi.finance/logos/lifi.svg" alt="">LI.FI</div></div></div>
 
 <div class="card"><h2>How a paid request works</h2><ol>
 <li>Agent calls <code>GET /v1/quote?from=USDC&amp;to=EURC&amp;amount=100</code></li>
@@ -57,21 +57,23 @@ button{background:#3D5AF1;color:#fff;border:0;font-weight:600;cursor:pointer}but
 <div class="row"><select id="f"><option>USDC</option><option>EURC</option><option>cirBTC</option><option>USYC</option></select>
 <span>→</span><select id="t"><option>EURC</option><option>USDC</option><option>cirBTC</option><option>USYC</option></select>
 <input id="a" value="100" size="8"><button id="go">Request a quote</button></div>
-<p class="muted">This sends a real, unpaid request to the API. You will see the payment requirements an agent receives. Paying needs a wallet with USDC on Arc: use the test buyer script or a Circle Agent Wallet.</p>
+<p class="muted">This sends a real, unpaid request to the API. You will see the payment requirements an agent receives. Paying needs a wallet with USDC on Arc or Base: use the test buyer script or a Circle Agent Wallet.</p>
 <pre id="out">Click "Request a quote".</pre></div>
 
 <div class="card"><h2>Pay with a Circle Agent Wallet</h2>
 <pre>circle services pay '<span class="base"></span>/v1/quote?from=USDC&amp;to=EURC&amp;amount=100' -X GET --address '&lt;agent wallet&gt;' --chain '&lt;chain&gt;'</pre>
 <p class="muted">Or run the open-source test buyer: <a href="https://github.com/sekuler/flowfi/tree/main/agent-api">github.com/sekuler/flowfi/tree/main/agent-api</a></p></div>
 
-<div class="card"><h2>Example paid response</h2><pre>{
+<div class="card"><h2>Example paid response: /v1/quote</h2><pre>{
   "chain": "Arc mainnet", "from": "USDC", "to": "EURC", "amountIn": "100",
-  "best": { "source": "KyberSwap", "amountOut": "92.442251" },
-  "quotes": [ { "source": "KyberSwap", "amountOut": "92.442251" },
-              { "source": "LI.FI", "amountOut": "92.209797" } ],
+  "best": { "source": "KyberSwap", "amountOut": "92.051486" },
+  "quotes": [ { "source": "KyberSwap", "amountOut": "92.051486" },
+              { "source": "Uniswap",   "amountOut": "92.042892" },
+              { "source": "LI.FI",     "amountOut": "91.863393" } ],
   "validForSeconds": 30
 }</pre>
-<p class="muted">If no route exists, the agent is not charged. Quotes only: no user funds are ever touched.</p></div>
+<p class="muted">Real response on Arc mainnet, Dec 7, 2026. If no route exists, the agent is not charged. FlowFi never holds funds or keys.</p>
+<p class="muted">API spec for agents and developers: <a href="/openapi.json">agent.flowfi.finance/openapi.json</a></p></div>
 
 <div class="foot"><div class="foot-pill"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1c1 6.6 4.4 10 11 11-6.6 1-10 4.4-11 11-1-6.6-4.4-10-11-11 6.6-1 10-4.4 11-11z"/></svg><span>Built on <b>Arc</b>. Integrated with <b>USDC</b>.</span></div><span>© 2026 FlowFi. All rights reserved.</span></div>
 </div>

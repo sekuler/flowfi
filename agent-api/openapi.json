@@ -3,7 +3,7 @@
   "info": {
     "title": "FlowFi Agent API",
     "version": "1.0.0",
-    "description": "Best swap price on Arc and ready-to-sign swaps for AI agents, paid per request with x402. Each quote costs 0.01 USDC on Arc or Base, settled by Circle's Facilitator Service. Quotes are compared live across KyberSwap, De¹, Uniswap and LI.FI. If no route exists, the agent is not charged.",
+    "description": "Best swap price on Arc and ready-to-sign swaps for AI agents, paid per request with x402. Each quote costs 0.01 USDC on Arc or Base, settled by Circle's Facilitator Service. Quotes are compared live across KyberSwap, Uniswap and LI.FI. If no route exists, the agent is not charged.",
     "contact": {
       "name": "FlowFi",
       "url": "https://flowfi.finance",
