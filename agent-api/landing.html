@@ -32,7 +32,7 @@ button{background:#3D5AF1;color:#fff;border:0;font-weight:600;cursor:pointer}but
 <h1>Best swap price on Arc,<br><b>and swaps for AI agents.</b></h1>
 <p class="lead">AI agents pay <b>0.01 USDC</b> per request to get the best price on Arc, or a ready-to-sign swap at the best verified route. Paid in USDC on Arc or Base, settled by Circle. No accounts, no API keys, no subscriptions.</p>
 
-<div class="card"><h2>Sources compared on every request</h2>
+<div class="card"><h2>Sources compared for every quote</h2>
 <div class="grid"><div class="src"><img src="https://flowfi.finance/logos/kyberswap.svg" alt="">KyberSwap</div><div class="src"><img src="https://flowfi.finance/logos/de1.png" alt="">De¹</div><div class="src"><img src="https://flowfi.finance/logos/uniswap.svg" alt="">Uniswap</div><div class="src"><img src="https://flowfi.finance/logos/lifi.svg" alt="">LI.FI</div></div></div>
 
 <div class="card"><h2>How a paid request works</h2><ol>
@@ -78,7 +78,7 @@ button{background:#3D5AF1;color:#fff;border:0;font-weight:600;cursor:pointer}but
 <script>
 const base=location.origin;document.querySelectorAll('.base').forEach(e=>e.textContent=base);
 fetch('/health').then(r=>r.json()).then(h=>{document.getElementById('dot').classList.add('ok');
-const n=h.networks||[h.network];document.getElementById('status').textContent='LIVE · PAYMENTS ON '+(n.includes('eip155:5042')?'ARC MAINNET':'ARC TESTNET')+(n.includes('eip155:8453')?' + BASE':'')+' · '+h.priceUsdc+' USDC / QUOTE'}).catch(()=>{document.getElementById('status').textContent='OFFLINE'});
+const n=h.networks||[h.network];document.getElementById('status').textContent='LIVE · PAYMENTS ON '+(n.includes('eip155:5042')?'ARC MAINNET':'ARC TESTNET')+(n.includes('eip155:8453')?' + BASE':'')+' · '+h.priceUsdc+' USDC / REQUEST'}).catch(()=>{document.getElementById('status').textContent='OFFLINE'});
 document.getElementById('go').onclick=async()=>{const o=document.getElementById('out');o.textContent='Requesting…';
 const q=new URLSearchParams({from:document.getElementById('f').value,to:document.getElementById('t').value,amount:document.getElementById('a').value});
 try{const r=await fetch('/v1/quote?'+q);const h=r.headers.get('payment-required');
