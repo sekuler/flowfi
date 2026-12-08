@@ -43,6 +43,15 @@ const redis = (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_R
 const ratelimit = redis
   ? new Ratelimit({ redis, limiter: Ratelimit.slidingWindow(300, '60 s'), prefix: 'ratelimit:lifi-proxy' })
   : null;
+// Zerion has its own, much smaller limits: the 30-min cache only protects repeat lookups of the same
+// wallet, so lookups of many different addresses could otherwise use up the whole Zerion quota.
+const ZERION_DAILY = Number(process.env.ZERION_DAILY_LIMIT);
+const zerionIpLimit = redis
+  ? new Ratelimit({ redis, limiter: Ratelimit.slidingWindow(20, '60 s'), prefix: 'ratelimit:zerion-ip' })
+  : null;
+const zerionGlobalLimit = redis
+  ? new Ratelimit({ redis, limiter: Ratelimit.fixedWindow(Number.isFinite(ZERION_DAILY) && ZERION_DAILY > 0 ? Math.floor(ZERION_DAILY) : 1000, '86400 s'), prefix: 'ratelimit:zerion-global' })
+  : null;
 
 // Uniswap Trading API (Best price swap's 4th source). Lives in this function because the Vercel Hobby plan
 // caps a deployment at 12 functions. vercel.json rewrites /api/uniswap/<path> to ?provider=uniswap&path=<path>.
@@ -102,12 +111,15 @@ module.exports = async function handler(req, res) {
   // Wallet tokens + DeFi positions (filter[positions]=no_filter) on every chain except Arc, which FlowFi
   // computes itself. Spam (only_non_trash) and positions Zerion leaves out of its own totals
   // (flags.displayable === false, e.g. share tokens that would double count) are skipped; loans are
-  // subtracted. no_filter uses Zerion's smaller "advanced" quota, so results are cached 30 min per wallet.
+  // subtracted. no_filter uses Zerion's smaller "advanced" quota, so results are cached 1 min per wallet.
   if (req.query.provider === 'zerion' || (req.url || '').startsWith('/api/zerion')) {
     const zKey = process.env.ZERION_API_KEY;
     const address = String(req.query.address || '');
     if (method !== 'GET' || !/^0x[0-9a-fA-F]{40}$/.test(address)) return res.status(400).json({ message: 'A wallet is required.' });
     if (!zKey) return res.status(503).json({ message: 'Not configured.' });
+    const zIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+    if (zerionIpLimit && !(await zerionIpLimit.limit(zIp)).success) return res.status(429).json({ message: 'Too many requests. Please slow down.' });
+    if (zerionGlobalLimit && !(await zerionGlobalLimit.limit('all')).success) return res.status(503).json({ message: 'Unavailable.' });
     try {
       const upstream = await fetch(`https://api.zerion.io/v1/wallets/${address.toLowerCase()}/positions/?filter[positions]=no_filter&filter[trash]=only_non_trash&currency=usd`, {
         headers: { Accept: 'application/json', Authorization: 'Basic ' + Buffer.from(zKey + ':').toString('base64') },
@@ -135,7 +147,7 @@ module.exports = async function handler(req, res) {
       const chains = Object.values(byChain).filter((c) => Math.abs(c.value) >= 0.01).sort((x, y) => y.value - x.value).slice(0, 40);
       for (const c of chains) c.items = c.items.sort((x, y) => Math.abs(y.value) - Math.abs(x.value)).slice(0, 12);
       const other = chains.reduce((s, c) => s + c.value, 0);
-      res.setHeader('Cache-Control', 'public, s-maxage=1800, stale-while-revalidate=600');
+      res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=30');
       return res.status(200).json({ other, chains });
     } catch (error) {
       console.error('zerion-proxy error:', error?.message);
