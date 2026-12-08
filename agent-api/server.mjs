@@ -6,9 +6,12 @@ import { randomBytes } from "node:crypto";
 import { keccak256, toBytes, toHex, parseUnits, formatUnits, getAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { parseTaker, precheck, buildSwap } from "./swap.mjs";
+import { readPayment, verifyPayment, requestHash, openLedger } from "./payments.mjs";
+import { fileURLToPath } from "node:url";
 
 // ---------- config ----------
 const PORT = Number(process.env.PORT || 8402);
+const HOST = process.env.HOST || "127.0.0.1"; // only the local reverse proxy (Caddy) may reach the app
 const TESTNET = process.env.NETWORK !== "mainnet"; // payments: Arc testnet unless NETWORK=mainnet
 const CHAIN_ID = TESTNET ? 5042002 : 5042;
 const NETWORK = `eip155:${CHAIN_ID}`;
@@ -24,9 +27,20 @@ const PRICE = process.env.PRICE_ATOMIC || "10000"; // 0.01 USDC (6 decimals)
 const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
 const FACILITATOR = "https://api.circle.com/v1/facilitator/x402";
 const CIRCLE_API_KEY = process.env.CIRCLE_API_KEY || ""; // mainnet
-const seller = privateKeyToAccount(process.env.SELLER_PRIVATE_KEY);
 const PAY_TO = getAddress(process.env.PAY_TO);
-if (seller.address !== PAY_TO) throw new Error("SELLER_PRIVATE_KEY does not belong to PAY_TO");
+// The seller key is only needed for keyless (testnet) use. With a Circle API key nothing is signed here, so keep it off the server.
+let seller = null;
+if (!CIRCLE_API_KEY) {
+  if (!process.env.SELLER_PRIVATE_KEY) throw new Error("Set CIRCLE_API_KEY, or SELLER_PRIVATE_KEY for keyless testnet use");
+  seller = privateKeyToAccount(process.env.SELLER_PRIVATE_KEY);
+  if (seller.address !== PAY_TO) throw new Error("SELLER_PRIVATE_KEY does not belong to PAY_TO");
+} else if (process.env.SELLER_PRIVATE_KEY) {
+  console.warn("SELLER_PRIVATE_KEY is not needed with CIRCLE_API_KEY: remove it from .env");
+}
+const ledger = openLedger(process.env.PAYMENTS_FILE || fileURLToPath(new URL("./payments.log", import.meta.url)));
+const inflight = new Set();              // payments being processed right now
+const served = new Map();                // requestHash -> answer, so a lost response can be fetched again
+const SERVED_TTL = 10 * 60 * 1000;
 
 // Quote sources (all Arc mainnet liquidity; the payment network is separate).
 const ARC_MAINNET = 5042;
@@ -62,8 +76,21 @@ const hits = new Map();
 function limited(ip) {
   const now = Date.now();
   const arr = (hits.get(ip) || []).filter((t) => now - t < 60000);
-  arr.push(now); hits.set(ip, arr);
-  return arr.length > 30;
+  hits.set(ip, arr);
+  if (arr.length >= 30) return true;
+  arr.push(now);
+  return false;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, arr] of hits) if (!arr.some((t) => now - t < 60000)) hits.delete(ip);
+  for (const [k, v] of served) if (now - v.at > SERVED_TTL) served.delete(k);
+}, 60000).unref();
+// X-Forwarded-For is believed only when the connection comes from the local proxy.
+function clientIp(req) {
+  const remote = req.socket.remoteAddress;
+  const local = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
+  return (local && req.headers["x-forwarded-for"]?.split(",").at(-1).trim()) || remote;
 }
 
 // ---------- quotes ----------
@@ -111,7 +138,9 @@ function parseQuery(url) {
   if (!TOKENS[f] || !TOKENS[t] || f === t) return { error: `from/to must be two different tokens of: ${Object.values(SYMBOL).join(", ")}` };
   if (!/^\d+(\.\d+)?$/.test(a) || Number(a) <= 0 || Number(a) > 1e9) return { error: "amount must be a positive number, e.g. 100" };
   let amt;
-  try { amt = parseUnits(a, TOKENS[f].decimals); } catch { return { error: "amount has too many decimals" }; }
+  if ((a.split(".")[1] || "").length > TOKENS[f].decimals) return { error: "amount has too many decimals" };
+  try { amt = parseUnits(a, TOKENS[f].decimals); } catch { return { error: "amount is not valid" }; }
+  if (amt <= 0n) return { error: "amount is too small" };
   return { f, t, a, amt };
 }
 
@@ -187,12 +216,13 @@ async function settle(paymentPayload, req) {
       // GET status: body is empty, so bodyHash = keccak256 of an empty string.
       const p = await facilitator("status", "GET", `/status/${encodeURIComponent(st.paymentId)}`, "", net);
       if (p.json?.status === "completed") return { ok: true, tx: p.json.transaction, payer: p.json.payer };
-      if (p.json?.status === "failed") return { ok: false, reason: p.json.reason || "failed" };
+      if (p.json?.status === "failed") return { ok: false, status: 200, reason: p.json.reason || "failed" };
     }
     return { ok: false, pending: true, reason: "settlement_pending" };
   }
   console.error("settle rejected:", s.status, JSON.stringify(s.json));
-  return { ok: false, reason: s.json?.errorReason || s.json?.message || `facilitator_${s.status}` };
+  // 5xx: we don't know whether money moved.
+  return { ok: false, status: s.status, pending: s.status >= 500, reason: s.json?.errorReason || `facilitator_${s.status}` };
 }
 
 function checkPayload(p, req) {
@@ -209,7 +239,7 @@ function checkPayload(p, req) {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, PUBLIC_URL);
-    const ip = req.headers["x-forwarded-for"]?.split(",")[0].trim() || req.socket.remoteAddress;
+    const ip = clientIp(req);
     if (req.method === "OPTIONS") return send(res, 204, {}, { "Access-Control-Allow-Headers": "PAYMENT-SIGNATURE, Content-Type" });
     if (url.pathname === "/" && req.method === "GET") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
@@ -242,34 +272,67 @@ const server = http.createServer(async (req, res) => {
     const reqs = allReqs.find((r) => r.network === payload?.accepted?.network);
     const bad = reqs ? checkPayload(payload, reqs) : "unsupported network";
     if (bad) { const pr = paymentRequired(resourceUrl, bad); return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) }); }
-    // Idempotency key derived from the signed nonce, so a retry of the same payment never charges twice.
-    payload.extensions ??= {};
-    payload.extensions["payment-identifier"] ??= { info: { required: true, id: `ff_${String(payload.payload.authorization.nonce).replace(/^0x/, "")}` } };
+    const pay = readPayment(payload, reqs.network);
+    if (pay.error) { const pr = paymentRequired(resourceUrl, pay.error); return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) }); }
+    const hash = requestHash(sig, url.pathname + url.search);
+    const refuse = (reason) => { const pr = paymentRequired(resourceUrl, reason); return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) }); };
+    // Same payment, same request, already answered: give the same answer again, no new work, no new charge.
+    const again = served.get(hash);
+    if (again && Date.now() - again.at <= SERVED_TTL) return send(res, 200, again.body, again.headers);
+    if (ledger.isUsed(pay.key)) return refuse("this payment was already used");
+    if (inflight.has(pay.key)) return send(res, 409, { error: "This payment is being processed. Retry shortly with the same PAYMENT-SIGNATURE." });
+    const waiting = ledger.pendingHash(pay.key);
+    if (waiting && waiting !== hash) return refuse("this payment belongs to another request");
+    const retry = waiting === hash; // settlement outcome unknown last time
 
-    // Do the work first: if it fails, the agent is not charged.
-    let quote;
-    if (isSwap) {
-      const pre = await precheck(TOKENS[q.f], q.amt, tk.taker);
-      if (pre) return send(res, 400, { error: `${pre}. You were not charged.` });
-      const b = await buildSwap(q, tk.taker, TOKENS, SYMBOL);
-      if (!b.ok) return send(res, b.status, { error: b.error });
-      quote = b.result;
-    } else {
-      quote = await bestQuote(q);
-      if (!quote) return send(res, 404, { error: "No route found for this pair and amount. You were not charged." });
-    }
+    inflight.add(pay.key);
+    try {
+      const net = PAY_NETWORKS.find((n) => n.network === reqs.network);
+      if (!retry) {
+        const v = await verifyPayment(pay, net);
+        if (v?.unavailable) return send(res, 503, { error: "Could not check the payment right now. You were not charged. Try again." });
+        if (v) return refuse(v.error);
+      }
+      // Idempotency key derived from the signed nonce, so a retry of the same payment never charges twice.
+      payload.extensions ??= {};
+      payload.extensions["payment-identifier"] ??= { info: { required: true, id: `ff_${String(pay.auth.nonce).replace(/^0x/, "")}` } };
 
-    const s = await settle(payload, reqs);
-    if (!s.ok) {
-      const pr = paymentRequired(resourceUrl, `Payment not settled: ${s.reason}`);
-      return send(res, s.pending ? 503 : 402, pr, { "PAYMENT-REQUIRED": b64(pr) });
+      // Do the work first: if it fails, the agent is not charged.
+      let quote;
+      if (isSwap) {
+        const samePayer = reqs.network === `eip155:${ARC_MAINNET}` && String(pay.auth.from).toLowerCase() === tk.taker.toLowerCase();
+        const pre = await precheck(TOKENS[q.f], q.amt, tk.taker, samePayer && !retry ? BigInt(PRICE) : 0n);
+        if (pre) return send(res, 400, { error: retry ? pre : `${pre}. You were not charged.` });
+        const b = await buildSwap(q, tk.taker, TOKENS, SYMBOL);
+        if (!b.ok) return send(res, b.status, { error: retry ? b.error : `${b.error} You were not charged.` });
+        quote = b.result;
+      } else {
+        quote = await bestQuote(q);
+        if (!quote) return send(res, 404, { error: `No route found for this pair and amount.${retry ? "" : " You were not charged."}` });
+      }
+
+      ledger.markPending(pay.key, hash);
+      let s;
+      try { s = await settle(payload, reqs); }
+      catch (e) { console.error("settle error:", e?.message); s = { ok: false, pending: true }; }
+      if (!s.ok) {
+        // Unknown outcome: no new PAYMENT-REQUIRED header, so the agent doesn't sign (and pay) a second time.
+        if (s.pending || (retry && s.status !== 200)) return send(res, 503, { error: "Payment is still settling. Retry this same request with the SAME PAYMENT-SIGNATURE. Do not sign a new payment." }, { "Retry-After": "5" });
+        ledger.clear(pay.key);
+        return refuse(`Payment not settled: ${s.reason}`);
+      }
+      ledger.markUsed(pay.key);
+      const headers = { "PAYMENT-RESPONSE": b64({ success: true, transaction: s.tx, network: reqs.network, payer: s.payer }) };
+      served.set(hash, { at: Date.now(), body: quote, headers });
+      console.log(`paid ${formatUnits(BigInt(PRICE), 6)} USDC on ${reqs.network} by ${s.payer} tx ${s.tx} | ${isSwap ? "swap" : "quote"} ${q.a} ${q.f}->${q.t} via ${isSwap ? quote.source : quote.best.source}`);
+      return send(res, 200, quote, headers);
+    } finally {
+      inflight.delete(pay.key);
     }
-    console.log(`paid ${formatUnits(BigInt(PRICE), 6)} USDC on ${reqs.network} by ${s.payer} tx ${s.tx} | ${isSwap ? "swap" : "quote"} ${q.a} ${q.f}->${q.t} via ${isSwap ? quote.source : quote.best.source}`);
-    return send(res, 200, quote, { "PAYMENT-RESPONSE": b64({ success: true, transaction: s.tx, network: reqs.network, payer: s.payer }) });
   } catch (e) {
     console.error(e);
     return send(res, 500, { error: "Internal error" });
   }
 });
 
-server.listen(PORT, () => console.log(`FlowFi Agent API on :${PORT} | ${PAY_NETWORKS.map((n) => n.network).join(", ")} | payTo ${PAY_TO} | price ${formatUnits(BigInt(PRICE), 6)} USDC`));
+server.listen(PORT, HOST, () => console.log(`FlowFi Agent API on ${HOST}:${PORT} | ${PAY_NETWORKS.map((n) => n.network).join(", ")} | payTo ${PAY_TO} | price ${formatUnits(BigInt(PRICE), 6)} USDC`));
