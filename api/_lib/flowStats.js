@@ -288,6 +288,8 @@ async function save(r, source) {
 // ---------- LI.FI verification ----------
 const isHex = (v) => /^0x/i.test(v);
 const norm = (v) => (isHex(v) ? v.toLowerCase() : v); // EVM/Sui are hex; Solana/Bitcoin are case-sensitive
+// Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Polygon Amoy
+const TESTNET_CHAINS = new Set([11155111, 84532, 421614, 11155420, 80002]);
 const seenKeyFor = (chainId, hash) => `stats:seen:${chainId}:${norm(hash)}`;
 
 function lifiUsd(side) {
@@ -306,6 +308,7 @@ function lifiRecord(t) {
   if (t.metadata?.integrator !== LIFI_INTEGRATOR) return null;
   const s = t.sending;
   if (!s?.txHash || !Number.isInteger(Number(s.chainId)) || !t.fromAddress) return null;
+  if (TESTNET_CHAINS.has(Number(s.chainId)) || TESTNET_CHAINS.has(Number(t.receiving?.chainId))) return null; // testnets never count
   let ts = Number(s.timestamp) || Math.floor(Date.now() / 1000);
   if (ts > 1e12) ts = Math.floor(ts / 1000); // milliseconds
   const usd = lifiUsd(s) || lifiUsd(t.receiving);
