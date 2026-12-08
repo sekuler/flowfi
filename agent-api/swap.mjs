@@ -4,7 +4,7 @@
 //  - the transaction must go to the known router of the chosen source (KyberSwap or LI.FI), or nothing is returned
 //  - output goes to the agent's own address (taker), never anywhere else
 //  - the built route must still meet the quoted price within 0.5% slippage
-//  - the exact transaction (with the approval, if still needed) is dry-run onchain first, when the RPC supports it
+//  - the exact transaction (with the approval, if still needed) is dry-run onchain first; one that can't be dry-run is never returned
 //  - approvals are for the exact amount only, never unlimited
 import { createPublicClient, http, encodeFunctionData, erc20Abi, getAddress, isAddress, formatUnits } from "viem";
 
@@ -100,13 +100,9 @@ async function simulate(b, from, to, amt, taker, approved) {
       const spent = BigInt(c[1].returnData) - BigInt(c[n - 1].returnData);
       return received >= b.minOut && spent <= amt ? "pass" : "fail";
     }
-  } catch { /* RPC may not support eth_simulateV1 */ }
-  if (!approved) return "unavailable"; // without the approval a plain eth_call would always revert
-  try {
-    const sim = await pc.call({ account: taker, to: b.to, data: b.data, value: 0n });
-    if (!b.readsOutput) return "pass"; // no revert = the router's own minimum-output check passed
-    return !!sim.data && sim.data.length >= 66 && BigInt(sim.data.slice(0, 66)) >= b.minOut ? "pass" : "fail";
-  } catch { return "fail"; }
+  } catch { /* RPC error: treated as not verified */ }
+  // No other check stands in for this one: a plain eth_call can't show where the output went.
+  return "unavailable";
 }
 
 // Returns { ok, result } or { ok: false, status, error }. Nothing here is paid for until the caller settles.
@@ -123,7 +119,7 @@ export async function buildSwap({ f, t, a, amt }, taker, TOKENS, SYMBOL) {
     try { allowance = await pc.readContract({ address: from.address, abi: erc20Abi, functionName: "allowance", args: [taker, b.spender] }); } catch { /* treat as not approved */ }
     const approved = allowance >= amt;
     const dryRun = await simulate(b, from, to, amt, taker, approved);
-    if (dryRun === "fail") continue; // would fail or give less: try the next source
+    if (dryRun !== "pass") continue; // would fail, give less, or couldn't be verified: try the next source
     const approval = approved ? null : {
       token: from.address, spender: getAddress(b.spender), amount: amt.toString(),
       tx: { to: from.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [b.spender, amt] }), value: "0", chainId: 5042 },
@@ -138,5 +134,5 @@ export async function buildSwap({ f, t, a, amt }, taker, TOKENS, SYMBOL) {
       note: "Sign and send with the taker wallet. Output goes only to the taker. The router reverts if output is below minOut.",
     } };
   }
-  return { ok: false, status: 409, error: "Routes failed the onchain dry run. Try again." };
+  return { ok: false, status: 409, error: "No route passed the onchain dry run. Try again." };
 }
