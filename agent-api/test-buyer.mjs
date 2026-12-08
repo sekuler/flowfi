@@ -10,7 +10,8 @@ const first = await fetch(url);
 console.log("1) first request:", first.status);
 if (first.status !== 402) { console.log(await first.text()); process.exit(1); }
 const pr = JSON.parse(Buffer.from(first.headers.get("payment-required"), "base64").toString());
-const req = pr.accepts[0];
+// PAY_NETWORK=eip155:8453 pays on Base; default is the first option (Arc).
+const req = pr.accepts.find((a) => a.network === process.env.PAY_NETWORK) || pr.accepts[0];
 console.log(`   price: ${Number(req.amount) / 1e6} USDC on ${req.network} -> ${req.payTo}`);
 
 const chainId = Number(req.network.split(":")[1]);

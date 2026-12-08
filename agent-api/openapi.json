@@ -3,7 +3,7 @@
   "info": {
     "title": "FlowFi Agent API",
     "version": "1.0.0",
-    "description": "Best swap price on Arc, paid per request with x402. Each quote costs 0.01 USDC on Arc, settled by Circle's Facilitator Service. Quotes are compared live across KyberSwap, De¹, Uniswap and LI.FI. If no route exists, the agent is not charged.",
+    "description": "Best swap price on Arc, paid per request with x402. Each quote costs 0.01 USDC on Arc or Base, settled by Circle's Facilitator Service. Quotes are compared live across KyberSwap, De¹, Uniswap and LI.FI. If no route exists, the agent is not charged.",
     "contact": { "name": "FlowFi", "url": "https://flowfi.finance", "email": "contact@flowfi.finance" }
   },
   "servers": [{ "url": "https://agent.flowfi.finance" }],
@@ -27,7 +27,7 @@
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Quote" } } }
           },
           "402": {
-            "description": "Payment required: 0.01 USDC on Arc (eip155:5042), scheme exact.",
+            "description": "Payment required: 0.01 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
             "headers": { "PAYMENT-REQUIRED": { "description": "Base64 JSON x402 v2 payment requirements", "schema": { "type": "string" } } },
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaymentRequired" } } }
           },

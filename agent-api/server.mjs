@@ -12,6 +12,13 @@ const TESTNET = process.env.NETWORK !== "mainnet"; // payments: Arc testnet unle
 const CHAIN_ID = TESTNET ? 5042002 : 5042;
 const NETWORK = `eip155:${CHAIN_ID}`;
 const USDC = "0x3600000000000000000000000000000000000000"; // same address on Arc mainnet and testnet
+// Networks we accept payment on. Arc is primary; on mainnet, Base USDC is also accepted (set ACCEPT_BASE=false to turn off).
+const PAY_NETWORKS = [
+  { network: NETWORK, chainId: CHAIN_ID, asset: USDC, extra: { name: "USDC", version: "2", assetTransferMethod: "eip3009" } },
+  ...(!TESTNET && process.env.ACCEPT_BASE !== "false"
+    ? [{ network: "eip155:8453", chainId: 8453, asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", extra: { name: "USD Coin", version: "2", assetTransferMethod: "eip3009" } }]
+    : []),
+];
 const PRICE = process.env.PRICE_ATOMIC || "10000"; // 0.01 USDC (6 decimals)
 const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
 const FACILITATOR = "https://api.circle.com/v1/facilitator/x402";
@@ -134,40 +141,39 @@ async function bestQuote({ f, t, a, amt }) {
 }
 
 // ---------- x402 ----------
-function requirements(resourceUrl) {
-  return {
-    scheme: "exact", network: NETWORK, amount: PRICE, asset: USDC, payTo: PAY_TO, maxTimeoutSeconds: 60,
-    extra: { name: "USDC", version: "2", assetTransferMethod: "eip3009" },
-  };
+function requirements() {
+  return PAY_NETWORKS.map((n) => ({
+    scheme: "exact", network: n.network, amount: PRICE, asset: n.asset, payTo: PAY_TO, maxTimeoutSeconds: 60, extra: n.extra,
+  }));
 }
 function paymentRequired(resourceUrl, error = "Payment required") {
   return {
     x402Version: 2, error,
     resource: { url: resourceUrl, description: "Best swap price on Arc across KyberSwap, De¹, Uniswap and LI.FI", mimeType: "application/json" },
-    accepts: [requirements(resourceUrl)],
+    accepts: requirements(),
   };
 }
 
-async function sellerProof(purpose, method, body) {
+async function sellerProof(purpose, method, body, net) {
   const issuedAt = Math.floor(Date.now() / 1000), expiresAt = issuedAt + 300;
   const nonce = toHex(randomBytes(32));
   const signature = await seller.signTypedData({
-    domain: { name: "Circle Facilitator Seller Request", version: "1", chainId: CHAIN_ID },
+    domain: { name: "Circle Facilitator Seller Request", version: "1", chainId: net.chainId },
     types: { SellerRequest: [
       { name: "purpose", type: "string" }, { name: "method", type: "string" }, { name: "bodyHash", type: "bytes32" },
       { name: "network", type: "string" }, { name: "payTo", type: "address" }, { name: "nonce", type: "bytes32" },
       { name: "issuedAt", type: "uint64" }, { name: "expiresAt", type: "uint64" } ] },
     primaryType: "SellerRequest",
-    message: { purpose, method, bodyHash: keccak256(toBytes(body)), network: NETWORK, payTo: PAY_TO, nonce,
+    message: { purpose, method, bodyHash: keccak256(toBytes(body)), network: net.network, payTo: PAY_TO, nonce,
       issuedAt: BigInt(issuedAt), expiresAt: BigInt(expiresAt) },
   });
-  const env = { version: 1, signature, network: NETWORK, payTo: PAY_TO, nonce, issuedAt, expiresAt };
+  const env = { version: 1, signature, network: net.network, payTo: PAY_TO, nonce, issuedAt, expiresAt };
   return Buffer.from(JSON.stringify(env)).toString("base64url");
 }
 
-async function facilitator(purpose, method, path, body = "") {
+async function facilitator(purpose, method, path, body = "", net = PAY_NETWORKS[0]) {
   // With an API key (mainnet) Circle expects only the key; the seller proof is for keyless use.
-  const headers = CIRCLE_API_KEY ? {} : { "Facilitator-Seller-Proof": await sellerProof(purpose, method, body) };
+  const headers = CIRCLE_API_KEY ? {} : { "Facilitator-Seller-Proof": await sellerProof(purpose, method, body, net) };
   if (method === "POST") headers["Content-Type"] = "application/json";
   if (CIRCLE_API_KEY) headers.Authorization = `Bearer ${CIRCLE_API_KEY}`;
   const r = await fetch(`${FACILITATOR}${path}`, { method, headers, body: method === "POST" ? body : undefined, signal: timeout(20000) });
@@ -178,15 +184,16 @@ async function facilitator(purpose, method, path, body = "") {
 
 // Returns { ok, tx, payer } once Circle reports the payment completed; never serves on "pending".
 async function settle(paymentPayload, req) {
+  const net = PAY_NETWORKS.find((n) => n.network === req.network);
   const body = JSON.stringify({ x402Version: 2, paymentPayload, paymentRequirements: req });
-  const s = await facilitator("settle", "POST", "/settle", body);
+  const s = await facilitator("settle", "POST", "/settle", body, net);
   if (s.json?.success) return { ok: true, tx: s.json.transaction, payer: s.json.payer };
   const st = s.json?.extensions?.["settlement-status"];
   if (s.json?.errorReason === "settlement_pending" && st?.paymentId) {
     for (let i = 0; i < 8; i++) {
       await new Promise((r) => setTimeout(r, 1000));
       // GET status: body is empty, so bodyHash = keccak256 of an empty string.
-      const p = await facilitator("status", "GET", `/status/${encodeURIComponent(st.paymentId)}`, "");
+      const p = await facilitator("status", "GET", `/status/${encodeURIComponent(st.paymentId)}`, "", net);
       if (p.json?.status === "completed") return { ok: true, tx: p.json.transaction, payer: p.json.payer };
       if (p.json?.status === "failed") return { ok: false, reason: p.json.reason || "failed" };
     }
@@ -201,7 +208,7 @@ function checkPayload(p, req) {
   const auth = p?.payload?.authorization || {};
   if (p?.x402Version !== 2) return "x402Version must be 2";
   if (a.scheme !== req.scheme || a.network !== req.network || String(a.amount) !== req.amount) return "payment does not match requirements";
-  if (String(a.asset).toLowerCase() !== USDC || String(a.payTo).toLowerCase() !== PAY_TO.toLowerCase()) return "wrong asset or payTo";
+  if (String(a.asset).toLowerCase() !== String(req.asset).toLowerCase() || String(a.payTo).toLowerCase() !== PAY_TO.toLowerCase()) return "wrong asset or payTo";
   if (String(auth.to || "").toLowerCase() !== PAY_TO.toLowerCase() || String(auth.value) !== req.amount) return "authorization does not match";
   return null;
 }
@@ -220,14 +227,14 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
       return res.end(OPENAPI);
     }
-    if (url.pathname === "/health") return send(res, 200, { ok: true, network: NETWORK, payTo: PAY_TO, priceUsdc: formatUnits(BigInt(PRICE), 6) });
+    if (url.pathname === "/health") return send(res, 200, { ok: true, network: NETWORK, networks: PAY_NETWORKS.map((n) => n.network), payTo: PAY_TO, priceUsdc: formatUnits(BigInt(PRICE), 6) });
     if (url.pathname !== "/v1/quote" || req.method !== "GET") return send(res, 404, { error: "Not found. Use GET /v1/quote?from=USDC&to=EURC&amount=100" });
     if (limited(ip)) return send(res, 429, { error: "Too many requests, try again in a minute." });
 
     const q = parseQuery(url);
     if (q.error) return send(res, 400, { error: q.error });
     const resourceUrl = `${PUBLIC_URL}/v1/quote`;
-    const reqs = requirements(resourceUrl);
+    const allReqs = requirements();
     const sig = req.headers["payment-signature"];
     if (!sig) {
       const pr = paymentRequired(resourceUrl);
@@ -236,7 +243,9 @@ const server = http.createServer(async (req, res) => {
 
     let payload;
     try { payload = unb64(sig); } catch { return send(res, 400, { error: "PAYMENT-SIGNATURE is not valid base64 JSON" }); }
-    const bad = checkPayload(payload, reqs);
+    // Match the payment to the network the agent chose (Arc or Base).
+    const reqs = allReqs.find((r) => r.network === payload?.accepted?.network);
+    const bad = reqs ? checkPayload(payload, reqs) : "unsupported network";
     if (bad) { const pr = paymentRequired(resourceUrl, bad); return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) }); }
     // Idempotency key derived from the signed nonce, so a retry of the same payment never charges twice.
     payload.extensions ??= {};
@@ -251,12 +260,12 @@ const server = http.createServer(async (req, res) => {
       const pr = paymentRequired(resourceUrl, `Payment not settled: ${s.reason}`);
       return send(res, s.pending ? 503 : 402, pr, { "PAYMENT-REQUIRED": b64(pr) });
     }
-    console.log(`paid ${formatUnits(BigInt(PRICE), 6)} USDC by ${s.payer} tx ${s.tx} | ${q.a} ${q.f}->${q.t} best=${quote.best.source}`);
-    return send(res, 200, quote, { "PAYMENT-RESPONSE": b64({ success: true, transaction: s.tx, network: NETWORK, payer: s.payer }) });
+    console.log(`paid ${formatUnits(BigInt(PRICE), 6)} USDC on ${reqs.network} by ${s.payer} tx ${s.tx} | ${q.a} ${q.f}->${q.t} best=${quote.best.source}`);
+    return send(res, 200, quote, { "PAYMENT-RESPONSE": b64({ success: true, transaction: s.tx, network: reqs.network, payer: s.payer }) });
   } catch (e) {
     console.error(e);
     return send(res, 500, { error: "Internal error" });
   }
 });
 
-server.listen(PORT, () => console.log(`FlowFi Agent API on :${PORT} | ${NETWORK} | payTo ${PAY_TO} | price ${formatUnits(BigInt(PRICE), 6)} USDC`));
+server.listen(PORT, () => console.log(`FlowFi Agent API on :${PORT} | ${PAY_NETWORKS.map((n) => n.network).join(", ")} | payTo ${PAY_TO} | price ${formatUnits(BigInt(PRICE), 6)} USDC`));
