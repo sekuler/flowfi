@@ -1,10 +1,11 @@
 // FlowFi Agent API: best swap price on Arc, sold to AI agents per request over x402 (USDC on Arc).
-// Payments are settled by Circle's Facilitator Service. No user funds are touched: the API only returns quotes.
+// Payments are settled by Circle's Facilitator Service. No user funds are touched: /v1/quote returns prices, /v1/swap returns a transaction the agent signs itself.
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { keccak256, toBytes, toHex, parseUnits, formatUnits, getAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { parseTaker, precheck, buildSwap } from "./swap.mjs";
 
 // ---------- config ----------
 const PORT = Number(process.env.PORT || 8402);
@@ -147,9 +148,12 @@ function requirements() {
   }));
 }
 function paymentRequired(resourceUrl, error = "Payment required") {
+  const description = resourceUrl.endsWith("/v1/swap")
+    ? "Ready-to-sign swap transaction on Arc at the best verified price (KyberSwap or LI.FI), for the agent's own wallet"
+    : "Best swap price on Arc across KyberSwap, De¹, Uniswap and LI.FI";
   return {
     x402Version: 2, error,
-    resource: { url: resourceUrl, description: "Best swap price on Arc across KyberSwap, De¹, Uniswap and LI.FI", mimeType: "application/json" },
+    resource: { url: resourceUrl, description, mimeType: "application/json" },
     accepts: requirements(),
   };
 }
@@ -228,12 +232,15 @@ const server = http.createServer(async (req, res) => {
       return res.end(OPENAPI);
     }
     if (url.pathname === "/health") return send(res, 200, { ok: true, network: NETWORK, networks: PAY_NETWORKS.map((n) => n.network), payTo: PAY_TO, priceUsdc: formatUnits(BigInt(PRICE), 6) });
-    if (url.pathname !== "/v1/quote" || req.method !== "GET") return send(res, 404, { error: "Not found. Use GET /v1/quote?from=USDC&to=EURC&amount=100" });
+    const isSwap = url.pathname === "/v1/swap";
+    if ((url.pathname !== "/v1/quote" && !isSwap) || req.method !== "GET") return send(res, 404, { error: "Not found. Use GET /v1/quote?from=USDC&to=EURC&amount=100 or GET /v1/swap?from=USDC&to=EURC&amount=100&taker=0x..." });
     if (limited(ip)) return send(res, 429, { error: "Too many requests, try again in a minute." });
 
     const q = parseQuery(url);
     if (q.error) return send(res, 400, { error: q.error });
-    const resourceUrl = `${PUBLIC_URL}/v1/quote`;
+    const tk = isSwap ? parseTaker(url) : {};
+    if (tk.error) return send(res, 400, { error: tk.error });
+    const resourceUrl = `${PUBLIC_URL}${url.pathname}`;
     const allReqs = requirements();
     const sig = req.headers["payment-signature"];
     if (!sig) {
@@ -251,16 +258,25 @@ const server = http.createServer(async (req, res) => {
     payload.extensions ??= {};
     payload.extensions["payment-identifier"] ??= { info: { required: true, id: `ff_${String(payload.payload.authorization.nonce).replace(/^0x/, "")}` } };
 
-    // Quote first: if no route exists, the agent is not charged.
-    const quote = await bestQuote(q);
-    if (!quote) return send(res, 404, { error: "No route found for this pair and amount. You were not charged." });
+    // Do the work first: if it fails, the agent is not charged.
+    let quote;
+    if (isSwap) {
+      const pre = await precheck(TOKENS[q.f], q.amt, tk.taker);
+      if (pre) return send(res, 400, { error: `${pre}. You were not charged.` });
+      const b = await buildSwap(q, tk.taker, TOKENS, SYMBOL);
+      if (!b.ok) return send(res, b.status, { error: b.error });
+      quote = b.result;
+    } else {
+      quote = await bestQuote(q);
+      if (!quote) return send(res, 404, { error: "No route found for this pair and amount. You were not charged." });
+    }
 
     const s = await settle(payload, reqs);
     if (!s.ok) {
       const pr = paymentRequired(resourceUrl, `Payment not settled: ${s.reason}`);
       return send(res, s.pending ? 503 : 402, pr, { "PAYMENT-REQUIRED": b64(pr) });
     }
-    console.log(`paid ${formatUnits(BigInt(PRICE), 6)} USDC on ${reqs.network} by ${s.payer} tx ${s.tx} | ${q.a} ${q.f}->${q.t} best=${quote.best.source}`);
+    console.log(`paid ${formatUnits(BigInt(PRICE), 6)} USDC on ${reqs.network} by ${s.payer} tx ${s.tx} | ${isSwap ? "swap" : "quote"} ${q.a} ${q.f}->${q.t} via ${isSwap ? quote.source : quote.best.source}`);
     return send(res, 200, quote, { "PAYMENT-RESPONSE": b64({ success: true, transaction: s.tx, network: reqs.network, payer: s.payer }) });
   } catch (e) {
     console.error(e);

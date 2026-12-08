@@ -42,6 +42,17 @@ button{background:#3D5AF1;color:#fff;border:0;font-weight:600;cursor:pointer}but
 <li>Circle's Facilitator Service settles the payment on the chosen network</li>
 <li>Only after settlement completes, the API returns the best quote and the full comparison</li></ol></div>
 
+<div class="card"><h2>Let your agent swap: <code>/v1/swap</code></h2>
+<p class="muted" style="margin-top:0">Same price, same x402 payment. Add your agent's wallet as <code>taker</code> and get a ready-to-sign transaction at the best verified route. Your agent signs and sends it itself: FlowFi never holds funds or keys.</p>
+<pre>GET /v1/swap?from=USDC&amp;to=EURC&amp;amount=100&amp;taker=0xYourAgentWallet</pre>
+<ol style="margin-top:12px">
+<li>Router check: the transaction goes only to KyberSwap's or LI.FI's known router</li>
+<li>Output goes only to the taker wallet</li>
+<li>Price check: the built route must meet the quote within 0.5% slippage</li>
+<li>Onchain dry run before you get it, when your agent has already approved</li>
+<li>Approval for the exact amount only, never unlimited</li>
+<li>Not enough balance or no safe route? Not charged.</li></ol></div>
+
 <div class="card"><h2>Try it live: step 1 (the 402 an agent receives)</h2>
 <div class="row"><select id="f"><option>USDC</option><option>EURC</option><option>cirBTC</option><option>USYC</option></select>
 <span>→</span><select id="t"><option>EURC</option><option>USDC</option><option>cirBTC</option><option>USYC</option></select>
