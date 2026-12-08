@@ -12,7 +12,9 @@ import { fileURLToPath } from "node:url";
 // ---------- config ----------
 const PORT = Number(process.env.PORT || 8402);
 const HOST = process.env.HOST || "127.0.0.1"; // only the local reverse proxy (Caddy) may reach the app
-const TESTNET = process.env.NETWORK !== "mainnet"; // payments: Arc testnet unless NETWORK=mainnet
+// NETWORK must be set on purpose: a missing value must never quietly switch payments to testnet USDC.
+if (process.env.NETWORK !== "mainnet" && process.env.NETWORK !== "testnet") throw new Error("Set NETWORK=mainnet (or NETWORK=testnet) in .env");
+const TESTNET = process.env.NETWORK === "testnet";
 const CHAIN_ID = TESTNET ? 5042002 : 5042;
 const NETWORK = `eip155:${CHAIN_ID}`;
 const USDC = "0x3600000000000000000000000000000000000000"; // same address on Arc mainnet and testnet

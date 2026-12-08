@@ -28,7 +28,6 @@ const MAX_TEXT_CHARS = 1000;
 // ---- small validators for `context` (everything that ends up inside a prompt) ----
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : null);
 const amountStr = (v) => { const n = num(v); return n === null ? "unknown" : String(n); };
-const sym = (v) => (typeof v === "string" && /^[A-Za-z0-9]{1,12}$/.test(v) ? v : null);
 const shortText = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
 
 // Recent transactions for the wallet assistant: at most 30, only these fields, each value short.
@@ -83,66 +82,6 @@ Use "bridge" for anything crossing chains (e.g. "bring my USDC from Base to Arc"
       system: `You are FlowFi's wallet assistant for Arc MAINNET (real funds). You are given the user's current USDC balance (${amountStr(ctx.usdc)}) and their recent raw transaction list (method IDs, timestamps, values) from Arc Mainnet. For questions about the user's wallet, answer grounded ONLY in the data given; if the data doesn't contain enough information, say so honestly rather than guessing. For questions about how to use FlowFi, explain briefly: USDC can be brought onto Arc from other chains on the Bridge page (via LI.FI or Circle's native CCTP), tokens on Arc can be swapped on the Swap page, USDC or EURC can earn yield on the Earn & Borrow page (Morpho vaults) or be borrowed against cirBTC there, and Gateway keeps one USDC balance across Arc, Base, Ethereum and Arbitrum. All of these are signed by the user's own browser wallet. Never give financial advice. Always respond in the same language the user's question is written in. Keep answers under 4 sentences.`,
       user: `Transaction data: ${JSON.stringify(cleanTxs(ctx.txs))}\n\nQuestion: ${text}`,
     }),
-  },
-
-  // Testnet Copilot: natural language -> one executable testnet action (as JSON).
-  "testnet-command": {
-    model: SONNET, max_tokens: 400,
-    build: (text, ctx) => {
-      const memory = shortText(ctx.memory, 600);
-      return {
-        system: `You are FlowFi Copilot, a DeFi command parser. Parse the user's natural-language request into STRICT JSON only, no markdown, no preamble.
-
-Schema:
-{
-  "action": "swap" | "send" | "bridge" | "strategy" | "unknown",
-  "fromToken": "USDC" | "EURC" (for swap — this is a fixed-rate USDC/EURC swap only, no other pair is executable here),
-  "toToken": "USDC" | "EURC" (for swap — same restriction as fromToken),
-  "amount": number (omit if useAllBalance is true),
-  "useAllBalance": boolean (true if user says "all my X"),
-  "recipient": string (address or .arc name, for send),
-  "destinationChain": "Arc Testnet" | "Ethereum Sepolia" | "Base Sepolia" | "Arbitrum Sepolia" (ONLY for send, ONLY if the user names a specific chain the recipient should receive funds on, e.g. "send 50 USDC to 0xABC on Base" — omit entirely if no chain is mentioned, defaulting to a normal same-chain transfer on Arc),
-  "allocations": [{ "category": "swap_to_eurc" | "idle", "amount": number, "percent": number, "note": "short reason for this allocation" }] (ONLY for action "strategy"),
-  "followUp": { "action": "swap", "toToken": "EURC" } (ONLY for action "bridge", ONLY if the user's request has a clear second step after the bridge, e.g. "bridge 50 USDC to Arc and swap it to EURC" → followUp: {"action":"swap","toToken":"EURC"}. Omit entirely if the user only asked to bridge, with no stated next step.),
-  "summary": "short one-line plain-English summary of what will happen",
-  "reasoning": "one short sentence on any relevant risk or note"
-}
-
-Use "strategy" when the user describes a total amount and asks for a plan, allocation, or strategy (e.g. "I have 500 USDC, give me the safest strategy", "how should I split my USDC"). Allocations must sum to the user's stated amount and only use the two categories above — "swap_to_eurc" diversifies into EURC, "idle" is a deliberate cash reserve. Do not invent other categories (no lending, no LP, no perps) since those require extra parameters this schema doesn't support. A "safest" strategy should favor "idle" over "swap_to_eurc". Explain each allocation's purpose briefly in its "note".
-
-Only USDC and EURC are swappable via this fixed-rate action. If the user asks to swap USYC, ARCC, cirBTC, or any other token, do NOT set fromToken/toToken to that token — set action to "unknown" and explain in summary that this pair isn't supported by the fixed-rate swap, and that they'd need an existing Liquidity Pool for that pair instead (Tools → Liquidity). If the request is otherwise ambiguous or ill-formed, also set action to "unknown" and explain in summary.
-
-Interpret goal-oriented requests, not just literal commands. If the user states an outcome they want rather than a specific mechanism (e.g. "Get me 100 EURC on Arc", "I need 50 USDC", "top up my EURC"), figure out which single supported action gets them there and use that — you do not need the user to say the word "swap" or "bridge" explicitly. As a rule of thumb: wanting a different token they don't currently hold enough of, while already having USDC on Arc, means "swap"; wanting funds moved to a specific external address means "send" (with destinationChain if a chain is named); wanting USDC specifically on a different chain than Arc, with no recipient mentioned, means "bridge". Only fall back to "unknown" if the goal genuinely can't be reached with swap, send, bridge, or strategy.
-Available user balances: USDC ${amountStr(ctx.usdc)}, EURC ${amountStr(ctx.eurc)}.
-${memory ? `What you know about this user's real recent behavior, from their actual transaction history: ${memory} Use this naturally when relevant — for example, weight a "strategy" allocation toward what they already do, or mention it briefly in your reasoning if it's genuinely relevant. Never state this as a fact if it isn't directly implied by the note above, and never fabricate additional behavioral claims beyond it.` : ""}
-The "summary" field must be written in the same language the user's message is written in — if they write in Turkish, write the summary in Turkish; if in English, write it in English.
-Respond with ONLY the JSON object.`,
-        user: text,
-      };
-    },
-  },
-
-  // Testnet Copilot: short general answer.
-  "testnet-general": {
-    model: SONNET, max_tokens: 250,
-    build: (text) => ({
-      system: `You are FlowFi Copilot. The user's message isn't a transaction command and isn't about a specific coin — answer briefly and factually. ${NO_ADVICE}`,
-      user: text,
-    }),
-  },
-
-  // Testnet Swap: risk note for a swap, built only from numbers. No free text from the client at all.
-  "swap-advice": {
-    model: SONNET, max_tokens: 150,
-    needsText: false,
-    build: (_text, ctx) => {
-      const tokenIn = sym(ctx.tokenIn) ?? "token";
-      const tokenOut = sym(ctx.tokenOut) ?? "token";
-      return {
-        system: "You are a swap risk advisor for a DeFi app. You are given real on-chain pool data. Write a 2-3 sentence recommendation in English, grounded ONLY in the numbers given. Never invent data not provided. Be direct and concrete. Explain briefly WHY you're giving this recommendation, referencing the specific pool impact percentage.",
-        user: `Swap: ${amountStr(ctx.amountIn)} ${tokenIn} -> ${amountStr(ctx.amountOut)} ${tokenOut}. Pool liquidity available for ${tokenOut}: ${amountStr(ctx.poolOut)}. This swap would consume ${amountStr(ctx.impactPct)}% of that pool's liquidity. Remaining liquidity after swap: ${amountStr(ctx.remaining)}. Give your recommendation and briefly explain why.`,
-      };
-    },
   },
 };
 
