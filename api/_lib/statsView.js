@@ -1,4 +1,4 @@
-// Private stats page (GET /api/stats?key=<STATS_KEY>&view=1). Plain server-rendered HTML with no
+// Private stats page (GET /api/stats?view=1, opened with the key once). The key is never written into the page. Plain server-rendered HTML with no
 // scripts, so it works under the site's Content-Security-Policy. Every value is escaped: token
 // symbols and links come from outside (LI.FI, onchain).
 const chains = require('viem/chains');
@@ -40,8 +40,7 @@ function addedNote(a) {
   return `<div class="warn">Eklenemedi: ${esc(a.reason || a.status)}</div>`;
 }
 
-function render({ summary, rows, wallets, key, lifiSynced, added, past }) {
-  const k = encodeURIComponent(key || '');
+function render({ summary, rows, wallets, lifiSynced, added, past }) {
   const feats = summary.byFeature.map((f) => `<tr><td>${esc(f.label)}</td><td class="n">${f.transactions}</td><td class="n">${usd(f.volumeUsd)}</td></tr>`).join('');
   const days = [...summary.daily].reverse().filter((d) => d.txs > 0)
     .map((d) => `<tr><td>${esc(d.date)}</td><td class="n">${d.txs}</td><td class="n">${d.wallets}</td><td class="n">${usd(d.volumeUsd)}</td></tr>`).join('');
@@ -77,7 +76,7 @@ form{display:flex;gap:8px;flex-wrap:wrap;align-items:center}input[type=text],sel
 input[type=text]{flex:1;min-width:260px}button{font:inherit;font-weight:600;padding:8px 16px;border:0;border-radius:10px;background:var(--blue);color:#fff;cursor:pointer}
 </style></head><body><main>
 <h1>FlowFi hacim</h1>
-<div class="sub">${summary.since ? `${esc(when(Date.parse(summary.since) / 1000))} tarihinden beri` : ''} · <span class="nav"><a href="?key=${k}&view=1&days=30">30 gün</a><a href="?key=${k}&view=1&days=90">90 gün</a><a href="?key=${k}&view=1&days=365">365 gün</a></span></div>
+<div class="sub">${summary.since ? `${esc(when(Date.parse(summary.since) / 1000))} tarihinden beri` : ''} · <span class="nav"><a href="?view=1&days=30">30 gün</a><a href="?view=1&days=90">90 gün</a><a href="?view=1&days=365">365 gün</a></span></div>
 ${lifiSynced ? '' : '<div class="warn">LI.FI şu an okunamadı; son Any bridge ve Any swap işlemleri eksik olabilir. Sayfayı bir dakika sonra yenile.</div>'}
 ${addedNote(added)}
 <div class="tiles">
@@ -91,7 +90,7 @@ ${unread ? `<div class="warn">Bu zincirlerin geçmişi okunamadı, hacimleri eks
 <div class="card"><h2>Özelliğe göre</h2><table><thead><tr><th>Özellik</th><th class="n">İşlem</th><th class="n">Hacim</th></tr></thead><tbody>${opRow}${feats || (hasOp ? '' : empty(3))}
 <tr><td><b>Toplam</b></td><td class="n"><b>${summary.transactions + op.transactions}</b></td><td class="n"><b>${usd(summary.totalWithOpeningUsd)}</b></td></tr></tbody></table></div>
 <div class="card"><h2>Son işlemler</h2><table><thead><tr><th>Zaman</th><th>Özellik</th><th>Ne, nereden nereye</th><th class="n">Hacim</th><th>Cüzdan</th><th></th></tr></thead><tbody>${txs || empty(6)}</tbody></table></div>
-<div class="card"><h2>Kaçan işlemi ekle</h2><form method="get" action=""><input type="hidden" name="key" value="${esc(key || '')}"><input type="hidden" name="view" value="1">
+<div class="card"><h2>Kaçan işlemi ekle</h2><form method="get" action=""><input type="hidden" name="view" value="1">
 <input type="text" name="add" placeholder="İşlem hash'i (0x...)" required><select name="chain">${ADD_CHAINS}</select><button type="submit">Ekle</button></form>
 <div class="sub" style="margin:8px 0 0">Zincirden doğrulanır, tarihi eski olsa da hacme yazılır. Aynı işlem iki kez eklenemez.</div></div>
 <div class="card"><h2>Günlük</h2><table><thead><tr><th>Gün</th><th class="n">İşlem</th><th class="n">Cüzdan</th><th class="n">Hacim</th></tr></thead><tbody>${days || empty(4)}</tbody></table></div>

@@ -4,7 +4,8 @@
 // POST /api/stats { hash, chainId, from, source }
 //      -> records a tx the user just signed through FlowFi:
 //         { status: "recorded" | "duplicate" | "pending" | "rejected" }  ("pending" = not mined yet; the app retries)
-// GET  /api/stats?key=<STATS_KEY>&view=1       -> the same numbers as a page: totals, volume per feature
+// GET  /api/stats?key=<STATS_KEY>&view=1       -> (the key moves into a private cookie, the page reloads without it)
+//                                                 the same numbers as a page: totals, volume per feature
 //                                                 (Any bridge, Native bridge USDC/EURC/cirBTC, Swap, ...),
 //                                                 recent txs with token + chain route, daily, top wallets
 // GET  /api/stats?key=<STATS_KEY>              -> totals, per feature, per chain, last 30 days (JSON)
@@ -30,6 +31,15 @@ const trackLimit = redis
 const readLimit = redis
   ? new Ratelimit({ redis, limiter: Ratelimit.slidingWindow(30, '60 s'), prefix: 'ratelimit:stats' })
   : null;
+
+const STATS_COOKIE = 'flowfi_stats_key';
+function readCookie(req, name) {
+  for (const pair of String(req.headers.cookie || '').split(';')) {
+    const i = pair.indexOf('=');
+    if (i !== -1 && pair.slice(0, i).trim() === name) { try { return decodeURIComponent(pair.slice(i + 1).trim()); } catch { return ''; } }
+  }
+  return '';
+}
 
 // Constant-time compare, so the key can't be guessed from response timing.
 function keyMatches(given, key) {
@@ -57,9 +67,22 @@ module.exports = async function handler(req, res) {
   if (readLimit && !(await readLimit.limit(clientIp(req))).success) return res.status(429).json({ error: 'Too many requests.' });
   // Reading is private: only with the secret STATS_KEY (Vercel env var). Closed if it isn't set.
   const key = process.env.STATS_KEY;
-  const given = req.headers['x-stats-key'] || req.query?.key;
+  // The key may come from a header (scripts), the address bar (first visit) or the cookie set below.
+  const fromUrl = req.query?.key;
+  const given = req.headers['x-stats-key'] || fromUrl || readCookie(req, STATS_COOKIE);
   // (Local `npm run dev` without a key stays open so you can test.)
   if (isProd || key) { if (!key || !keyMatches(String(given || ''), key)) return res.status(404).json({ error: 'Not found' }); }
+  // A key typed into the address bar is moved into a private cookie right away, and the page reloads
+  // without it, so the key never stays in the address, the history, the page's links or a saved PDF.
+  if (fromUrl && key) {
+    const u = new URL(req.url || '/api/stats', 'https://flowfi.invalid');
+    u.searchParams.delete('key');
+    const secure = isProd ? '; Secure' : '';
+    res.setHeader('Set-Cookie', `${STATS_COOKIE}=${encodeURIComponent(key)}; HttpOnly${secure}; SameSite=Strict; Path=/api/stats; Max-Age=${7 * 86400}`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Location', u.pathname + (u.search || ''));
+    return res.status(302).send('');
+  }
   const startedAt = Date.now();
   try {
     res.setHeader('Cache-Control', 'no-store');
@@ -85,7 +108,7 @@ module.exports = async function handler(req, res) {
       const [sum, rows, top] = await Promise.all([summary({ days }), exportLog(200), wallets()]);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-      return res.status(200).send(render({ summary: sum, rows, wallets: top.wallets, key: given, lifiSynced: !!lifi.ok, added, past }));
+      return res.status(200).send(render({ summary: sum, rows, wallets: top.wallets, lifiSynced: !!lifi.ok, added, past }));
     }
     // lifiSynced: false means LI.FI couldn't be read just now, so recent LI.FI routes may be missing.
     return res.status(200).json({ ...(await summary({ days })), backfill: past, lifiSynced: !!lifi.ok });
