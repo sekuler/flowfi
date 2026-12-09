@@ -156,7 +156,7 @@
       "get": {
         "operationId": "buildSwap",
         "summary": "Ready-to-sign swap transaction on Arc for the agent's wallet (paid, 0.01 USDC via x402)",
-        "description": "Same x402 flow as /v1/quote. Returns the best verified route (KyberSwap or LI.FI) as a transaction for the taker wallet to sign and send itself. FlowFi never holds funds or keys. Safety: the transaction must go to the source's known router, output goes only to the taker, the built route must meet the quote within 0.5% slippage, approvals are for the exact amount, and when the taker has already approved, the transaction is dry-run onchain first. If the taker lacks the balance or no verified route exists, the agent is not charged.",
+        "description": "Same x402 flow as /v1/quote. Returns the best verified route (KyberSwap or LI.FI) as a transaction for the taker wallet to sign and send itself. FlowFi never holds funds or keys. Safety: the transaction must go to the source's known router, output goes only to the taker, the built route must meet the quote within 0.5% slippage, approvals are for the exact amount, and every transaction (with its approval, if one is needed) is dry-run onchain first; one that can't be dry-run is never returned. If the taker lacks the balance or no verified route exists, the agent is not charged.",
         "tags": [
           "swap",
           "dex",
