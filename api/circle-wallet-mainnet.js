@@ -97,7 +97,7 @@ const FAILS_PER_CODE = 5;   // wrong guesses before a code is burned
 const MAX_DAILY_FAILS_PER_IP = 15; // one source locks only itself out of this email
 const MAX_DAILY_FAILS = 60; // overall ceiling per email, so a 6-digit code still can't be brute-forced
 const OTP_REUSE_MIN_TTL = 120; // a live code is re-sent, so a stranger's request can't cancel the owner's code
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // real funds: one week, not a month
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // real funds: one day
 const SESSION_COOKIE_NAME = 'flowfi_circle_live_session';
 const KEY = { otp: (e) => `circle-live-otp:${e}`, wallet: (e) => `circle-live-wallet:${e}`, sv: (e) => `circle-live-session-version:${e}`, fails: (e) => `circle-live-otp-fails:${e}`, failsIp: (e, ip) => `circle-live-otp-fails-ip:${e}:${ip}`, identity: (c) => `circle-live-identity:${c}`, creating: (e) => `circle-live-creating:${e}` };
 
