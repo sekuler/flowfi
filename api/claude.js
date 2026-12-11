@@ -17,6 +17,7 @@
 
 const { Ratelimit } = require("@upstash/ratelimit");
 const { Redis } = require("@upstash/redis");
+const { allowStrict } = require('./_lib/allow');
 
 // Budget mode: every task runs on Haiku (about 3x cheaper than Sonnet). The data and prompts
 // stay exactly the same. To bring Sonnet back for the richer tasks, set this to "claude-sonnet-4-6".
@@ -122,9 +123,9 @@ module.exports = async function handler(req, res) {
 
   if (ratelimit) {
     const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || "unknown";
-    if (!(await ratelimit.limit(ip)).success) return res.status(429).json({ error: "Too many requests — please wait a moment and try again." });
-    if (!(await dailyLimit.limit(ip)).success) return res.status(429).json({ error: "You've used today's free AI questions. Please come back tomorrow." });
-    if (!(await globalLimit.limit("all")).success) return res.status(429).json({ error: "The AI assistant is busy today. Please try again tomorrow." });
+    if (!(await allowStrict(ratelimit, ip))) return res.status(429).json({ error: "Too many requests — please wait a moment and try again." });
+    if (!(await allowStrict(dailyLimit, ip))) return res.status(429).json({ error: "You've used today's free AI questions. Please come back tomorrow." });
+    if (!(await allowStrict(globalLimit, "all"))) return res.status(429).json({ error: "The AI assistant is busy today. Please try again tomorrow." });
   }
 
   const apiKey = process.env.ANTHROPIC_API_KEY;

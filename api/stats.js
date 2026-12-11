@@ -20,6 +20,7 @@
 // Every read first pulls any new LI.FI transfers of ours (at most once a minute), so the totals are current.
 // Reading is private: without the right key it answers 404, as if the page didn't exist.
 const crypto = require('crypto');
+const { allow } = require('./_lib/allow');
 const { Ratelimit } = require('@upstash/ratelimit');
 const { render } = require('./_lib/statsView');
 const backfill = require('./_lib/statsBackfill');
@@ -53,7 +54,7 @@ module.exports = async function handler(req, res) {
   if (!store.available()) return res.status(503).json({ error: 'Stats storage is not configured.' });
 
   if (req.method === 'POST') {
-    if (trackLimit && !(await trackLimit.limit(clientIp(req))).success) return res.status(429).json({ error: 'Too many requests.' });
+    if (!(await allow(trackLimit, clientIp(req)))) return res.status(429).json({ error: 'Too many requests.' });
     let body = req.body;
     if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = null; } }
     try {
@@ -64,7 +65,7 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  if (readLimit && !(await readLimit.limit(clientIp(req))).success) return res.status(429).json({ error: 'Too many requests.' });
+  if (!(await allow(readLimit, clientIp(req)))) return res.status(429).json({ error: 'Too many requests.' });
   // Reading is private: only with the secret STATS_KEY (Vercel env var). Closed if it isn't set.
   const key = process.env.STATS_KEY;
   // The key may come from a header (scripts), the address bar (first visit) or the cookie set below.

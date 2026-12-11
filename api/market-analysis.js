@@ -18,6 +18,7 @@
 // GET /api/market-analysis?coinId=bitcoin
 
 const { Ratelimit } = require("@upstash/ratelimit");
+const { allow, allowStrict } = require('./_lib/allow');
 const { Redis } = require("@upstash/redis");
 const { acquireLock, releaseLock, waitForValue } = require("./_lib/singleFlight");
 
@@ -65,8 +66,7 @@ async function getCached(coinId) {
 }
 const setCached = (coinId, data) => writeCache(coinId, data, CACHE_TTL_SECONDS);
 
-const aiBudgetOk = async (ip) => (ipAiLimit ? (await ipAiLimit.limit(ip)).success : true)
-  && (globalAiLimit ? (await globalAiLimit.limit("all")).success : true);
+const aiBudgetOk = async (ip) => (await allowStrict(ipAiLimit, ip)) && (await allowStrict(globalAiLimit, "all"));
 
 // One client being out of AI budget says nothing about anyone else. The numbers are cached with
 // needsInsight set, and the next request that does have budget fills in the sentence for everyone.
@@ -402,7 +402,7 @@ module.exports = async function handler(req, res) {
   if (req.query.topic === "trending") return handleTrending(res);
   if (req.query.topic === "arc-tvl") {
     const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || "unknown";
-    if (ratelimit && !(await ratelimit.limit(ip)).success) return res.status(429).json({ error: "Too many analysis requests. Please wait a moment." });
+    if (!(await allow(ratelimit, ip))) return res.status(429).json({ error: "Too many analysis requests. Please wait a moment." });
     if (!redis && process.env.NODE_ENV === "production") return res.status(503).json({ error: "Service temporarily unavailable — rate limiting is not configured." });
     return handleArcChain(req, res, ip);
   }
@@ -411,7 +411,7 @@ module.exports = async function handler(req, res) {
 
   const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || "unknown";
   if (ratelimit) {
-    const { success } = await ratelimit.limit(ip);
+    const success = await allow(ratelimit, ip);
     if (!success) return res.status(429).json({ error: "Too many analysis requests. Please wait a moment." });
   }
 

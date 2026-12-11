@@ -38,6 +38,7 @@ const BATCH_SIZE = 20; // concurrent requests per batch
 const MAX_PAGES = 101; // covers the full known range
 
 const { Ratelimit } = require("@upstash/ratelimit");
+const { allow } = require('./_lib/allow');
 const { Redis } = require("@upstash/redis");
 const { acquireLock, releaseLock, waitForValue } = require("./_lib/singleFlight");
 
@@ -121,7 +122,7 @@ module.exports = async function handler(req, res) {
 
   const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || "unknown";
   if (ratelimit) {
-    const { success } = await ratelimit.limit(ip);
+    const success = await allow(ratelimit, ip);
     if (!success) {
       return res.status(429).json({ error: "Too many requests — please wait a moment and try again." });
     }
@@ -153,8 +154,8 @@ module.exports = async function handler(req, res) {
       return res.status(503).json({ error: "Please try again in a moment." });
     }
     try {
-      if (searchIpLimit && !(await searchIpLimit.limit(ip)).success) return res.status(429).json({ error: "Too many requests — please wait a moment and try again." });
-      if (searchGlobalLimit && !(await searchGlobalLimit.limit("all")).success) return res.status(503).json({ error: "Token unlock data is busy right now. Please try again later." });
+      if (!(await allow(searchIpLimit, ip))) return res.status(429).json({ error: "Too many requests — please wait a moment and try again." });
+      if (!(await allow(searchGlobalLimit, "all"))) return res.status(503).json({ error: "Token unlock data is busy right now. Please try again later." });
       const match = await findCoinAcrossAllPages(apiKey, coinSlug);
       const entry = match ? { found: true, item: match } : { found: false };
       if (redis) await redis.set(cacheKey, JSON.stringify(entry), { ex: match ? FOUND_CACHE_SECONDS : MISSING_CACHE_SECONDS }).catch(() => {});

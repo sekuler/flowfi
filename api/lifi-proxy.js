@@ -9,6 +9,7 @@
 // requests are rate-limited per IP, so this can't become an open relay that
 // spends the key's quota on anything else.
 const { Ratelimit } = require('@upstash/ratelimit');
+const { allow } = require('./_lib/allow');
 const { Redis } = require('@upstash/redis');
 
 const LIFI_ORIGIN = 'https://li.quest/v1';
@@ -100,7 +101,7 @@ module.exports = async function handler(req, res) {
   }
   if (ratelimit) {
     const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
-    if (!(await ratelimit.limit(ip)).success) return res.status(429).json({ message: 'Too many requests. Please slow down.' });
+    if (!(await allow(ratelimit, ip))) return res.status(429).json({ message: 'Too many requests. Please slow down.' });
   }
 
   const rawPath = Array.isArray(req.query.path) ? req.query.path.join('/') : String(req.query.path || '');
@@ -118,8 +119,8 @@ module.exports = async function handler(req, res) {
     if (method !== 'GET' || !/^0x[0-9a-fA-F]{40}$/.test(address)) return res.status(400).json({ message: 'A wallet is required.' });
     if (!zKey) return res.status(503).json({ message: 'Not configured.' });
     const zIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
-    if (zerionIpLimit && !(await zerionIpLimit.limit(zIp)).success) return res.status(429).json({ message: 'Too many requests. Please slow down.' });
-    if (zerionGlobalLimit && !(await zerionGlobalLimit.limit('all')).success) return res.status(503).json({ message: 'Unavailable.' });
+    if (!(await allow(zerionIpLimit, zIp))) return res.status(429).json({ message: 'Too many requests. Please slow down.' });
+    if (!(await allow(zerionGlobalLimit, 'all'))) return res.status(503).json({ message: 'Unavailable.' });
     try {
       const upstream = await fetch(`https://api.zerion.io/v1/wallets/${address.toLowerCase()}/positions/?filter[positions]=no_filter&filter[trash]=only_non_trash&currency=usd`, {
         headers: { Accept: 'application/json', Authorization: 'Basic ' + Buffer.from(zKey + ':').toString('base64') },

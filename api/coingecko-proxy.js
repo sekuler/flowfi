@@ -10,6 +10,7 @@
 // MarketTicker, TradingViewChart, ...), any of which loading at once could
 // trip a 429 on its own even before considering multiple users.
 const { Redis } = require('@upstash/redis');
+const { allow } = require('./_lib/allow');
 const { Ratelimit } = require('@upstash/ratelimit');
 
 const COINGECKO_ORIGIN = 'https://api.coingecko.com/api/v3';
@@ -62,7 +63,7 @@ module.exports = async function handler(req, res) {
   }
   if (ratelimit) {
     const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
-    if (!(await ratelimit.limit(ip)).success) return res.status(429).json({ error: 'Too many price requests. Please slow down.' });
+    if (!(await allow(ratelimit, ip))) return res.status(429).json({ error: 'Too many price requests. Please slow down.' });
   }
 
   // Parse first and use one normal form for both the cache key and the request. "#anything" or a

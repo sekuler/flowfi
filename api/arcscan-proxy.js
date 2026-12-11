@@ -39,6 +39,7 @@
 // unreliable (a real, confirmed issue on Arc Testnet's public RPC) — this reads from
 // Arcscan's own indexed database instead, same query shape, no extra code needed here.
 const { Redis } = require('@upstash/redis');
+const { allow } = require('./_lib/allow');
 const { Ratelimit } = require('@upstash/ratelimit');
 const { acquireLock, releaseLock, waitForValue } = require('./_lib/singleFlight');
 
@@ -205,7 +206,7 @@ module.exports = async function handler(req, res) {
   }
   const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
   if (ratelimit) {
-    const { success } = await ratelimit.limit(ip);
+    const success = await allow(ratelimit, ip);
     if (!success) return res.status(429).json({ error: 'Too many explorer requests. Please slow down.' });
   }
 
@@ -279,8 +280,8 @@ module.exports = async function handler(req, res) {
 
     try {
     if (useAlchemy) {
-      if (alchemyIpLimit && !(await alchemyIpLimit.limit(ip)).success) return res.status(429).json({ error: 'Too many explorer requests. Please slow down.' });
-      if (alchemyGlobalLimit && !(await alchemyGlobalLimit.limit('all')).success) return res.status(503).json({ error: 'Activity history is busy right now. Please try again later.' });
+      if (!(await allow(alchemyIpLimit, ip))) return res.status(429).json({ error: 'Too many explorer requests. Please slow down.' });
+      if (!(await allow(alchemyGlobalLimit, 'all'))) return res.status(503).json({ error: 'Activity history is busy right now. Please try again later.' });
       const address = params.get('address');
       const result = params.get('action') === 'txlist' ? await alchemyTxlist(address, historySize) : await alchemyTokentx(address, historySize);
       const entry = { status: 200, contentType: 'application/json', body: JSON.stringify({ status: '1', message: 'OK', result }) };
