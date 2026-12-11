@@ -15,7 +15,6 @@ FlowFi is a certified member of the Circle Alliance Program.
 | **Circle Bridge Kit** | Native USDC, EURC and cirBTC to Arc. With Circle's Forwarding Service, Circle completes the mint on Arc, so no Arc gas is needed |
 | **USDC from Sui** | Native USDC from Sui to Arc over CCTP V2: burned on Sui, minted on Arc with Circle's attestation |
 | **Circle Gateway** | One balance for USDC, EURC and cirBTC across Arc, Base, Ethereum, Arbitrum, Avalanche and World Chain, sendable to any of them (and to Solana) in seconds. Built on Circle's Unified Balance Kit |
-| **Circle Wallet** | Email sign-in, no seed phrase. Circle Developer-Controlled Wallets with the same address on Arc, Base, Ethereum and Arbitrum |
 | **Swap** | Best price across KyberSwap, De¹, Uniswap and LI.FI, with the output checked onchain before you sign |
 | **Earn & Borrow** | Curated Morpho vaults and the Aave V4 USDC market, compared side by side; borrow USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 |
 | **Send & batch payments** | Send any token on Arc, or pay up to 200 addresses in one transaction |
@@ -24,7 +23,7 @@ FlowFi is a certified member of the Circle Alliance Program.
 
 [![CI](https://github.com/sekuler/flowfi/actions/workflows/ci.yml/badge.svg)](https://github.com/sekuler/flowfi/actions/workflows/ci.yml)
 
-> **Mainnet runs on established infrastructure.** Every mainnet user flow (bridge, swap, Gateway, Earn & Borrow) runs on Circle, Morpho, Aave, KyberSwap, De¹, Uniswap, LI.FI, Relay and Eco contracts that were already live. Batch payments go through FlowFiMultiSend, FlowFi's own contract, which has no owner, charges no fee and holds no funds. Users sign every browser-wallet step in their own wallet; FlowFi never holds their funds. See [SECURITY.md](./SECURITY.md) for the trust model.
+> **Mainnet runs on established infrastructure.** Every mainnet user flow (bridge, swap, Gateway, Earn & Borrow) runs on Circle, Morpho, Aave, KyberSwap, De¹, Uniswap, LI.FI, Relay and Eco contracts that were already live. Batch payments go through FlowFiMultiSend, FlowFi's own contract, which has no owner, charges no fee and holds no funds. Users sign every step in their own wallet; FlowFi never holds their funds or keys. See [SECURITY.md](./SECURITY.md) for the trust model.
 
 ---
 
@@ -42,8 +41,7 @@ FlowFi is a certified member of the Circle Alliance Program.
 | **Swap** | Best price on Arc: quotes from KyberSwap, De¹, Uniswap and LI.FI are compared and the best output is picked, checked onchain before signing. "Any token" mode opens full LI.FI routing |
 | **Earn** | USDC: Morpho vaults (Bitwise Premium RWA, Galaxy, Keyrock Prime) and the Aave V4 USDC market. EURC: Morpho vaults (Steakhouse Prime, Gauntlet EURC Prime). Live APY, deposits and withdrawable amount, compared side by side |
 | **Borrow** | Borrow USDC or EURC against cirBTC on Morpho Blue markets on Arc. Markets liquidate at 86% LTV; FlowFi caps new borrows and collateral withdrawals at 70% and shows live LTV, liquidation price and borrow rate. Every call is simulated before the wallet opens. USDC can also be borrowed against EURC on the Aave V4 Forex market, with a live health factor |
-| **Gateway** | One balance for USDC, EURC and cirBTC. Deposit on Arc, Base, Ethereum, Arbitrum, Avalanche or World Chain, then Send or Withdraw to any of them (or to Solana) in seconds with Circle's Forwarding Service, so no gas is needed on the destination. Browser wallets use Circle's Unified Balance Kit; the Circle Wallet deposits on Arc and signs Gateway burn intents server-side, limited to Gateway transfers only |
-| **Circle Wallet** | Email sign-in with a one-time code, no seed phrase. Same address on Arc, Base, Ethereum and Arbitrum. Add funds from a browser wallet and withdraw to your own wallet at any time. Actions run through a strict allowlist, with a per-account holding cap |
+| **Gateway** | One balance for USDC, EURC and cirBTC. Deposit on Arc, Base, Ethereum, Arbitrum, Avalanche or World Chain, then Send or Withdraw to any of them (or to Solana) in seconds with Circle's Forwarding Service, so no gas is needed on the destination. Built on Circle's Unified Balance Kit |
 | **Dashboard** | Net worth across Arc and other chains, live balances, portfolio split, activity mix and recent activity. Arc data is read from the chain and Arc's Etherscan-run explorer (`arc.etherscan.io`). Assets and DeFi positions on other chains come from Zerion and open as a per-chain list under "Other chains"; spam tokens are hidden and loans are subtracted from the total |
 | **History** | Every transaction and token transfer on the address, including ones made in other apps, with amounts, status and explorer links |
 | **AI Copilot (Mainnet)** | Answers questions about balances and activity and points to the right page; it never signs or executes anything itself on mainnet |
@@ -55,13 +53,12 @@ The net-worth chart and 7-day change are drawn from daily snapshots saved in the
 
 | Circle product | Where |
 |---|---|
-| Packages | `package.json`: `@circle-fin/adapter-viem-v2`, `@circle-fin/bridge-kit`, `@circle-fin/developer-controlled-wallets`, `@circle-fin/unified-balance-kit` |
+| Packages | `package.json`: `@circle-fin/adapter-viem-v2`, `@circle-fin/bridge-kit`, `@circle-fin/unified-balance-kit` |
 | Wallet adapter for the kits | `src/kitAdapter.ts` |
 | Bridge Kit + Forwarding Service (USDC) | `src/components/NativeCctpBridge.tsx` |
 | Bridge Kit (EURC, cirBTC) | `src/components/NativeEurcBridge.tsx` |
 | Unified Balance Kit (Gateway) | `src/components/GatewayMainnet.tsx` |
 | CCTP V2 (Sui → Arc) | `src/components/SuiCctpBridge.tsx` |
-| Developer-Controlled Wallets | `api/circle-wallet-mainnet.js`, `src/components/CircleWalletMainnet.tsx` |
 | Facilitator Service (x402 payments for the Agent API) | `agent-api/server.mjs` |
 
 ### Mainnet contracts FlowFi reads or calls
@@ -129,25 +126,24 @@ Arc also runs on Malachite, a consensus engine built for sub-second deterministi
 ## Architecture
 
 ```
-┌──────────────────────────────────────────────────┐
-│                     Frontend                      │
+┌───────────────────────────────────────────────────┐
+│                      Frontend                     │
 │             React + TypeScript + viem             │
-└───────────────┬──────────────────────┬────────────┘
-                │                      │
-      ┌─────────▼─────────┐  ┌─────────▼──────────┐
-      │  Browser Wallet    │  │   Circle Wallet     │
-      │  (EIP-6963, WC)    │  │ email OTP, Vercel   │
-      │  user signs        │  │ API + allowlist     │
-      └─────────┬─────────┘  └─────────┬──────────┘
-                └──────────┬───────────┘
-   ┌───────────────────────▼────────────────────────┐
+└──────────────────────────┬────────────────────────┘
+                           │
+                 ┌─────────▼─────────┐
+                 │  Browser Wallet   │
+                 │  (EIP-6963, WC)   │
+                 │  user signs       │
+                 └─────────┬─────────┘
+   ┌───────────────────────▼──────────────────────────┐
    │ Circle Bridge Kit + Forwarding · CCTP V2 (Sui) · │
-   │ Circle Gateway / Unified Balance Kit ·          │
-   │ Morpho · Aave V4 · KyberSwap · De¹ · Uniswap ·  │  ← third-party, already live
-   │ LI.FI · Relay · Eco · Zerion (read-only data)   │
-   └───────────────────────┬────────────────────────┘
+   │ Circle Gateway / Unified Balance Kit ·           │
+   │ Morpho · Aave V4 · KyberSwap · De¹ · Uniswap ·   │  ← third-party, already live
+   │ LI.FI · Relay · Eco · Zerion (read-only data)    │
+   └───────────────────────┬──────────────────────────┘
                    ┌───────▼────────┐
-                   │   Arc Mainnet   │
+                   │   Arc Mainnet  │
                    └────────────────┘
 ```
 
@@ -157,12 +153,11 @@ Arc also runs on Malachite, a consensus engine built for sub-second deterministi
 
 | | |
 |---|---|
-| **Landing**<br>Connect a wallet, sign in with email, or explore | ![Landing](./screenshots/1-Landing.jpg) |
+| **Landing**<br>Connect a wallet or explore first | ![Landing](./screenshots/1-Landing.jpg) |
 | **Home**<br>Net worth, assets, Copilot, recent activity | ![Home](./screenshots/2-Home.jpg) |
 | **Bridge**<br>Native USDC, EURC & cirBTC via Circle Bridge Kit, USDC from Sui, any token via LI.FI | ![Bridge](./screenshots/3-Bridge.jpg) |
 | **Swap**<br>Best price across KyberSwap, De¹, Uniswap and LI.FI | ![Swap](./screenshots/4-Swap.jpg) |
 | **Earn & Borrow**<br>Morpho vaults and Aave V4, borrow against cirBTC | ![Earn & Borrow](./screenshots/5-earn-borrow.jpg) |
-| **Circle Wallet**<br>Email sign-in, balances on four chains, add funds / withdraw | ![Circle Wallet](./screenshots/6-circle-wallet.jpg) |
 | **Gateway**<br>One balance for USDC, EURC and cirBTC across six chains | ![Gateway](./screenshots/7-gateway.jpg) |
 | **Dashboard**<br>Net worth, portfolio split, activity mix | ![Dashboard](./screenshots/8-dashboard.jpg) |
 | **History**<br>Every transaction with status and explorer links | ![History](./screenshots/9-history.jpg) |
@@ -190,8 +185,8 @@ If a data point isn't available from a real source, FlowFi says so rather than g
 
 - **Frontend**: React, TypeScript, Vite
 - **Chain interaction**: [viem](https://viem.sh)
-- **Wallets**: EIP-6963 (MetaMask, Rabby, etc.), WalletConnect for mobile browsers, Solana and Bitcoin wallets for cross-chain bridging, and Circle Developer-Controlled Wallets with email sign-in
-- **Circle**: Bridge Kit, Unified Balance Kit, CCTP V2 (incl. Sui), Forwarding Service, Gateway, Developer-Controlled Wallets, Facilitator Service (x402), viem adapter
+- **Wallets**: EIP-6963 (MetaMask, Rabby, etc.), WalletConnect for mobile browsers, and Solana and Bitcoin wallets for cross-chain bridging
+- **Circle**: Bridge Kit, Unified Balance Kit, CCTP V2 (incl. Sui), Forwarding Service, Gateway, Facilitator Service (x402), viem adapter
 - **Swap & bridge routing**: KyberSwap, De¹, Uniswap, LI.FI, Relay, Eco
 - **Portfolio data**: Zerion API for assets and DeFi positions on chains other than Arc
 - **Earn & Borrow**: Morpho Blue markets, Morpho vaults (ERC-4626) and Aave V4, called directly with viem
@@ -221,14 +216,10 @@ Mainnet features work locally against real Arc Mainnet the moment a browser wall
 ## Roadmap
 
 - [x] Circle Bridge Kit + Forwarding Service for USDC, EURC and cirBTC; USDC from Sui over CCTP V2
-- [x] Circle Gateway for USDC, EURC and cirBTC across six chains, with browser wallets and Circle Wallet
-- [x] Circle Wallet with email sign-in on mainnet
+- [x] Circle Gateway for USDC, EURC and cirBTC across six chains
 - [x] Best-price swaps and Earn & Borrow on Morpho and Aave V4
 - [x] Send and batch payments on Arc
-- [x] Bridge Kit support in Circle Wallet: bridge USDC, EURC and cirBTC from Base, Ethereum and Arbitrum to Arc
-- [x] Arc Earn support in Circle Wallet: deposit USDC and EURC into Morpho and Aave vaults, gas paid in USDC
-- [ ] Card purchase of USDC in Circle Wallet, delivered straight to Arc
-- [ ] Android app with Circle Wallet email sign-in, Gateway, bridging and Earn
+- [ ] Android app with bridging, Gateway and Earn
 
 ---
 
@@ -241,7 +232,7 @@ They come with a Foundry test suite, and CI ([`.github/workflows/ci.yml`](./.git
 ```bash
 curl -L https://foundry.paradigm.xyz | bash
 foundryup
-forge install foundry-rs/forge-std --no-git --no-commit
+forge install foundry-rs/forge-std --no-git
 forge test -vv
 ```
 
@@ -262,4 +253,4 @@ These are also linked from the app itself (sidebar footer).
 
 ## Disclaimer
 
-Arc Mainnet features move real USDC and other assets. Browser-wallet flows are signed by the user's own wallet, at the user's own discretion. The mainnet Circle Wallet is a Circle Developer-Controlled Wallet: FlowFi's backend signs on the user's behalf only for an allowlisted set of actions, holdings are capped, and withdrawals to the user's own wallet are always available. Earn & Borrow use third-party Morpho and Aave markets; rates are variable and borrowing carries liquidation risk. See [`TERMS.md`](./TERMS.md), [`PRIVACY.md`](./PRIVACY.md), and [`RISK.md`](./RISK.md) for the full terms.
+Arc Mainnet features move real USDC and other assets. Every transaction is signed by the user's own wallet, at the user's own discretion. Earn & Borrow use third-party Morpho and Aave markets; rates are variable and borrowing carries liquidation risk. See [`TERMS.md`](./TERMS.md), [`PRIVACY.md`](./PRIVACY.md), and [`RISK.md`](./RISK.md) for the full terms.

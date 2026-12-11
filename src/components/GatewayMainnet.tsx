@@ -5,7 +5,6 @@ import type { Chain, EIP1193Provider } from "viem";
 import { mainnet, base, arbitrum, avalanche, worldchain } from "viem/chains";
 import { RefreshCw, Layers } from "lucide-react";
 import { arcMainnet } from "../chains";
-import type { LiveCircleWallet } from "./ConnectModal";
 import { ChainLogo, TokenLogo, type ChainKey } from "./AssetLogos";
 import { useIsMobile } from "../useIsMobile";
 import { UnifiedBalanceKit } from "@circle-fin/unified-balance-kit";
@@ -23,16 +22,13 @@ import { isUserRejection, friendlyTxError } from "./UnconfirmedTx";
 //  - fees (0.5 bp + per-source gas; forwarding $0.05 + gas): gateway/references/fees
 //  - EIP-712 BurnIntent types copied verbatim from Circle's gateway contracts (see gatewayTransfer.ts)
 // Transfers use Circle's Forwarding Service, so Circle mints on the destination chain and the
-// user needs no gas there. Works with either the connected browser wallet (user signs) or the
-// Circle Wallet (signed server-side, only for Gateway burn intents from that wallet).
+// user needs no gas there. The connected browser wallet signs every step.
 const GATEWAY_API = "https://gateway-api.circle.com";
 const GATEWAY_WALLET = "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE" as const;
 const GATEWAY_MINTER = "0x2222222d7164433c4C09B0b0D809a9b52C04C205" as const;
-const CIRCLE_API = "/api/circle-wallet-mainnet";
 
-// Circle Unified Balance Kit (@circle-fin/unified-balance-kit) runs browser-wallet deposits and
-// sends/withdrawals (Gateway spend with Circle's Forwarding Service). Circle Wallet stays on the
-// manual path below (it signs server-side). Set to false to roll back.
+// Circle Unified Balance Kit (@circle-fin/unified-balance-kit) runs deposits and sends/withdrawals
+// (Gateway spend with Circle's Forwarding Service). Set to false to roll back to the manual path below.
 const USE_KIT = true;
 const KIT_CHAIN: Record<string, "Arc" | "Base" | "Ethereum" | "Arbitrum" | "Avalanche" | "World_Chain" | "Solana"> = { arc: "Arc", base: "Base", ethereum: "Ethereum", arbitrum: "Arbitrum", avalanche: "Avalanche", worldchain: "World_Chain", solana: "Solana" };
 
@@ -40,19 +36,19 @@ type GToken = "USDC" | "EURC" | "cirBTC";
 const TOKEN_LIST: GToken[] = ["USDC", "EURC", "cirBTC"];
 const DECIMALS: Record<GToken, number> = { USDC: 6, EURC: 6, cirBTC: 8 };
 
-interface GChain { key: string; name: string; circleCode: string; domain: number; chain: Chain; tokens: Partial<Record<GToken, `0x${string}`>>; explorer: string; slow: boolean; gas: string }
+interface GChain { key: string; name: string; domain: number; chain: Chain; tokens: Partial<Record<GToken, `0x${string}`>>; explorer: string; slow: boolean; gas: string }
 const CHAINS: GChain[] = [
-  { key: "arc", name: "Arc", circleCode: "ARC", domain: 26, chain: arcMainnet, explorer: "https://arc.etherscan.io", slow: false, gas: "USDC",
+  { key: "arc", name: "Arc", domain: 26, chain: arcMainnet, explorer: "https://arc.etherscan.io", slow: false, gas: "USDC",
     tokens: { USDC: "0x3600000000000000000000000000000000000000", EURC: "0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1", cirBTC: "0x171A4217b86A807A64eB94757Db6849fb4bDbAA0" } },
-  { key: "base", name: "Base", circleCode: "BASE", domain: 6, chain: base, explorer: "https://basescan.org", slow: true, gas: "ETH",
+  { key: "base", name: "Base", domain: 6, chain: base, explorer: "https://basescan.org", slow: true, gas: "ETH",
     tokens: { USDC: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", EURC: "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42" } },
-  { key: "ethereum", name: "Ethereum", circleCode: "ETH", domain: 0, chain: mainnet, explorer: "https://etherscan.io", slow: true, gas: "ETH",
+  { key: "ethereum", name: "Ethereum", domain: 0, chain: mainnet, explorer: "https://etherscan.io", slow: true, gas: "ETH",
     tokens: { USDC: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", EURC: "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c", cirBTC: "0x72DFB2E44f59C5AD2bAFE84314E5b99a7cd5075E" } },
-  { key: "arbitrum", name: "Arbitrum", circleCode: "ARB", domain: 3, chain: arbitrum, explorer: "https://arbiscan.io", slow: true, gas: "ETH",
+  { key: "arbitrum", name: "Arbitrum", domain: 3, chain: arbitrum, explorer: "https://arbiscan.io", slow: true, gas: "ETH",
     tokens: { USDC: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" } },
-  { key: "avalanche", name: "Avalanche", circleCode: "AVAX", domain: 1, chain: avalanche, explorer: "https://snowtrace.io", slow: false, gas: "AVAX",
+  { key: "avalanche", name: "Avalanche", domain: 1, chain: avalanche, explorer: "https://snowtrace.io", slow: false, gas: "AVAX",
     tokens: { USDC: "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E", EURC: "0xC891EB4cbdEFf6e073e859e987815Ed1505c2ACD" } },
-  { key: "worldchain", name: "World Chain", circleCode: "WORLD", domain: 14, chain: worldchain, explorer: "https://worldscan.org", slow: true, gas: "ETH",
+  { key: "worldchain", name: "World Chain", domain: 14, chain: worldchain, explorer: "https://worldscan.org", slow: true, gas: "ETH",
     tokens: { USDC: "0x79A02482A880bCE3F13e09Da970dC34db4CD24d1", EURC: "0x1C60ba0A0eD1019e8Eb035E6daF4155A5cE2380B" } },
 ];
 // Send-only destination (no EVM wallet there). USDC and EURC only.
@@ -118,50 +114,15 @@ async function switchTo(provider: EIP1193Provider, chain: Chain) {
   }
 }
 
-async function circlePost(body: Record<string, unknown>) {
-  const res = await fetch(CIRCLE_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: toJSON(body) });
-  const d = await res.json().catch(() => ({}));
-  if (!res.ok || !d.success) throw new Error(d.error ?? "Circle Wallet request failed.");
-  return d;
-}
-
-// Circle accepted the transaction, but its final state isn't known yet. It may still complete.
-class CircleTxStillOpen extends Error {}
-
-// A failed status check says nothing about the transaction, so polling just carries on. The key
-// makes a repeated request the same transaction at Circle.
-async function circleCallAndWait(body: Record<string, unknown>, onAccepted?: () => void) {
-  const { transactionId } = await circlePost({ action: "contractCall", idempotencyKey: crypto.randomUUID(), ...body });
-  onAccepted?.();
-  const start = Date.now();
-  while (Date.now() - start < 180000) {
-    let s: { state?: string; txHash?: string; errorReason?: string } = {};
-    try { s = await circlePost({ action: "getTransaction", transactionId }); } catch { /* ask again */ }
-    if (s.state === "COMPLETE") return s.txHash as string;
-    if (s.state && ["FAILED", "CANCELLED", "DENIED"].includes(s.state)) throw new Error(s.errorReason ?? `Transaction ${String(s.state).toLowerCase()}.`);
-    await sleep(3000);
-  }
-  throw new CircleTxStillOpen("Still processing.");
-}
-
-
-export default function GatewayMainnet({ browserAddress, provider, circleLive, onOpenNativeBridge, onConnect }: { browserAddress?: string; provider?: EIP1193Provider; circleLive?: LiveCircleWallet | null; onOpenNativeBridge?: () => void; onConnect?: () => void }) {
+export default function GatewayMainnet({ browserAddress, provider, onOpenNativeBridge, onConnect }: { browserAddress?: string; provider?: EIP1193Provider; onOpenNativeBridge?: () => void; onConnect?: () => void }) {
   useTxFeature("gateway");
-  const [source, setSource] = useState<"browser" | "circle">(browserAddress ? "browser" : "circle");
   const hasBrowser = !!browserAddress && !!provider;
-  const hasCircle = !!circleLive;
-  useEffect(() => {
-    if (source === "browser" && !hasBrowser && hasCircle) setSource("circle");
-    if (source === "circle" && !hasCircle && hasBrowser) setSource("browser");
-  }, [hasBrowser, hasCircle]);
 
-  const owner = source === "browser" ? browserAddress : circleLive?.address;
-  // Token picker (browser wallet). Circle Wallet stays on its manual USDC-only path.
-  const [tokenSel, setTokenSel] = useState<GToken>("USDC");
-  const token: GToken = source === "circle" ? "USDC" : tokenSel;
+  const owner = browserAddress;
+  const [token, setTokenSel] = useState<GToken>("USDC");
   const tChains = chainsFor(token);
   const dec = DECIMALS[token];
-  const fmt = (n: number) => token === "cirBTC" ? (n === 0 ? "0" : n.toFixed(8).replace(/\.?0+$/, "")) : n.toFixed(2);
+  const fmt = (n: number) => token === "cirBTC" ? (n === 0 ? "0" : n < 0.000001 ? "<0.000001" : n.toFixed(6).replace(/\.?0+$/, "")) : n.toFixed(2);
   const isMobile = useIsMobile();
   // Deposit into Gateway, Send to any address, or Withdraw = send to your own address on another chain.
   const [tab, setTab] = useState<"deposit" | "send" | "withdraw">("deposit");
@@ -200,8 +161,8 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
   const toEvm = CHAINS.find((c) => c.key === toChain);
   const toSolana = toChain === "solana";
   const to = toEvm ?? SOLANA_DEST;
-  // Solana shows as a destination only for Send, with the browser wallet, for USDC/EURC.
-  const solanaOk = source === "browser" && tab === "send" && SOLANA_TOKENS.includes(token);
+  // Solana shows as a destination only for Send, for USDC/EURC.
+  const solanaOk = tab === "send" && SOLANA_TOKENS.includes(token);
   const toList: { key: string; name: string }[] = solanaOk ? [...tChains, SOLANA_DEST] : tChains;
 
   useEffect(() => { if (owner) setRecipient(owner); }, [owner]);
@@ -213,19 +174,17 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
     if (f !== fromChain) setFromChain(f);
     const toValid = (ks.includes(toChain) || (toChain === "solana" && solanaOk)) && toChain !== f;
     if (!toValid) setToChain(ks.find((k) => k !== f) ?? "arc");
-  }, [token, tab, source]);
+  }, [token, tab]);
   useEffect(() => { setDStep("idle"); setDMsg(null); setTStep("idle"); setTMsg(null); setDepAmount(""); setTAmount(""); }, [token]);
   // Solana needs a Solana address; EVM chains default back to your own address.
   useEffect(() => {
     if (toSolana && isAddress(recipient.trim())) setRecipient("");
     if (!toSolana && owner && !isAddress(recipient.trim())) setRecipient(owner);
   }, [toSolana]);
-  // Circle Wallet deposits run on Arc only (its other wallets would need ETH for gas).
-  useEffect(() => { if (source === "circle" && depChain !== "arc") setDepChain("arc"); }, [source]);
 
   // Ignore answers that arrive after the token was switched.
   const reqToken = useRef(token);
-  reqToken.current = token;
+  useEffect(() => { reqToken.current = token; }, [token]);
 
   async function refresh(): Promise<Record<string, { available: number; pending: number }> | null> {
     if (!owner) return null;
@@ -295,19 +254,19 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
   async function deposit() {
     if (!owner) return;
     const amountRaw = parseUnits(depAmount.trim(), dec);
-    const depToken = dep.tokens.USDC!; // manual paths below are USDC only (Circle Wallet)
+    const depToken = dep.tokens.USDC!; // the manual path below is USDC only
     setDStep("busy"); setDMsg(null);
     let kitDeposit = false;
     const track = () => saveArriving({ chain: dep.key, amount: Number(depAmount), eta: Date.now() + (dep.slow ? 20 * 60000 : 60000), baseline: bal?.[dep.key]?.available ?? 0, token });
     try {
-      if (source === "browser" && USE_KIT) {
+      if (USE_KIT) {
         await switchTo(provider!, dep.chain);
         const kit = new UnifiedBalanceKit();
         const adapter = await createKitAdapter(provider!);
         setDMsg("Approve and confirm the deposit in your wallet...");
         kitDeposit = true;
         await kit.deposit({ from: { adapter, chain: KIT_CHAIN[dep.key] }, amount: depAmount.trim(), token, allowanceStrategy: "approve" });
-      } else if (source === "browser") {
+      } else {
         await switchTo(provider!, dep.chain);
         const wc = createWalletClient({ account: owner as `0x${string}`, chain: dep.chain, transport: custom(provider!) });
         const pc = createPublicClient({ chain: dep.chain, transport: http() });
@@ -317,13 +276,6 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
         setDMsg("2/2 Confirm the deposit...");
         const h = await wc.writeContract({ address: GATEWAY_WALLET, abi: GATEWAY_DEPOSIT_ABI, functionName: "deposit", args: [depToken, amountRaw] });
         if ((await pc.waitForTransactionReceipt({ hash: h })).status === "reverted") throw new Error("Deposit reverted.");
-      } else {
-        const walletId = circleLive!.walletsByChain[dep.circleCode]?.walletId;
-        if (!walletId) throw new Error(`No ${dep.name} Circle wallet on this account.`);
-        setDMsg("1/2 Approving USDC...");
-        await circleCallAndWait({ walletId, contractAddress: depToken, abiFunctionSignature: "approve(address,uint256)", abiParameters: [GATEWAY_WALLET, amountRaw.toString()] });
-        setDMsg("2/2 Depositing...");
-        await circleCallAndWait({ walletId, contractAddress: GATEWAY_WALLET, abiFunctionSignature: "deposit(address,uint256)", abiParameters: [depToken, amountRaw.toString()] }, track);
       }
       track();
       setDStep("done");
@@ -332,10 +284,6 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
         : "Deposit sent. Gateway is crediting it, usually within a minute...");
       setDepAmount("");
     } catch (e: unknown) {
-      if (e instanceof CircleTxStillOpen) {
-        setDStep("pending"); setDMsg("Your deposit is still processing. Don't send it again. Your Gateway balance will update here when it lands.");
-        return;
-      }
       setDStep("error");
       setDMsg(kitDeposit && !isUserRejection(e)
         ? "We couldn't confirm whether your deposit went through. Check your wallet's activity and your Gateway balance before trying again."
@@ -348,7 +296,7 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
     setTStep("busy"); setTMsg("Getting Circle's fee quote...");
     try {
      let transferId: string;
-     if (source === "browser" && USE_KIT) {
+     if (USE_KIT) {
       const kit = new UnifiedBalanceKit();
       const adapter = await createKitAdapter(provider!);
       const amt = tAmount.trim();
@@ -373,7 +321,7 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
       if (!res.transferId) throw new Error("Circle did not return a transfer ID.");
       transferId = res.transferId;
      } else {
-      if (!toEvm) throw new Error("This destination needs the browser wallet.");
+      if (!toEvm) throw new Error("Sending to Solana isn't available right now.");
       const saltBytes = crypto.getRandomValues(new Uint8Array(32));
       const salt = ("0x" + Array.from(saltBytes).map((b) => b.toString(16).padStart(2, "0")).join("")) as `0x${string}`;
       const spec = {
@@ -404,18 +352,9 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
       const typed = { domain: EIP712_DOMAIN, types: EIP712_TYPES, primaryType: "BurnIntent" as const, message };
       const feeUsd = Number(message.maxFee) / 1e6;
 
-      let signature: `0x${string}`;
-      if (source === "browser") {
-        setTMsg(`Sign the transfer in your wallet (max fee $${feeUsd.toFixed(2)})...`);
-        const wc = createWalletClient({ account: owner as `0x${string}`, chain: from.chain, transport: custom(provider!) });
-        signature = await wc.signTypedData(typed);
-      } else {
-        setTMsg(`Signing with your Circle Wallet (max fee $${feeUsd.toFixed(2)})...`);
-        const walletId = circleLive!.walletsByChain[from.circleCode]?.walletId;
-        if (!walletId) throw new Error(`No ${from.name} Circle wallet on this account.`);
-        const circleTyped = { ...typed, types: { EIP712Domain: [{ name: "name", type: "string" }, { name: "version", type: "string" }], ...EIP712_TYPES } };
-        signature = (await circlePost({ action: "gatewaySign", walletId, data: circleTyped })).signature;
-      }
+      setTMsg(`Sign the transfer in your wallet (max fee $${feeUsd.toFixed(2)})...`);
+      const wc = createWalletClient({ account: owner as `0x${string}`, chain: from.chain, transport: custom(provider!) });
+      const signature = await wc.signTypedData(typed);
 
       setTMsg("Sending to Circle...");
       const tRes = await fetch(`${GATEWAY_API}/v1/transfer?enableForwarder=true`, {
@@ -479,10 +418,11 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
     </div>
   );
 
-  if (!hasBrowser && !hasCircle) {
+  if (!hasBrowser) {
     return (
-      <div style={{ ...card, maxWidth: 480, margin: "0 auto", textAlign: "center", color: MUTED, fontSize: 13.5 }}>
-        Connect a browser wallet or sign in with Circle Wallet to use Gateway.
+      <div style={{ ...card, maxWidth: 480, margin: "0 auto", alignItems: "center", textAlign: "center", color: MUTED, fontSize: 13.5 }}>
+        Connect a browser wallet to use Gateway.
+        {onConnect && <button type="button" onClick={onConnect} style={{ ...primary(true), maxWidth: 260 }}>Connect wallet</button>}
       </div>
     );
   }
@@ -505,7 +445,7 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
   const floorDec = (n: number) => { const m = 10 ** (token === "cirBTC" ? 8 : 2); return (Math.floor(n * m) / m).toFixed(token === "cirBTC" ? 8 : 2).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""); };
   async function sendMax() {
     const fallback = Math.max(0, fromAvail - (token === "cirBTC" ? 0 : fromChain === "ethereum" ? 1.2 : 0.1));
-    if (source !== "browser" || !USE_KIT || fromAvail <= 0) { setTAmount(fallback > 0 ? floorDec(fallback) : ""); return; }
+    if (!USE_KIT || fromAvail <= 0) { setTAmount(fallback > 0 ? floorDec(fallback) : ""); return; }
     try {
       const kit = new UnifiedBalanceKit();
       const adapter = await createKitAdapter(provider!);
@@ -547,9 +487,8 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
 
   const depositPane = (
     <>
-      <span style={label}>From your {source === "browser" ? "wallet" : "Circle Wallet"} on</span>
-      {chainPicker(depChain, setDepChain, dStep === "busy", "Deposit from chain", "wallet", source === "circle" ? tChains.map((c) => c.key).filter((k) => k !== "arc") : undefined)}
-      {source === "circle" && <p style={{ margin: 0, fontSize: 12, color: MUTED }}>Circle Wallet deposits into Gateway from Arc, where gas is paid in USDC.</p>}
+      <span style={label}>From your wallet on</span>
+      {chainPicker(depChain, setDepChain, dStep === "busy", "Deposit from chain", "wallet")}
       {bigAmount("gw-dep-amount", depAmount, setDepAmount, dStep === "busy", () => setDepAmount(depMax > 0 ? floorDec(depMax) : ""))}
       {dep.slow && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", borderRadius: 12, background: "#FFF4E0", color: "#6A4308", fontSize: 12.5, lineHeight: 1.5 }}>
@@ -575,7 +514,7 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
       )}
       <button type="button" onClick={deposit} disabled={!canDeposit} style={primary(canDeposit)}>{dStep === "busy" ? "Depositing..." : !depAmount ? "Enter an amount" : `Deposit ${depAmount} ${token}`}</button>
       <p style={{ margin: 0, fontSize: 12, color: MUTED, lineHeight: 1.5 }}>
-        {source === "circle" ? "Your Gateway balance counts toward the Circle Wallet limit. " : ""}Your wallet pays the network fee for the deposit{dep.key !== "arc" ? ` in ${dep.gas}` : ""}.
+        Your wallet pays the network fee for the deposit{dep.key !== "arc" ? ` in ${dep.gas}` : ""}.
       </p>
     </>
   );
@@ -608,19 +547,7 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 1040, margin: "0 auto" }}>
-      <div role="group" aria-label="Wallet" style={{ display: "flex", gap: 2, padding: 4, borderRadius: 16, width: "100%", maxWidth: 420, alignSelf: "center", background: "rgba(255,255,255,0.6)", border: "1px solid rgba(255,255,255,0.9)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", boxShadow: "0 6px 18px -12px rgba(36,58,150,0.4)" }}>
-        {(["browser", "circle"] as const).map((k) => {
-          const on = source === k;
-          return (
-            <button key={k} type="button" aria-pressed={on} onClick={() => setSource(k)}
-              style={{ flex: 1, height: 42, borderRadius: 12, border: "none", cursor: "pointer", fontSize: 15, fontWeight: on ? 600 : 500, background: on ? "#FFFFFF" : "transparent", color: on ? BLUE : PAGE_MUTED, boxShadow: on ? "0 2px 8px -2px rgba(36,58,150,0.25)" : "none" }}>
-              {k === "browser" ? "Browser wallet" : "Circle Wallet"}
-            </button>
-          );
-        })}
-      </div>
-
-      {owner && source === "browser" && (
+      {owner && (
         <div role="radiogroup" aria-label="Token" style={{ display: "flex", gap: 6, alignSelf: "center", padding: 4, borderRadius: 16, background: "rgba(255,255,255,0.6)", border: "1px solid rgba(255,255,255,0.9)", boxShadow: "0 6px 18px -12px rgba(36,58,150,0.4)" }}>
           {TOKEN_LIST.map((t) => {
             const on = token === t;
@@ -636,8 +563,8 @@ export default function GatewayMainnet({ browserAddress, provider, circleLive, o
 
       {!owner ? (
         <div style={{ ...card, maxWidth: 480, width: "100%", alignSelf: "center", alignItems: "center", textAlign: "center", color: MUTED, fontSize: 13.5 }}>
-          {source === "circle" ? "Sign in with Circle Wallet to use Gateway with it." : "Connect a browser wallet to use Gateway with it."}
-          {onConnect && <button type="button" onClick={onConnect} style={{ ...primary(true), maxWidth: 260 }}>{source === "circle" ? "Sign in with Circle Wallet" : "Connect wallet"}</button>}
+          Connect a browser wallet to use Gateway.
+          {onConnect && <button type="button" onClick={onConnect} style={{ ...primary(true), maxWidth: 260 }}>Connect wallet</button>}
         </div>
       ) : (
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 0.95fr) minmax(0, 1.05fr)", gap: 20, alignItems: "start" }}>

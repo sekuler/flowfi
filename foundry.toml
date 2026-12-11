@@ -3,6 +3,8 @@ src = "contracts"
 test = "test"
 out = "out"
 libs = ["lib"]
+# contracts/mainnet uses solc 0.8.24 + OpenZeppelin, so it is built outside this suite.
+skip = ["*/mainnet/*"]
 solc = "0.8.19"
 # Was false — meaning every contract in this repo has only ever been
 # *tested* unoptimized, while (per SECURITY.md) the actually-deployed

@@ -12,20 +12,9 @@ FlowFi runs two genuinely different environments, and the reasoning for splittin
 
 **Testnet** — FlowFi's own contracts (ArcSwap, the Pool Factories, Token Factory, Escrow) hold test USDC/EURC with zero monetary value. They've had a manual security review (this document), not a professional third-party audit — an honest gap, and exactly why nothing here holds real money.
 
-**Mainnet (Arc Mainnet, live funds)** — runs a FlowFi contract only for batch send (FlowFiMultiSend). It never holds funds, has no owner and charges no fee; tokens move straight from the user's wallet to each recipient. Bridge and Swap route through LI.FI, Relay and Circle's CCTP; Earn & Borrow call Morpho's own vaults and markets. FlowFi never becomes a counterparty to a trade. With a browser wallet, every transaction is signed by the user's own wallet: FlowFi holds no key and no signing authority over it. Dashboard and History read balances and activity from Arc's official explorer (`arc.etherscan.io`).
+**Mainnet (Arc Mainnet, live funds)** — runs a FlowFi contract only for batch send (FlowFiMultiSend). It never holds funds, has no owner and charges no fee; tokens move straight from the user's wallet to each recipient. Bridge and Swap route through LI.FI, Relay and Circle's CCTP; Earn & Borrow call Morpho's own vaults and markets. FlowFi never becomes a counterparty to a trade. Every transaction is signed by the user's own wallet: FlowFi holds no key and no signing authority over it. Dashboard and History read balances and activity from Arc's official explorer (`arc.etherscan.io`).
 
-**Mainnet Circle Wallet (the one exception).** The optional email wallet is a Circle Developer-Controlled Wallet. Its key is secured by Circle, but FlowFi's backend (`api/circle-wallet-mainnet.js`, LIVE key + entity secret) can request signatures for it — so it is not self-custody, and it is treated as the highest-risk part of the mainnet app. Guardrails in that file:
-
-- **Separate from testnet:** its own LIVE credentials, Redis keys, session cookie and session-signing secret (`CIRCLE_LIVE_AUTH_SECRET`). Testnet emails containing `|` are refused so a testnet session can never look like a mainnet one.
-- **Email one-time code** (CSPRNG, 10-minute expiry, rate-limited per email and IP) before a wallet is created or reopened; the session is an HMAC-signed httpOnly cookie.
-- **Ownership check** on every action: the `walletId` must belong to the signed-in email's record.
-- **Allowlists:** contract calls only to specific Circle contracts/functions, run on Arc only; Gateway signing only for burn intents whose depositor and signer are the user's own wallet; withdraw only for listed tokens.
-- **Holding cap** (default $100). Over the cap every action except withdraw is refused, and if a balance source can't be read the action is refused (fail-closed).
-- **Withdraw always works**, including in `CIRCLE_LIVE_WITHDRAW_ONLY` mode, which is how the feature is meant to be closed.
-
-Licensing note: holding or managing signing authority over users' crypto keys can be a regulated activity (in Türkiye under 7518 sayılı Kanun / SPK). The cap, the withdraw-only switch and the Arc-only scope exist partly to keep this feature small and easy to wind down.
-
-Net effect: FlowFi's own Solidity never handles real money. On mainnet, real money moves either through the user's own wallet over third-party infrastructure, or through the capped Circle Wallet above.
+Net effect: FlowFi's own Solidity never handles real money. On mainnet, real money moves only through the user's own wallet over third-party infrastructure.
 
 ## Deprecated — live on-chain, unreachable from the app
 
@@ -59,7 +48,7 @@ All addresses below are live on Arc Testnet and verified on [Arcscan](https://te
 | ArcFactoryV2 v4c | `0xD2dC496dcf4e6D8c9CFc710AC5C9A6Dc941CBbB0` | **This is the current factory — new pools are actually created here, not on v4.** Same `onlyOwner` `createPool()`, plus `addLiquidity` gained slippage protection (`amountAMin`/`amountBMin`) over v4/v4b: it now pulls only the ratio-matching amount instead of the full desired amount, so excess tokens are no longer silently donated to the pool. |
 | ArcEscrow v4 | `0xDDDe5a4E691F6ce6826CB85F09466E799FCFabfB` | Added a 7-day timeout so a freelancer can claim funds if a client goes unresponsive after work is submitted. Added `pause()` scoped only to blocking new escrow creation. **v4:** closed a refund loophole — `refund()` previously allowed the client to refund themselves even after work was `Submitted`, silently defeating the timeout protection above; refund is now only valid before submission. The prior v3 deployment (`0xCe6c2B0EAbC86974c653020467c05Ce5e1eB418C`) has this bug and should not be used or referenced going forward. |
 
-Live transaction proof for these flows (bridge, Circle Wallet execution) is in the main [README](./README.md#verified-receipts--real-transaction-hashes).
+Live transaction proof for the mainnet bridge is in the main [README](./README.md#verified-receipts--real-transaction-hashes).
 
 ## Not fixed, by design
 
@@ -75,7 +64,7 @@ Live transaction proof for these flows (bridge, Circle Wallet execution) is in t
 
 ## Backend findings
 
-`api/circle-wallet.js`'s `contractCall` action accepted any `contractAddress` and `abiFunctionSignature` from the request body with no restriction — anyone who obtained a wallet ID could have had the backend execute an arbitrary call on that wallet's behalf. Fixed with an explicit allowlist (`ALLOWED_CALLS` in that file) covering only the specific contracts FlowFi's integration is meant to call — USDC/EURC per chain, ArcSwap, CCTP's TokenMessengerV2/MessageTransmitterV2, and Circle Gateway's Wallet/Minter contracts. Any other address is rejected with a 403 before it reaches Circle's API. This file's `BRIDGE_CHAINS` list is Testnet-only by design, so this backend never handles real funds regardless of what's in the allowlist. The mainnet Circle Wallet is a separate file with its own allowlist (see "Mainnet trust model" above).
+`api/circle-wallet.js`'s `contractCall` action accepted any `contractAddress` and `abiFunctionSignature` from the request body with no restriction — anyone who obtained a wallet ID could have had the backend execute an arbitrary call on that wallet's behalf. Fixed with an explicit allowlist (`ALLOWED_CALLS` in that file) covering only the specific contracts FlowFi's integration is meant to call — USDC/EURC per chain, ArcSwap, CCTP's TokenMessengerV2/MessageTransmitterV2, and Circle Gateway's Wallet/Minter contracts. Any other address is rejected with a 403 before it reaches Circle's API. This file's `BRIDGE_CHAINS` list is Testnet-only by design, so this backend never handles real funds regardless of what's in the allowlist.
 
 Liquidity Pools and Escrow aren't in that allowlist because neither is currently callable through Circle Wallet at all — Liquidity Pools only executes via a connected browser wallet, and Escrow isn't wired into the app's UI. Lending has been removed from the app entirely (see "Not fixed, by design" above) and was never in this allowlist either. The allowlist covers exactly what's reachable today, not a superset.
 

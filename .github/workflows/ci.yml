@@ -21,7 +21,7 @@ jobs:
         uses: foundry-rs/foundry-toolchain@v1
 
       - name: Install forge-std
-        run: forge install foundry-rs/forge-std --no-git --no-commit
+        run: forge install foundry-rs/forge-std --no-git
 
       - name: Run tests
         run: forge test -vv

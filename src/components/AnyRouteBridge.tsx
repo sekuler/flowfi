@@ -438,7 +438,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
   async function send() {
     if (!sel || !fromToken || !toToken || !fromAddr || !toAddr) return;
     const tok = { ...toToken, priceUSD: toPx ?? toToken.priceUSD }, dstChain = toC, to = toAddr;
-    let arrived = false; // delivery confirmed on the destination chain
+    let arrived: boolean; // delivery confirmed on the destination chain
     setStep("busy"); setStatus({ text: "Preparing..." }); setLog([]); setCopied(false);
     setResult({ token: tok, chain: dstChain, amount: sel.out, final: false, to });
     let srcLink: string | undefined;

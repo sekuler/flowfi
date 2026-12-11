@@ -64,7 +64,7 @@ const CSS = `
 
 type Ico = ComponentType<{ size?: number }>;
 const STEPS: { title: string; text: string; tiles: { Icon: Ico; label: string; main?: boolean }[] }[] = [
-  { title: "Connect", text: "Connect your own wallet, or open a Circle Wallet with just your email.",
+  { title: "Connect", text: "Connect your own wallet. Your keys stay with you.",
     tiles: [{ Icon: Wallet, label: "Wallet", main: true }] },
   { title: "Choose", text: "Bridge USDC to Arc, swap between tokens, or earn with Morpho and Aave. Everything sits in one app.",
     tiles: [{ Icon: Zap, label: "Bridge" }, { Icon: ArrowLeftRight, label: "Swap", main: true }, { Icon: BarChart3, label: "Earn" }] },
@@ -159,7 +159,7 @@ export function SecuritySection() {
 const FAQS = [
   { q: "What is FlowFi?", a: "FlowFi is an app on Arc where you can bridge, swap, send and earn with USDC, EURC and other tokens, all in one place." },
   { q: "Does FlowFi charge a fee?", a: "No. FlowFi adds no fee of its own on bridge, swap or Earn. You only pay the network gas and any fee set by the route or protocol you choose, and you see it before you sign." },
-  { q: "Who holds my assets?", a: "If you connect your own wallet, your assets stay in that wallet and you sign every transaction. If you use a Circle Wallet, it is opened with your email and you can withdraw to your own wallet whenever you like." },
+  { q: "Who holds my assets?", a: "You do. You connect your own wallet and sign every transaction, and FlowFi never holds your keys." },
   { q: "Which chains can I bridge from?", a: "Ethereum, Base, Arbitrum, Solana, Sui and many more, through LI.FI and Circle's CCTP." },
   { q: "Can I try it without a wallet?", a: "Yes. You can look around Bridge, Swap and Earn before connecting anything." },
 ];

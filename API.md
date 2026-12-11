@@ -122,12 +122,6 @@ JSON-RPC proxy for Arc Testnet, and Arc Mainnet with `?network=mainnet`. Two rea
 
 ---
 
-## `POST /api/circle-wallet-mainnet`
-
-Mainnet Circle Wallet (Circle LIVE key). Email one-time code sign-in, httpOnly session cookie, a per-account holding cap, and a `withdraw` action that always works. See the file header for the full list of actions and env vars.
-
----
-
 ## `GET|POST /api/lifi-proxy/<path>`
 
 Proxies LI.FI's API (`li.quest/v1`) for the Bridge/Swap widget and Best price swap, adding FlowFi's LI.FI API key server-side so it is never in the browser bundle. Only the endpoints the LI.FI widget and SDK use are reachable (allowlist in the file).
@@ -147,5 +141,5 @@ Uploads a Token Launch image (Testnet) to Vercel Blob. PNG/JPEG/WebP/GIF up to 5
 ## Shared conventions
 
 - All secrets are read from `process.env.*` with **no `VITE_` prefix** — Vite bundles `VITE_`-prefixed env vars into client-side JS, so anything with that prefix is effectively public. Server-only secrets must never use it.
-- Endpoints backed by a shared, metered secret or storage (Claude, market analysis, DropsTab, explorer, RPC, uploads, Circle Wallet) apply a per-IP rate limit via Upstash Redis.
+- Endpoints backed by a shared, metered secret or storage (Claude, market analysis, DropsTab, explorer, RPC, uploads) apply a per-IP rate limit via Upstash Redis.
 - Errors return a JSON body `{ error: string }` with an appropriate HTTP status — never a bare crash or an HTML error page.

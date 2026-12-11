@@ -69,6 +69,8 @@ const compact = (n: number, cur = "$") => n >= 1e6 ? `${cur}${(n / 1e6).toFixed(
 const pct = (n: number | null) => (n === null ? "—" : `${(n * 100).toFixed(2)}%`);
 const u6 = (v: bigint) => Number(formatUnits(v, USDC_DECIMALS));
 const b8 = (v: bigint) => Number(formatUnits(v, CIRBTC_DECIMALS));
+// cirBTC shown with at most 6 decimals; dust shows as <0.000001 instead of 0.
+const btc6 = (n: number) => (n === 0 ? "0" : n < 0.000001 ? "<0.000001" : n.toFixed(6).replace(/\.?0+$/, ""));
 const minB = (a: bigint, b: bigint) => (a < b ? a : b);
 const pos0 = (v: bigint) => (v > 0n ? v : 0n);
 
@@ -523,8 +525,8 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
 
   const walletLine = isEarn
     ? earnAction === "deposit" ? `In wallet ${usd(u6(earnWalletRaw))} ${earnAsset}` : `Withdrawable ${usd(u6(withdrawable))} ${earnAsset}`
-    : borrowAction === "collateral" ? `In wallet ${b8(walletBtc).toFixed(8)} cirBTC`
-    : borrowAction === "withdraw" ? `Withdrawable ${b8(maxFor.withdraw).toFixed(8)} cirBTC`
+    : borrowAction === "collateral" ? `In wallet ${btc6(b8(walletBtc))} cirBTC`
+    : borrowAction === "withdraw" ? `Withdrawable ${btc6(b8(maxFor.withdraw))} cirBTC`
     : borrowAction === "borrow" ? `You can borrow ${usd(u6(maxFor.borrow))} ${loanSym}`
     : `Debt ${usd(u6(debt))} ${loanSym} · wallet ${usd(u6(walletLoan))} ${loanSym}`;
 
@@ -1127,7 +1129,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
         </div>
         {owner && activeLoans.length > 0 && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8, padding: "12px 16px", borderRadius: 14, background: "linear-gradient(135deg, #2F4DE8 0%, #6C8BFF 100%)", color: "#FFFFFF" }}>
-            <div><div style={{ fontSize: 11, opacity: 0.9 }}>Collateral</div><div style={{ fontSize: 15, fontWeight: 800 }}>{b8(totColl).toFixed(6)} cirBTC</div></div>
+            <div><div style={{ fontSize: 11, opacity: 0.9 }}>Collateral</div><div style={{ fontSize: 15, fontWeight: 800 }}>{btc6(b8(totColl))} cirBTC</div></div>
             <div><div style={{ fontSize: 11, opacity: 0.9 }}>Total debt</div><div style={{ fontSize: 15, fontWeight: 800 }}>{debtParts.length ? debtParts.join(" + ") : "0"}</div></div>
             <div><div style={{ fontSize: 11, opacity: 0.9 }}>Highest LTV</div><div style={{ fontSize: 15, fontWeight: 800 }}>{Number.isFinite(maxLtv) ? `${(maxLtv * 100).toFixed(1)}%` : "—"}</div></div>
           </div>
@@ -1199,7 +1201,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
     const position = owner ? (
       <section style={card}>
         {sectionTitle(Landmark, "Your position")}
-        {row("Collateral", `${b8(pos.collateral).toFixed(8)} cirBTC (${lc}${usd(u6(collValueOf(pos.collateral)))})`)}
+        {row("Collateral", `${btc6(b8(pos.collateral))} cirBTC (${lc}${usd(u6(collValueOf(pos.collateral)))})`)}
         {row("Debt", `${usd(u6(debt))} ${loanSym}`, true)}
         {row("Liquidation price", liqPriceOf(pos.collateral, debt) !== null ? `${lc}${usd(liqPriceOf(pos.collateral, debt)!, 0)} per BTC` : "—")}
         {ltvBar(ltv, amt > 0n ? newLtv : null)}
