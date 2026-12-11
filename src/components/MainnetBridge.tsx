@@ -1,8 +1,10 @@
 import { useState, useEffect, lazy, Suspense } from "react";
 import { useTxFeature } from "../txTracking";
 import type { EIP1193Provider } from "viem";
-import NativeCctpBridge, { SOURCE_CHAINS } from "./NativeCctpBridge";
-import NativeEurcBridge from "./NativeEurcBridge";
+import { SOURCE_CHAINS } from "./cctpSourceChains";
+// Circle's Bridge Kit is large, so the native tabs load only when opened (the page starts on Any token).
+const NativeCctpBridge = lazy(() => import("./NativeCctpBridge"));
+const NativeEurcBridge = lazy(() => import("./NativeEurcBridge"));
 // Loaded only when the Sui tab is opened, so the Sui SDK never slows down the rest of the app.
 const SuiCctpBridge = lazy(() => import("./SuiCctpBridge"));
 import ArcTokenStrip from "./ArcTokenStrip";
@@ -111,14 +113,22 @@ export default function MainnetBridge({ address, provider, onConnect }: { addres
         </div>
 
         <>
-          {mode === "cctp" && address && <NativeCctpBridge address={address} provider={provider} />}
+          {mode === "cctp" && address && (
+            <Suspense fallback={<div style={{ maxWidth: 480, margin: "0 auto", height: 420, background: "#fff", border: "1px solid #E7E4DD", borderRadius: 28 }} />}>
+              <NativeCctpBridge address={address} provider={provider} />
+            </Suspense>
+          )}
           {mode === "cctp" && !address && (
             <div style={{ maxWidth: 480, margin: "0 auto", background: "#fff", border: "1px solid #E7E4DD", borderRadius: 24, padding: "2rem", textAlign: "center", color: "#6B7280", fontSize: 13 }}>
               Connect your wallet to use the native CCTP bridge.
             </div>
           )}
 
-          {mode === "eurc" && address && <NativeEurcBridge address={address} provider={provider} />}
+          {mode === "eurc" && address && (
+            <Suspense fallback={<div style={{ maxWidth: 480, margin: "0 auto", height: 420, background: "#fff", border: "1px solid #E7E4DD", borderRadius: 28 }} />}>
+              <NativeEurcBridge address={address} provider={provider} />
+            </Suspense>
+          )}
           {mode === "eurc" && !address && (
             <div style={{ maxWidth: 480, margin: "0 auto", background: "#fff", border: "1px solid #E7E4DD", borderRadius: 24, padding: "2rem", textAlign: "center", color: "#6B7280", fontSize: 13 }}>
               Connect your wallet to use the native EURC bridge.

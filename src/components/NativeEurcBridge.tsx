@@ -6,7 +6,7 @@ import { ArrowRight, Check } from "lucide-react";
 import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { EURC_LOGO } from "./tokenLogos";
 import { TokenIcon } from "./TokenIcon";
-import { SOURCE_CHAINS } from "./NativeCctpBridge";
+import { SOURCE_CHAINS } from "./cctpSourceChains";
 import { BridgeKit } from "@circle-fin/bridge-kit";
 import { createKitAdapter } from "../kitAdapter";
 import { isUserRejection, friendlyTxError } from "./UnconfirmedTx";

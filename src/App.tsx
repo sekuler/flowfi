@@ -10,7 +10,6 @@ import { WhyFlowFi, ClosingCta } from "./components/LandingExtras";
 import ProductShowcase from "./components/ProductShowcase";
 import SiteFooter from "./components/SiteFooter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import CopilotHomeMainnet from "./components/CopilotHomeMainnet";
 import LiveBlock from "./components/LiveBlock";
 import { useState, useEffect, useId, useRef, Component, lazy, Suspense, type ReactNode } from "react";
 import type { EIP1193Provider } from "viem";
@@ -25,6 +24,7 @@ import NotificationCenter from "./components/NotificationCenter";
 import DelegationGuard from "./components/DelegationGuard";
 // Page components load on demand: the first screen no longer downloads every
 // testnet page and the LI.FI widget up front (the main chunk was ~2.4 MB).
+const CopilotHomeMainnet = lazy(() => import("./components/CopilotHomeMainnet"));
 const StablecoinAnalytics = lazy(() => import("./components/StablecoinAnalytics"));
 const GatewayMainnet = lazy(() => import("./components/GatewayMainnet"));
 const MorphoMainnet = lazy(() => import("./components/MorphoMainnet"));
