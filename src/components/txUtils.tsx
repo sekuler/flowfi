@@ -3,7 +3,7 @@ import { ArrowUpRight, ArrowDownLeft, Repeat, Link2, ShieldCheck, Route as Route
 import { decodeFunctionData } from "viem";
 import { VAULTS, MORPHO_BLUE, VAULT_ABI, AAVE_SPOKE_ABI, MORPHO_ABI } from "./morpho";
 import { contactNameFor } from "../contacts";
-import { USDC_ADDRESS, EURC_ADDRESS } from "../contracts";
+import { USDC_ADDRESS, EURC_ADDRESS, USYC_ADDRESS, CIRBTC_ADDRESS } from "../contracts";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 
 // One token movement in or out of the user's address, from the explorer's token-transfer list.
@@ -435,6 +435,36 @@ export function counterpartOf(tx: Tx, me: string): string {
 
 const NATIVE_PSEUDO_TOKEN = "0xfffffffffffffffffffffffffffffffffffffffe";
 
+// Official contracts of the assets FlowFi shows, on Arc Mainnet and Testnet. A token that uses one of these
+// symbols from any other contract is a fake (for example a "USDC" airdropped to look like real money).
+const OFFICIAL_TOKENS: Record<string, string[]> = {
+  USDC: [USDC_ADDRESS.toLowerCase()],
+  EURC: ["0xbef5f6d51cb62b58e6a8f77868681825c6fe21c1", EURC_ADDRESS.toLowerCase()],
+  USYC: ["0x8a5d989bbb96929f689b0200f435f53da42bf490", USYC_ADDRESS.toLowerCase()],
+  CIRBTC: ["0x171a4217b86a807a64eb94757db6849fb4bdbaa0", CIRBTC_ADDRESS.toLowerCase()],
+};
+const DOLLAR_TOKENS = new Set(["USDC", "EURC", "USYC"]);
+
+const isZero = (v: unknown) => {
+  try { return BigInt(String(v ?? "0")) === 0n; } catch { return false; }
+};
+
+// Address-poisoning and scam-airdrop guard, applied to token movements in transactions the user did not send:
+// - a known symbol on a contract that isn't the official one (fake USDC, EURC, ...),
+// - a symbol with look-alike non-Latin letters, or one that reads like a link or a "claim" prompt,
+// - a dust amount of a dollar token, the usual bait to plant a look-alike address in someone's history.
+function isSuspiciousTransfer(t: any, amount: number): boolean {
+  const symbol = String(t.tokenSymbol ?? "");
+  const contract = String(t.contractAddress ?? "").toLowerCase();
+  if (/[^\x20-\x7E]/.test(symbol)) return true;
+  if (/https?:|www\.|\.(com|io|xyz|org|net|app|finance|site|live|info)\b|claim|visit|reward|airdrop|voucher/i.test(symbol)) return true;
+  const key = symbol.replace(/[^a-z0-9]/gi, "").toUpperCase();
+  const official = OFFICIAL_TOKENS[key];
+  if (official && !official.includes(contract)) return true;
+  if (DOLLAR_TOKENS.has(key) && amount > 0 && amount < 0.001) return true;
+  return false;
+}
+
 // The user's activity on Arc: normal transactions merged with token transfers, newest first.
 // A swap done through another app (Relay, for example) is often sent by that app's own address, so it only
 // shows up as tokens leaving and arriving at the user's address, never as a transaction the user sent.
@@ -459,7 +489,15 @@ export async function fetchActivity(address: string, network: "testnet" | "mainn
 
   const me = address.toLowerCase();
   const items = new Map<string, Tx>();
-  for (const raw of rawTx) items.set(raw.hash, toTx(raw));
+  const sentByMe = new Set<string>();
+  for (const raw of rawTx) {
+    const sender = String(raw.from ?? "").toLowerCase();
+    // A zero-value plain transfer someone else sent here carries nothing; it only plants their (often look-alike)
+    // address in the history, so it is left out.
+    if (sender !== me && (raw.input ?? "0x") === "0x" && isZero(raw.value)) continue;
+    if (sender === me) sentByMe.add(raw.hash);
+    items.set(raw.hash, toTx(raw));
+  }
 
   for (const t of rawTok) {
     const from = String(t.from ?? "").toLowerCase();
@@ -468,8 +506,12 @@ export async function fetchActivity(address: string, network: "testnet" | "mainn
     // Arc also reports native USDC movements as transfers of a pseudo-token at 0xff…fe (18 decimals, no symbol).
     // The same movement already appears as a normal USDC transfer, so this duplicate is skipped.
     if (String(t.contractAddress ?? "").toLowerCase() === NATIVE_PSEUDO_TOKEN || !t.tokenSymbol || t.tokenDecimal === undefined || t.tokenDecimal === "") continue;
+    // Zero-value token transfers are the classic address-poisoning trick (a transferFrom of 0 that makes it look as
+    // if the user sent tokens to a look-alike address), so they never show.
+    if (isZero(t.value)) continue;
     let amount: number;
     try { amount = Number(BigInt(t.value)) / 10 ** Number(t.tokenDecimal); } catch { continue; }
+    if (!sentByMe.has(t.hash) && isSuspiciousTransfer(t, amount)) continue;
     const dir: "in" | "out" = to === me ? "in" : "out";
     const transfer: Transfer = { symbol: t.tokenSymbol, amount, dir, counterparty: dir === "in" ? t.from : t.to };
     let tx = items.get(t.hash);
