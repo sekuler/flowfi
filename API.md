@@ -1,6 +1,6 @@
 # FlowFi Backend API
 
-Internal reference for FlowFi's serverless backend endpoints (Vercel functions under `/api`). All secrets (Anthropic key, Circle key, DropsTab key) live server-side only — none of these are exposed to the browser.
+Internal reference for FlowFi's serverless backend endpoints (Vercel functions under `/api`). All secrets (Anthropic, LI.FI, Alchemy, Etherscan, DropsTab and other API keys) live server-side only — none of them are exposed to the browser.
 
 ---
 
@@ -82,18 +82,6 @@ Proxy for all Claude API calls. The Anthropic key lives only here (`ANTHROPIC_AP
 
 ---
 
-## `GET|POST /api/iris-proxy`
-
-Generic proxy for Circle's IRIS API (`iris-api-sandbox.circle.com`) — attestation polling, CCTPx token lookup, CCTPx fast-transfer allowance, and the CCTPx fee quote. Exists because the CCTPx fee-quote endpoint rejects direct browser calls (CORS), so every IRIS call is routed server-side for consistency.
-
-**GET params:** `path` — the absolute IRIS path to forward, URL-encoded (e.g. `/v2/messages/0?transactionHash=0x...`).
-
-**POST body:** `{ path: string, body: object }` — `path` is the IRIS path, `body` is forwarded as the JSON request body.
-
-**Response:** IRIS's raw response body and status code, passed through unmodified.
-
----
-
 ## `GET /api/arcscan-proxy`
 
 Proxy for Arcscan's (Blockscout-style) explorer API — used for transaction history everywhere the app shows it (Home, Dashboard, History, Swap activity, etc.). Calling `testnet.arcscan.app/api` directly from the browser is unreliable (CORS), so this proxies it server-side.
@@ -102,7 +90,7 @@ Proxy for Arcscan's (Blockscout-style) explorer API — used for transaction his
 
 **Rate limit:** 60 requests/minute per IP. Successful responses are cached for 30 seconds in Upstash Redis.
 
-**Env vars:** `ETHERSCAN_API_KEY` for Arc Mainnet reads. `ALCHEMY_API_KEY` (optional) — when set, mainnet account history is read from Alchemy.
+**Env vars:** `ALCHEMY_API_KEY` — Arc Mainnet account history (`txlist`, `tokentx`) is read from Alchemy's Transfers API and returned in the same shape. `ETHERSCAN_API_KEY` — the other Arc Mainnet queries.
 
 **Response:** Arcscan's raw response body and status code, passed through unmodified.
 
@@ -124,22 +112,16 @@ JSON-RPC proxy for Arc Testnet, and Arc Mainnet with `?network=mainnet`. Two rea
 
 ## `GET|POST /api/lifi-proxy/<path>`
 
-Proxies LI.FI's API (`li.quest/v1`) for the Bridge/Swap widget and Best price swap, adding FlowFi's LI.FI API key server-side so it is never in the browser bundle. Only the endpoints the LI.FI widget and SDK use are reachable (allowlist in the file).
+Proxies the routing APIs behind FlowFi's bridge and swap (LI.FI, plus Relay, Eco and Uniswap via `?provider=`) and the portfolio data API, adding FlowFi's API keys server-side so they are never in the browser bundle. Only allowlisted endpoints are reachable.
 
 **Rate limit:** per IP, via Upstash Redis.
 
-**Env vars:** `LIFI_API_KEY`.
-
----
-
-## `POST /api/upload-image`
-
-Uploads a Token Launch image (Testnet) to Vercel Blob. PNG/JPEG/WebP/GIF up to 5 MB; the file's bytes must match its declared type. **Rate limit:** 5 uploads/hour per IP.
+**Env vars:** `LIFI_API_KEY`, `RELAY_API_KEY`, `ECO_API_KEY`, `UNISWAP_API_KEY`, `ZERION_API_KEY`.
 
 ---
 
 ## Shared conventions
 
 - All secrets are read from `process.env.*` with **no `VITE_` prefix** — Vite bundles `VITE_`-prefixed env vars into client-side JS, so anything with that prefix is effectively public. Server-only secrets must never use it.
-- Endpoints backed by a shared, metered secret or storage (Claude, market analysis, DropsTab, explorer, RPC, uploads) apply a per-IP rate limit via Upstash Redis.
+- Endpoints backed by a shared, metered secret (Claude, market analysis, DropsTab, explorer, RPC, routing, prices) apply a per-IP rate limit via Upstash Redis. If Redis can't be reached, read-only endpoints keep serving and the AI endpoints refuse, so an outage never takes the site down or runs up the AI bill.
 - Errors return a JSON body `{ error: string }` with an appropriate HTTP status — never a bare crash or an HTML error page.

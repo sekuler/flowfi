@@ -192,7 +192,7 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
                       </div>
                     </div>
                   ))}
-                  <div style={{ fontSize: 11, color: T.faint, paddingTop: 8 }}>Spam tokens are hidden. Data: Zerion, refreshed every 30 min.</div>
+                  <div style={{ fontSize: 11, color: T.faint, paddingTop: 8 }}>Spam tokens are hidden. Refreshed every 30 min.</div>
                 </div>
               )}
             </div>
