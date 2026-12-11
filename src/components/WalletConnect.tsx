@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import type { EIP1193Provider } from "viem";
 
 // Get a free project ID from https://cloud.reown.com and paste it below.
@@ -105,7 +105,7 @@ const CURATED_WALLETS = [
 ];
 
 export default function WalletConnect({ onConnected }: Props) {
-  const [status, setStatus] = useState<"idle" | "detecting" | "list">("idle");
+  const [status, setStatus] = useState<"idle" | "detecting" | "list">("detecting");
   const [detected, setDetected] = useState<EIP6963ProviderDetail[]>([]);
   const [connectingUuid, setConnectingUuid] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -117,6 +117,13 @@ export default function WalletConnect({ onConnected }: Props) {
     setDetected(found);
     setStatus("list");
   }
+
+  // The wallet list opens right away: the user already pressed "Connect Wallet" to get here.
+  useEffect(() => {
+    let alive = true;
+    discoverWallets().then((found) => { if (alive) { setDetected(found); setStatus("list"); } });
+    return () => { alive = false; };
+  }, []);
 
   async function connectWallet(wallet: EIP6963ProviderDetail) {
     setConnectingUuid(wallet.info.uuid); setError(null);
@@ -167,7 +174,7 @@ export default function WalletConnect({ onConnected }: Props) {
 
       {status !== "list" && (
         <button onClick={startConnect} disabled={status === "detecting"}
-          style={{ width: "100%", padding: "1rem", borderRadius: 16, border: "none", background: "#7c3aed", color: "#ffffff", fontSize: 16, fontWeight: 700, boxShadow: "0 8px 24px rgba(109,94,247,0.4)", cursor: status === "detecting" ? "not-allowed" : "pointer", opacity: status === "detecting" ? 0.7 : 1 }}>
+          style={{ width: "100%", padding: "1rem", borderRadius: 16, border: "none", background: "#3D5AF1", color: "#ffffff", fontSize: 16, fontWeight: 700, boxShadow: "0 8px 24px rgba(61,90,241,0.4)", cursor: status === "detecting" ? "not-allowed" : "pointer", opacity: status === "detecting" ? 0.7 : 1 }}>
           {status === "idle" && "Connect Wallet"}
           {status === "detecting" && "Detecting wallets..."}
         </button>
@@ -185,7 +192,7 @@ export default function WalletConnect({ onConnected }: Props) {
               background: "#ffffff", cursor: connectingUuid !== null ? "not-allowed" : "pointer",
               display: "flex", alignItems: "center", gap: 12,
               opacity: connectingUuid !== null && connectingUuid !== "walletconnect" ? 0.5 : 1,
-              boxShadow: "0 1px 3px rgba(109,94,247,0.06)",
+              boxShadow: "0 1px 3px rgba(61,90,241,0.06)",
             }}>
             <div style={{ width: 28, height: 28, borderRadius: 8, background: "#3396FF", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
               <svg width="16" height="16" viewBox="0 0 32 20" fill="none"><path d="M6.5 7.5c5.2-5 13.6-5 18.8 0l.6.6c.3.2.3.7 0 .9l-2.1 2c-.1.1-.3.1-.4 0l-.8-.8c-3.6-3.5-9.4-3.5-13 0l-.9.8c-.1.1-.3.1-.4 0l-2.1-2c-.3-.2-.3-.7 0-.9l.3-.6zm23.2 4.3l1.9 1.8c.3.2.3.7 0 .9l-8.4 8.2c-.3.3-.7.3-1 0l-6-5.8c-.1 0-.1 0-.2 0l-6 5.8c-.3.3-.7.3-1 0L.6 14.5c-.3-.2-.3-.7 0-.9l1.9-1.8c.3-.3.7-.3 1 0l6 5.8c.1 0 .1 0 .2 0l6-5.8c.3-.3.7-.3 1 0l6 5.8c.1 0 .1 0 .2 0l6-5.8c.2-.3.6-.3.9 0z" fill="#fff"/></svg>
@@ -194,7 +201,7 @@ export default function WalletConnect({ onConnected }: Props) {
               <div style={{ fontSize: 15, fontWeight: 700, color: "#111827" }}>WalletConnect</div>
               <div style={{ fontSize: 10.5, color: "#6B7280" }}>Best for mobile — scan with any wallet app</div>
             </div>
-            {connectingUuid === "walletconnect" && <span style={{ fontSize: 12, color: "#6D5EF7", fontWeight: 600 }}>Connecting...</span>}
+            {connectingUuid === "walletconnect" && <span style={{ fontSize: 12, color: "#3D5AF1", fontWeight: 600 }}>Connecting...</span>}
           </button>
 
           {CURATED_WALLETS.map((c) => {
@@ -216,7 +223,7 @@ export default function WalletConnect({ onConnected }: Props) {
                   background: "#ffffff", cursor: connectingUuid !== null ? "not-allowed" : "pointer",
                   display: "flex", alignItems: "center", gap: 12,
                   opacity: connectingUuid !== null && !isConnecting ? 0.5 : 1,
-                  boxShadow: "0 1px 3px rgba(109,94,247,0.06)",
+                  boxShadow: "0 1px 3px rgba(61,90,241,0.06)",
                 }}>
                 {safeIcon(found?.info.icon) ? (
                   <img src={safeIcon(found?.info.icon)!} alt="" width={28} height={28} style={{ borderRadius: 8, flexShrink: 0 }} />
@@ -227,9 +234,9 @@ export default function WalletConnect({ onConnected }: Props) {
                 )}
                 <span style={{ flex: 1, textAlign: "left", fontSize: 15, fontWeight: 700, color: "#111827" }}>{c.name}</span>
                 {isConnecting ? (
-                  <span style={{ fontSize: 12, color: "#6D5EF7", fontWeight: 600 }}>Connecting...</span>
+                  <span style={{ fontSize: 12, color: "#3D5AF1", fontWeight: 600 }}>Connecting...</span>
                 ) : !isInstalled ? (
-                  <span style={{ fontSize: 11, color: "#6D5EF7", fontWeight: 700, background: "#f5f3ff", padding: "3px 9px", borderRadius: 999 }}>{IS_MOBILE ? "Open" : "Install"}</span>
+                  <span style={{ fontSize: 11, color: "#3D5AF1", fontWeight: 700, background: "#EEF2FF", padding: "3px 9px", borderRadius: 999 }}>{IS_MOBILE ? "Open" : "Install"}</span>
                 ) : null}
               </button>
             );
@@ -237,10 +244,10 @@ export default function WalletConnect({ onConnected }: Props) {
 
           {extraDetected.map((w) => (
             <button key={w.info.uuid} onClick={() => connectWallet(w)} disabled={connectingUuid !== null}
-              style={{ width: "100%", padding: "0.85rem 1rem", borderRadius: 14, border: "1px solid #D4C9FA", background: "#ffffff", cursor: connectingUuid !== null ? "not-allowed" : "pointer", display: "flex", alignItems: "center", gap: 12, opacity: connectingUuid !== null && connectingUuid !== w.info.uuid ? 0.5 : 1, boxShadow: "0 1px 3px rgba(109,94,247,0.06)" }}>
+              style={{ width: "100%", padding: "0.85rem 1rem", borderRadius: 14, border: "1px solid #D4C9FA", background: "#ffffff", cursor: connectingUuid !== null ? "not-allowed" : "pointer", display: "flex", alignItems: "center", gap: 12, opacity: connectingUuid !== null && connectingUuid !== w.info.uuid ? 0.5 : 1, boxShadow: "0 1px 3px rgba(61,90,241,0.06)" }}>
               {safeIcon(w.info.icon) && <img src={safeIcon(w.info.icon)!} alt="" width={28} height={28} style={{ borderRadius: 8, flexShrink: 0 }} />}
               <span style={{ flex: 1, textAlign: "left", fontSize: 15, fontWeight: 700, color: "#111827" }}>{w.info.name}</span>
-              {connectingUuid === w.info.uuid && <span style={{ fontSize: 12, color: "#6D5EF7", fontWeight: 600 }}>Connecting...</span>}
+              {connectingUuid === w.info.uuid && <span style={{ fontSize: 12, color: "#3D5AF1", fontWeight: 600 }}>Connecting...</span>}
             </button>
           ))}
         </div>

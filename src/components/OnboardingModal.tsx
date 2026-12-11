@@ -55,7 +55,7 @@ export default function OnboardingModal({ onClose }: { onClose: () => void }) {
     <div style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,0.45)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem" }}>
       <div style={{ background: "#ffffff", borderRadius: 20, padding: "2rem", width: "100%", maxWidth: 420, boxShadow: "0 24px 64px rgba(17,24,39,0.25)" }}>
         <div style={{ display: "flex", justifyContent: "center", marginBottom: 18 }}>
-          <div style={{ width: 56, height: 56, borderRadius: 16, background: "#F5F3FF", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26 }}>
+          <div style={{ width: 56, height: 56, borderRadius: 16, background: "#EEF2FF", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26 }}>
             {current.icon}
           </div>
         </div>
@@ -65,17 +65,17 @@ export default function OnboardingModal({ onClose }: { onClose: () => void }) {
 
         <div style={{ display: "flex", justifyContent: "center", gap: 6, marginBottom: 22 }}>
           {STEPS.map((_, i) => (
-            <div key={i} style={{ width: i === step ? 20 : 6, height: 6, borderRadius: 999, background: i === step ? "#6D5EF7" : "#E5E0FA", transition: "width 0.2s" }} />
+            <div key={i} style={{ width: i === step ? 20 : 6, height: 6, borderRadius: 999, background: i === step ? "#3D5AF1" : "#E5E0FA", transition: "width 0.2s" }} />
           ))}
         </div>
 
         <div style={{ display: "flex", gap: 8 }}>
-          <button onClick={finish} style={{ padding: "0.7rem 1rem", borderRadius: 12, border: "none", background: "#f5f3ff", color: "#6B7280", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+          <button onClick={finish} style={{ padding: "0.7rem 1rem", borderRadius: 12, border: "none", background: "#EEF2FF", color: "#6B7280", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
             Skip
           </button>
           <button
             onClick={() => (isLast ? finish() : setStep(step + 1))}
-            style={{ flex: 1, padding: "0.7rem", borderRadius: 12, border: "none", background: "#6D5EF7", color: "#fff", fontSize: 13.5, fontWeight: 700, cursor: "pointer", boxShadow: "0 8px 24px rgba(109,94,247,0.35)" }}>
+            style={{ flex: 1, padding: "0.7rem", borderRadius: 12, border: "none", background: "#3D5AF1", color: "#fff", fontSize: 13.5, fontWeight: 700, cursor: "pointer", boxShadow: "0 8px 24px rgba(61,90,241,0.35)" }}>
             {isLast ? "Let's go" : "Next"}
           </button>
         </div>

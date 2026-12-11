@@ -138,9 +138,9 @@ export default function SwapAdvisor({ tokenIn, tokenOut, amountIn, amountOut }: 
   const statusIcon = { good: "✓", warn: "!", bad: "✕" };
 
   return (
-    <div style={{ background: "#f5f3ff", borderRadius: 14, padding: "1rem", display: "flex", flexDirection: "column", gap: 10 }}>
+    <div style={{ background: "#EEF2FF", borderRadius: 14, padding: "1rem", display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <span style={{ fontSize: 12, color: "#5B21B6", fontWeight: 700, letterSpacing: "0.5px" }}>SWAP ADVISOR</span>
+        <span style={{ fontSize: 12, color: "#2B45C9", fontWeight: 700, letterSpacing: "0.5px" }}>SWAP ADVISOR</span>
         {loading && <span style={{ fontSize: 11, color: "#6B7280" }}>Analyzing...</span>}
       </div>
 
@@ -177,7 +177,7 @@ export default function SwapAdvisor({ tokenIn, tokenOut, amountIn, amountOut }: 
           </div>
 
           <button onClick={() => setShowWhy(!showWhy)}
-            style={{ background: "none", border: "none", color: "#5B21B6", fontSize: 11, fontWeight: 600, cursor: "pointer", padding: 0, textAlign: "left" }}>
+            style={{ background: "none", border: "none", color: "#2B45C9", fontSize: 11, fontWeight: 600, cursor: "pointer", padding: 0, textAlign: "left" }}>
             {showWhy ? "Hide breakdown ▲" : "Why this score? ▼"}
           </button>
 

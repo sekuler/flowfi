@@ -220,7 +220,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
           <div style={{ fontSize: 18, fontWeight: 700, color: "#111827" }}>Something went wrong</div>
           <div style={{ fontSize: 13, color: "#6B7280", maxWidth: 400 }}>{this.state.message}</div>
           <button onClick={() => window.location.reload()}
-            style={{ padding: "0.75rem 1.5rem", borderRadius: 12, border: "none", background: "#6D5EF7", color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer" }}>
+            style={{ padding: "0.75rem 1.5rem", borderRadius: 12, border: "none", background: "#3D5AF1", color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer" }}>
             Reload page
           </button>
         </div>
@@ -484,7 +484,7 @@ function AppInner() {
         --text-body: #4B5563;
         --text-muted: #6B7280;
         --text-placeholder: #9CA3AF;
-        --primary: #6D5EF7;
+        --primary: #3D5AF1;
       }
       * { font-family: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif; }
       .flowfi-display { font-family: 'Bricolage Grotesque', 'Geist', sans-serif !important; }
@@ -494,7 +494,7 @@ function AppInner() {
       button:not(:disabled):active { transform: translateY(0px) scale(0.98); }
       a { transition: transform 0.12s ease, opacity 0.12s ease; }
       input, select { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
-      input:focus, select:focus { box-shadow: 0 0 0 3px rgba(139,92,246,0.15); }
+      input:focus, select:focus { box-shadow: 0 0 0 3px rgba(61,90,241,0.15); }
       input[type="number"]::-webkit-outer-spin-button,
       input[type="number"]::-webkit-inner-spin-button {
         -webkit-appearance: none;
@@ -805,7 +805,6 @@ function AppInner() {
             <div style={{ width: 32 }} />
           </div>
         )}
-        {tab !== "pools" && tab !== "history" && <MarketTicker />}
         <header style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, padding: isMobile ? "0.85rem 1rem" : "1rem 1.75rem" }}>
           <NotificationCenter />
           <button disabled title="Coming soon"
@@ -845,6 +844,7 @@ function AppInner() {
             </button>
           )}
         </header>
+        {tab !== "pools" && tab !== "history" && <MarketTicker />}
 
         {activeVariant === "testnet" && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, padding: isMobile ? "0.6rem 1rem" : "0.6rem 2.5rem", background: "#FFF4E0", borderTop: "1px solid #F1DDB5", borderBottom: "1px solid #F1DDB5", fontSize: 13, color: "#6A4308" }}>

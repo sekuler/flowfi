@@ -46,7 +46,7 @@ export default function MarketTicker() {
   const loopCoins = [...coins, ...coins];
 
   return (
-    <div style={{ background: "#ffffff", borderBottom: "1px solid #EDE9FE", overflow: "hidden", position: "relative", height: 36, display: "flex", alignItems: "center" }}>
+    <div style={{ background: "#ffffff", borderBottom: "1px solid #E3E8FD", overflow: "hidden", position: "relative", height: 36, display: "flex", alignItems: "center" }}>
       <div className="flowfi-ticker-track" style={{ display: "flex", gap: 28, whiteSpace: "nowrap", paddingLeft: 20 }}>
         {loopCoins.map((c, i) => (
           <div key={`${c.id}-${i}`} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>
