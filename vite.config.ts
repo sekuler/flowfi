@@ -41,7 +41,6 @@ function localStatsApi(): Plugin {
     },
   };
 }
-import { NodeGlobalsPolyfillPlugin } from "@esbuild-plugins/node-globals-polyfill";
 
 export default defineConfig(({ mode }) => {
   // Non-VITE_ vars from .env/.env.local, read only by this dev config (never bundled into the app).
@@ -89,18 +88,6 @@ export default defineConfig(({ mode }) => {
         changeOrigin: true,
         rewrite: (p) => "/api/v3" + (new URL(p, "http://localhost").searchParams.get("path") ?? ""),
       },
-    },
-  },
-  optimizeDeps: {
-    esbuildOptions: {
-      define: {
-        global: "globalThis",
-      },
-      plugins: [
-        NodeGlobalsPolyfillPlugin({
-          buffer: true,
-        }),
-      ],
     },
   },
 };
