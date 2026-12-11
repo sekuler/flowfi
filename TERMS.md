@@ -1,6 +1,6 @@
 # Terms of Use
 
-Last updated: December 10, 2026
+Last updated: December 11, 2026
 
 This is a plain-English summary of how FlowFi works and what you're agreeing to by using it. It isn't a substitute for reading it carefully, and it isn't legal advice — if anything here matters to you materially, talk to your own lawyer.
 
@@ -25,7 +25,7 @@ You're responsible for: using the correct network (mainnet vs. testnet — they 
 
 ## No warranty, limitation of liability
 
-FlowFi is provided "as is," without warranties of any kind. FlowFi's own Testnet smart contracts have had a manual security self-review (see [SECURITY.md](./SECURITY.md)) but no professional third-party audit. To the maximum extent permitted by law, FlowFi and its developer aren't liable for any loss arising from your use of the app, including losses from smart contract bugs, third-party service failures, network congestion, or user error.
+FlowFi is provided "as is," without warranties of any kind. To the maximum extent permitted by law, FlowFi and its team aren't liable for any loss arising from your use of the app, including losses from smart contract bugs, third-party service failures, network congestion, or user error.
 
 ## Eligibility
 

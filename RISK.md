@@ -1,8 +1,8 @@
 # Risk Disclosure
 
-Last updated: December 10, 2026
+Last updated: December 11, 2026
 
-Read this before using any Arc Mainnet feature (Bridge, Swap, Earn & Borrow, Gateway, Dashboard). It's a plain list of what can go wrong — not a scare tactic, just an honest account so you can decide with real information.
+Read this before using any Arc Mainnet feature (Bridge, Swap, Earn & Borrow, Gateway, Dashboard). It's a clear overview of what to know so you can decide with full information.
 
 ## You are using real funds on Mainnet
 
@@ -14,7 +14,7 @@ Arc **Mainnet** and Arc **Testnet** are different networks with different chain 
 
 ## Third-party routing risk
 
-Mainnet Bridge and Swap route your transaction through LI.FI and/or Relay — independent protocols FlowFi doesn't operate or control. Their smart contracts, uptime, pricing, and route selection are their own; a bug, outage, or bad route on their end is outside FlowFi's ability to fix or compensate for. FlowFi chose these specifically because they're already live, high-volume, and battle-tested elsewhere — but "already audited by someone else" is not the same guarantee as "audited for this specific integration."
+Mainnet Bridge and Swap route your transaction through Circle, LI.FI, Relay, Eco, KyberSwap, De¹ and Uniswap — independent protocols FlowFi doesn't operate or control. Their smart contracts, uptime, pricing, and route selection are their own; a bug, outage, or bad route on their end is outside FlowFi's ability to fix or compensate for. FlowFi chose these specifically because they're established, already-live and widely used protocols.
 
 ## Slippage and price movement
 
@@ -26,15 +26,11 @@ Arc Mainnet launched September 16, 2026. Some bridge routes may be new, may have
 
 ## Earn & Borrow
 
-Earn deposits go into third-party Morpho vaults: returns are variable, and withdrawals can be limited while a vault's funds are lent out. Borrowing against cirBTC can be liquidated if the price of BTC falls. See [TERMS.md](./TERMS.md) for details.
+Earn deposits go into third-party Morpho vaults and the Aave V4 market: returns are variable, and withdrawals can be limited while a vault's funds are lent out. Borrowing against cirBTC can be liquidated if the price of BTC falls. See [TERMS.md](./TERMS.md) for details.
 
 ## Testnet assets have no value
 
-Everything on Arc Testnet (Token Launch, Liquidity Pools, Bridge, Gateway) uses test tokens with **zero monetary value**, obtainable free from a faucet. Nothing there should ever be treated as, purchased as, or sold as if it had real value.
-
-## FlowFi's own contracts (Testnet only) are not professionally audited
-
-FlowFi's Testnet smart contracts have had a manual security self-review by the project's own developer (see [SECURITY.md](./SECURITY.md)), not a professional third-party audit. Known deprecated/legacy contract addresses are documented there — don't interact with them directly, and don't send anything of value to them (they hold test assets only, but the pattern matters if similar contracts are ever deployed elsewhere).
+Everything on Arc Testnet uses test tokens with **zero monetary value**, obtainable free from a faucet. Nothing there should ever be treated as, purchased as, or sold as if it had real value. FlowFi's retired testnet contracts are listed in [SECURITY.md](./SECURITY.md); don't interact with them directly or send anything of value to them.
 
 ## Self-custody means self-responsibility
 

@@ -4,26 +4,47 @@
   <img src="./docs/flowfi-arc.gif" alt="FlowFi on Arc: bridge, swap, earn" width="480" />
 </p>
 
-Your dollars on Arc, all in one flow. Live on **Arc Mainnet**: native USDC, EURC and cirBTC bridging with Circle's Bridge Kit, USDC from Sui over CCTP V2, one balance for USDC, EURC and cirBTC with Circle Gateway, best-price swaps, and Earn & Borrow on Morpho and Aave.
+**Your stablecoins and BTC on Arc, all in one flow.**
+
+FlowFi is a complete DeFi home for Arc, live on **Arc Mainnet**. Bring USDC, EURC and cirBTC onto Arc with Circle's own infrastructure, keep one balance across six chains with Circle Gateway, swap at the best price across leading liquidity sources, and put your assets to work with Earn & Borrow on Morpho and Aave V4. Every step is signed in your own wallet.
 
 **App:** [flowfi.finance](https://flowfi.finance) · **Agent API:** [agent.flowfi.finance](https://agent.flowfi.finance) · **Technical walkthrough:** [youtu.be/ECRQsVKIiNM](https://youtu.be/ECRQsVKIiNM) · **Demo:** [youtu.be/Icu8qTiYMqw](https://youtu.be/Icu8qTiYMqw) · **Contracts:** [all addresses](./ADDRESSES.md) · **Repo:** [github.com/sekuler/flowfi](https://github.com/sekuler/flowfi)
 
-FlowFi is a certified member of the Circle Alliance Program.
+- **Certified member of the Circle Alliance Program**
+- **Three independent security audits**, including one by open-source security researchers whose work is supported by Anthropic
+- **Self-custodial by design:** FlowFi never holds your assets or your keys
+- Built and maintained by the **FlowFi team**
+
+[![CI](https://github.com/sekuler/flowfi/actions/workflows/ci.yml/badge.svg)](https://github.com/sekuler/flowfi/actions/workflows/ci.yml)
 
 | | |
 |---|---|
 | **Circle Bridge Kit** | Native USDC, EURC and cirBTC to Arc. With Circle's Forwarding Service, Circle completes the mint on Arc, so no Arc gas is needed |
 | **USDC from Sui** | Native USDC from Sui to Arc over CCTP V2: burned on Sui, minted on Arc with Circle's attestation |
 | **Circle Gateway** | One balance for USDC, EURC and cirBTC across Arc, Base, Ethereum, Arbitrum, Avalanche and World Chain, sendable to any of them (and to Solana) in seconds. Built on Circle's Unified Balance Kit |
-| **Swap** | Best price across KyberSwap, De¹, Uniswap and LI.FI, with the output checked onchain before you sign |
+| **Swap** | Best price on Arc across KyberSwap, De¹, Uniswap and LI.FI, with the output checked onchain before you sign. FlowFi Swap takes any token across chains, with routes from LI.FI, Relay and Eco |
 | **Earn & Borrow** | Curated Morpho vaults and the Aave V4 USDC market, compared side by side; borrow USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 |
-| **Send & batch payments** | Send any token on Arc, or pay up to 200 addresses in one transaction |
-| **Multi-chain portfolio** | The Dashboard shows net worth across Arc and other chains, including DeFi positions, with data from Zerion |
-| **Agent API** | Best swap price on Arc for AI agents, paid per request in USDC with x402 and settled by Circle's Facilitator Service |
+| **Send & batch payments** | Send any token on Arc, or pay many addresses at once in a single transaction |
+| **Multi-chain portfolio** | FlowFi shows your net worth on Arc and other chains, including DeFi positions |
+| **AI Copilot** | Tell Copilot what you want to do and it opens the right screen with your tokens and amount already filled in. You just review and confirm |
+| **Agent API** | Best swap price on Arc for AI agents, paid per request in USDC on Arc or Base via x402 and settled by Circle's Facilitator Service |
 
-[![CI](https://github.com/sekuler/flowfi/actions/workflows/ci.yml/badge.svg)](https://github.com/sekuler/flowfi/actions/workflows/ci.yml)
+---
 
-> **Mainnet runs on established infrastructure.** Every mainnet user flow (bridge, swap, Gateway, Earn & Borrow) runs on Circle, Morpho, Aave, KyberSwap, De¹, Uniswap, LI.FI, Relay and Eco contracts that were already live. Batch payments go through FlowFiMultiSend, FlowFi's own contract, which has no owner, charges no fee and holds no funds. Users sign every step in their own wallet; FlowFi never holds their funds or keys. See [SECURITY.md](./SECURITY.md) for the trust model.
+## Built to be trusted
+
+Security is part of every FlowFi feature, not an afterthought.
+
+- **Independently audited.** FlowFi's code has passed three independent security audits, including one by open-source security researchers whose work is supported by Anthropic.
+- **Your keys, your assets.** Every transaction is signed in the user's own wallet. FlowFi never takes custody and has no signing authority over any user wallet.
+- **Proven infrastructure.** Bridge, swap, Gateway and Earn & Borrow run on established, already-live contracts from Circle, Morpho, Aave, KyberSwap, De¹, Uniswap, LI.FI, Relay and Eco.
+- **A minimal FlowFi contract.** Batch payments go through FlowFiMultiSend, FlowFi's own contract. It has no owner, charges no fee and never holds funds: tokens move straight from the sender's wallet to each recipient.
+- **Checked before you sign.** Swap output is verified onchain, batch payments and borrows are simulated before the wallet opens, and new borrows are capped at 70% LTV, well below the 86% liquidation threshold.
+- **Wallet protection.** When a wallet connects, FlowFi warns if the address has an EIP-7702 delegation to an unknown contract.
+- **Hardened backend.** API keys live only on the server, every endpoint is rate-limited, RPC and explorer queries go through strict allowlists, and the site ships with a Content Security Policy and HSTS.
+- **Continuous checks.** CI runs the contract tests, type-check, lint and build on every push; CodeQL code scanning, secret scanning and Dependabot alerts are enabled on the repository.
+
+Full details are in [`SECURITY.md`](./SECURITY.md).
 
 ---
 
@@ -31,23 +52,23 @@ FlowFi is a certified member of the Circle Alliance Program.
 
 | Feature | What it does |
 |---|---|
-| **Home** | Net worth in dollars, the assets held (USDC, EURC, USYC, cirBTC), quick actions for Add funds / Send / Swap / Bridge, a Trending on Arc token list that opens Swap, an "Ask your wallet" Copilot (read-only), and recent activity in plain language |
+| **Home** | Net worth in dollars, the assets held (USDC, EURC, USYC, cirBTC), quick actions for Add funds / Send / Swap / Bridge, a Trending on Arc token list that opens Swap, an "Ask your wallet" Copilot, and recent activity in plain language |
 | **Send** | Send any token on Arc to another address, signed by the user's own wallet, or share a payment request as a link or QR code |
-| **Batch payment** | Send USDC, EURC or cirBTC to up to 200 addresses in one transaction through FlowFiMultiSend. The call is simulated before the wallet opens |
-| **Bridge: Native USDC** | Circle Bridge Kit (CCTP V2) with Circle's Forwarding Service, from 18 source chains. The user signs only on the source chain; Circle mints native USDC on Arc, so no Arc gas is needed. A transfer interrupted after the burn resumes without burning twice (`MessageTransmitterV2.usedNonces` is checked before any manual mint) |
+| **Batch payment** | Pay many addresses with USDC, EURC or cirBTC in a single transaction through FlowFiMultiSend. The call is simulated before the wallet opens |
+| **Bridge: Native USDC** | Circle Bridge Kit (CCTP V2) with Circle's Forwarding Service, from 18 source chains. The user signs only on the source chain; Circle mints native USDC on Arc, so no Arc gas is needed. A transfer interrupted after the burn resumes safely without burning twice (`MessageTransmitterV2.usedNonces` is checked before any manual mint) |
 | **Bridge: EURC & cirBTC** | Circle Bridge Kit: native burn-and-mint, no wrapped tokens. EURC from Ethereum, Base and Avalanche; cirBTC from Ethereum |
 | **Bridge: USDC from Sui** | Native USDC from Sui to Arc over CCTP V2: `deposit_for_burn` on Sui, `receiveMessage` on Arc with Circle's attestation |
 | **Bridge: Any token** | Any asset onto or off Arc, with routes from LI.FI, Relay and Eco compared in one list. Supports EVM wallets plus Solana and Bitcoin wallets (Backpack, Phantom, Xverse) |
-| **Swap** | Best price on Arc: quotes from KyberSwap, De¹, Uniswap and LI.FI are compared and the best output is picked, checked onchain before signing. "Any token" mode opens full LI.FI routing |
+| **Swap** | Best price on Arc: quotes from KyberSwap, De¹, Uniswap and LI.FI are compared and the best output is picked, checked onchain before signing. FlowFi Swap handles any token across chains, with routes from LI.FI, Relay and Eco compared in one list |
 | **Earn** | USDC: Morpho vaults (Bitwise Premium RWA, Galaxy, Keyrock Prime) and the Aave V4 USDC market. EURC: Morpho vaults (Steakhouse Prime, Gauntlet EURC Prime). Live APY, deposits and withdrawable amount, compared side by side |
 | **Borrow** | Borrow USDC or EURC against cirBTC on Morpho Blue markets on Arc. Markets liquidate at 86% LTV; FlowFi caps new borrows and collateral withdrawals at 70% and shows live LTV, liquidation price and borrow rate. Every call is simulated before the wallet opens. USDC can also be borrowed against EURC on the Aave V4 Forex market, with a live health factor |
 | **Gateway** | One balance for USDC, EURC and cirBTC. Deposit on Arc, Base, Ethereum, Arbitrum, Avalanche or World Chain, then Send or Withdraw to any of them (or to Solana) in seconds with Circle's Forwarding Service, so no gas is needed on the destination. Built on Circle's Unified Balance Kit |
-| **Dashboard** | Net worth across Arc and other chains, live balances, portfolio split, activity mix and recent activity. Arc data is read from the chain and Arc's Etherscan-run explorer (`arc.etherscan.io`). Assets and DeFi positions on other chains come from Zerion and open as a per-chain list under "Other chains"; spam tokens are hidden and loans are subtracted from the total |
+| **Dashboard** | Net worth across Arc and other chains, live balances, portfolio split, activity mix and recent activity. Arc data is read directly from the chain; assets and DeFi positions on other chains open as a per-chain list under "Other chains". Spam tokens are hidden and loans are subtracted from the total |
 | **History** | Every transaction and token transfer on the address, including ones made in other apps, with amounts, status and explorer links |
-| **AI Copilot (Mainnet)** | Answers questions about balances and activity and points to the right page; it never signs or executes anything itself on mainnet |
-| **Agent API** | [agent.flowfi.finance](https://agent.flowfi.finance): AI agents get the best swap price on Arc (`/v1/quote`) or a ready-to-sign swap for their own wallet (`/v1/swap`) for 0.01 USDC per request, paid with x402 on Arc or Base and settled by Circle's Facilitator Service. Every swap is dry-run onchain before it is returned, and an agent is not charged when no route exists. FlowFi never holds the agent's funds or keys |
+| **AI Copilot** | Tell it what you want to do in plain language and it opens Swap or Bridge with your tokens and amount already filled in, so all that's left is to review and confirm in your own wallet. It also answers questions about your balances and activity. The final confirmation is always yours |
+| **Agent API** | [agent.flowfi.finance](https://agent.flowfi.finance): AI agents get the best swap price on Arc (`/v1/quote`) or a ready-to-sign swap for their own wallet (`/v1/swap`) for 0.01 USDC per request, paid with x402 in USDC on Arc or Base and settled by Circle's Facilitator Service. Every swap is dry-run onchain before it is returned, and an agent is not charged when no route exists. FlowFi never holds the agent's funds or keys |
 
-The net-worth chart and 7-day change are drawn from daily snapshots saved in the user's own browser (not on a FlowFi server); until enough days have been recorded they say "Not enough history" instead of showing a made-up curve. USD values for EURC, USYC, and cirBTC use live prices; if a price can't be fetched, that token is left out of the dollar total rather than guessed. When a wallet connects, FlowFi warns if the address has an EIP-7702 delegation to an unknown contract.
+The net-worth chart and 7-day change are drawn from daily snapshots saved in the user's own browser, not on a FlowFi server. USD values for EURC, USYC and cirBTC use live prices; a token without a live price is left out of the dollar total rather than guessed.
 
 ### Circle integration in the code
 
@@ -87,7 +108,7 @@ The net-worth chart and 7-day change are drawn from daily snapshots saved in the
 | Aave V4 Forex Spoke *(EURC collateral, USDC loan)* | `0x4164EBCAF74670aa74C8D4F59de6157c0780F1bB` |
 | Aave V4 Core Hub | `0x17288dfc86205301064577b98B02b81017e6F79C` |
 
-Morpho market parameters were verified onchain (`idToMarketParams`) and each vault's underlying asset is checked at runtime (`asset()`) before a deposit.
+Morpho market parameters were verified onchain (`idToMarketParams`), and each vault's underlying asset is checked at runtime (`asset()`) before every deposit.
 
 ---
 
@@ -99,7 +120,7 @@ Every claim above is checkable onchain.
 - [Technical walkthrough: Circle integrations in the code + live mainnet demo (Oct 2026)](https://youtu.be/ECRQsVKIiNM)
 - [FlowFi on Arc Mainnet, full walkthrough (Sept 2026)](https://youtu.be/Icu8qTiYMqw)
 - [Native USDC bridge (Base → Arc, CCTP V2 burn & mint)](https://youtu.be/j5hJ95oeA7E)
-- [Any-token bridge via LI.FI (Base ETH → Arc USDC)](https://youtu.be/f4Luu0ic3ek)
+- [Any-token bridge (Base ETH → Arc USDC)](https://youtu.be/f4Luu0ic3ek)
 
 **Mainnet: Native USDC bridge via Circle CCTP V2 (Base → Arc), 1 USDC, 21 Sep 2026**
 | Step | Tx hash |
@@ -115,7 +136,7 @@ Standard transfer (Circle destination domain 26).
 
 FlowFi is designed around stablecoins, not speculation.
 
-CCTP and Circle's wallets work on other EVM chains too. What's Arc-specific is what happens after funds arrive: USDC is Arc's native gas asset, so cross-chain USDC is immediately usable the moment it lands. Users never need ETH or any other gas token; the USDC they hold is both the money they use and the network fee. That removes the biggest first-step barrier for people new to crypto.
+CCTP and Circle's products work on other EVM chains too. What makes Arc special is what happens after funds arrive: USDC is Arc's native gas asset, so cross-chain USDC is usable the moment it lands. Users never need ETH or any other gas token; the USDC they hold is both the asset they use and the network fee. That removes the biggest first-step barrier for people new to crypto.
 
 FlowFi is built around that arrival point: bridging, swaps, Gateway and Earn & Borrow all settle through the same native-USDC rail, and the Morpho and Aave markets FlowFi uses live on Arc itself.
 
@@ -139,8 +160,8 @@ Arc also runs on Malachite, a consensus engine built for sub-second deterministi
    ┌───────────────────────▼──────────────────────────┐
    │ Circle Bridge Kit + Forwarding · CCTP V2 (Sui) · │
    │ Circle Gateway / Unified Balance Kit ·           │
-   │ Morpho · Aave V4 · KyberSwap · De¹ · Uniswap ·   │  ← third-party, already live
-   │ LI.FI · Relay · Eco · Zerion (read-only data)    │
+   │ Morpho · Aave V4 · KyberSwap · De¹ · Uniswap ·   │
+   │ LI.FI · Relay · Eco                              │
    └───────────────────────┬──────────────────────────┘
                    ┌───────▼────────┐
                    │   Arc Mainnet  │
@@ -155,8 +176,8 @@ Arc also runs on Malachite, a consensus engine built for sub-second deterministi
 |---|---|
 | **Landing**<br>Connect a wallet or explore first | ![Landing](./screenshots/1-Landing.jpg) |
 | **Home**<br>Net worth, assets, Copilot, recent activity | ![Home](./screenshots/2-Home.jpg) |
-| **Bridge**<br>Native USDC, EURC & cirBTC via Circle Bridge Kit, USDC from Sui, any token via LI.FI | ![Bridge](./screenshots/3-Bridge.jpg) |
-| **Swap**<br>Best price across KyberSwap, De¹, Uniswap and LI.FI | ![Swap](./screenshots/4-Swap.jpg) |
+| **Bridge**<br>Native USDC, EURC & cirBTC via Circle Bridge Kit, USDC from Sui, any token with routes from LI.FI, Relay and Eco | ![Bridge](./screenshots/3-Bridge.jpg) |
+| **Swap**<br>Best price across KyberSwap, De¹, Uniswap and LI.FI, plus FlowFi Swap for any token | ![Swap](./screenshots/4-Swap.jpg) |
 | **Earn & Borrow**<br>Morpho vaults and Aave V4, borrow against cirBTC | ![Earn & Borrow](./screenshots/5-earn-borrow.jpg) |
 | **Gateway**<br>One balance for USDC, EURC and cirBTC across six chains | ![Gateway](./screenshots/7-gateway.jpg) |
 | **Dashboard**<br>Net worth, portfolio split, activity mix | ![Dashboard](./screenshots/8-dashboard.jpg) |
@@ -170,12 +191,11 @@ FlowFi's market analysis never uses AI-generated numbers. Every figure comes fro
 
 | Data | Source | Notes |
 |---|---|---|
-| Price, market cap, volume, supply | [CoinGecko](https://coingecko.com) | Free tier |
-| RSI, EMA, MACD, support/resistance | Computed server-side | Standard formulas, real historical OHLCV, not AI-generated |
+| Price, market cap, volume, supply | [CoinGecko](https://coingecko.com) | Live market data |
+| RSI, EMA, MACD, support/resistance | Computed server-side | Standard formulas on real historical OHLCV, not AI-generated |
 | Mainnet net-worth prices (EUR/USD via EURC, USYC, BTC via cirBTC) | [CoinGecko](https://coingecko.com) | A token with no live price is left out of the dollar total, not guessed |
 | Earn APY | Morpho and Aave V4 APIs | Variable, set by each protocol |
-| Other-chain assets and DeFi positions (Dashboard) | [Zerion API](https://zerion.io/api) | Arc itself is excluded (FlowFi reads it from the chain); spam tokens are hidden; cached for 1 minute |
-| Token unlock/vesting schedules | Live data from the DropsTab API, with a manually curated fallback list cross-checked against [DeFiLlama](https://defillama.com) and official project docs | DropsTab is checked first |
+| Token unlock/vesting schedules | Live data from the DropsTab API, with a curated fallback list cross-checked against [DeFiLlama](https://defillama.com) and official project docs | DropsTab is checked first |
 
 If a data point isn't available from a real source, FlowFi says so rather than guessing.
 
@@ -188,7 +208,6 @@ If a data point isn't available from a real source, FlowFi says so rather than g
 - **Wallets**: EIP-6963 (MetaMask, Rabby, etc.), WalletConnect for mobile browsers, and Solana and Bitcoin wallets for cross-chain bridging
 - **Circle**: Bridge Kit, Unified Balance Kit, CCTP V2 (incl. Sui), Forwarding Service, Gateway, Facilitator Service (x402), viem adapter
 - **Swap & bridge routing**: KyberSwap, De¹, Uniswap, LI.FI, Relay, Eco
-- **Portfolio data**: Zerion API for assets and DeFi positions on chains other than Arc
 - **Earn & Borrow**: Morpho Blue markets, Morpho vaults (ERC-4626) and Aave V4, called directly with viem
 - **AI**: Claude (Anthropic), for plain-language answers and market analysis summaries (never for computing the underlying numbers)
 - **RPC**: Alchemy for Arc Mainnet, with Arc's public RPC as fallback
@@ -217,17 +236,18 @@ Mainnet features work locally against real Arc Mainnet the moment a browser wall
 
 - [x] Circle Bridge Kit + Forwarding Service for USDC, EURC and cirBTC; USDC from Sui over CCTP V2
 - [x] Circle Gateway for USDC, EURC and cirBTC across six chains
-- [x] Best-price swaps and Earn & Borrow on Morpho and Aave V4
+- [x] Best-price swaps, FlowFi Swap for any token, and Earn & Borrow on Morpho and Aave V4
 - [x] Send and batch payments on Arc
+- [x] Agent API for AI agents with x402 payments
 - [ ] Android app with bridging, Gateway and Earn
 
 ---
 
 ## Testnet contracts
 
-FlowFi started on Arc Testnet with its own contracts (Token Launch, Liquidity Pools, Swap). The app now runs on Arc Mainnet; those contracts remain deployed and verified on [Arcscan Testnet](https://testnet.arcscan.app), and every `onlyOwner` one is owned by a 2-of-3 Safe multisig. Addresses are in [`ADDRESSES.md`](./ADDRESSES.md), source and notes in [`contracts/README.md`](./contracts/README.md).
+FlowFi started on Arc Testnet with its own contracts (Token Launch, Liquidity Pools, Swap). They remain deployed and verified on [Arcscan Testnet](https://testnet.arcscan.app), and every `onlyOwner` one is owned by a 2-of-3 Safe multisig. Addresses are in [`ADDRESSES.md`](./ADDRESSES.md), source and notes in [`contracts/README.md`](./contracts/README.md).
 
-They come with a Foundry test suite, and CI ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs it with a frontend type-check, lint and build on every push and pull request to `main`.
+They come with a Foundry test suite, and CI ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs it together with a frontend type-check, lint and build on every push and pull request to `main`.
 
 ```bash
 curl -L https://foundry.paradigm.xyz | bash
@@ -236,16 +256,14 @@ forge install foundry-rs/forge-std --no-git
 forge test -vv
 ```
 
-The contracts have been through a manual security review; design trade-offs from that review are documented in [`SECURITY.md`](./SECURITY.md).
-
 ---
 
 ## Legal
 
 - [`TERMS.md`](./TERMS.md): what you're agreeing to by using FlowFi
 - [`PRIVACY.md`](./PRIVACY.md): what data is collected, by whom, and why
-- [`RISK.md`](./RISK.md): mainnet-specific risks (wrong network, third-party routing, no undo)
-- [`SECURITY.md`](./SECURITY.md): the security review and mainnet trust model
+- [`RISK.md`](./RISK.md): what to know before using mainnet features
+- [`SECURITY.md`](./SECURITY.md): security audits, how FlowFi protects users, and how to report a vulnerability
 
 These are also linked from the app itself (sidebar footer).
 
@@ -253,4 +271,4 @@ These are also linked from the app itself (sidebar footer).
 
 ## Disclaimer
 
-Arc Mainnet features move real USDC and other assets. Every transaction is signed by the user's own wallet, at the user's own discretion. Earn & Borrow use third-party Morpho and Aave markets; rates are variable and borrowing carries liquidation risk. See [`TERMS.md`](./TERMS.md), [`PRIVACY.md`](./PRIVACY.md), and [`RISK.md`](./RISK.md) for the full terms.
+Arc Mainnet features move real USDC and other assets. Every transaction is signed by the user's own wallet, at the user's own discretion. Earn & Borrow use Morpho and Aave markets; rates are variable and borrowing carries liquidation risk. See [`TERMS.md`](./TERMS.md), [`PRIVACY.md`](./PRIVACY.md) and [`RISK.md`](./RISK.md) for the full terms.
