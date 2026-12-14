@@ -9,6 +9,7 @@ import type { Route } from "@lifi/sdk";
 import { runLifi, runRelay, freshRelayQuote, runEco, freshEcoQuote, ecoBody, estimateEcoGas, type ChainMeta, type ExecUpdate, type EcoRequest, type EcoQuote } from "./bridgeExec";
 import { useSolanaWallet, useBitcoinWallet, listSolanaWallets, listBitcoinWallets, connectSolana, connectBitcoin, disconnectSolana, disconnectBitcoin, type WalletOption } from "./multiWallets";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
+import { flowfiRouteQuote, runFlowfiRoute, type FlowfiRouteQuote } from "./flowfiRoute";
 
 // FlowFi's own "Any token" bridge screen (Bridge page, "Any token" tab).
 // Chain + token pickers, balance, amount, one route list (LI.FI's routes + a direct Relay quote) and sending.
@@ -75,7 +76,7 @@ async function loadTokens(chainId: number): Promise<BToken[]> {
   return list;
 }
 
-export type RouteRow = { id: string; source: "lifi" | "relay" | "eco"; name: string; logo?: string; out: bigint; minOut?: bigint; gasUsd?: number; feesUsd?: number; steps?: { name: string; logo?: string }[]; secs?: number; tools: string[]; raw: unknown };
+export type RouteRow = { id: string; source: "lifi" | "relay" | "eco" | "flowfi"; name: string; logo?: string; out: bigint; minOut?: bigint; gasUsd?: number; feesUsd?: number; steps?: { name: string; logo?: string }[]; secs?: number; tools: string[]; raw: unknown };
 
 // A dollar amount from an API field that may come as a number or a numeric string.
 const num = (v: unknown): number | undefined => {
@@ -227,8 +228,30 @@ function fmt(v: bigint, decimals: number) {
   return n.toLocaleString("en-US", { maximumFractionDigits: n >= 1 ? 4 : 6 });
 }
 
+// FlowFi Route (Arc -> Arc only): FlowFi's own onchain router, see flowfiRoute.ts. Shown with the FlowFi mark.
+const FLOWFI_ROUTE = "FlowFi";
+async function flowfiRow(from: BToken, to: BToken, amountIn: bigint): Promise<RouteRow | null> {
+  if (from.chainId !== ARC_MAINNET_CHAIN_ID || to.chainId !== ARC_MAINNET_CHAIN_ID) return null;
+  // If it takes longer than 3s, the list is shown without it rather than kept waiting.
+  const q = await Promise.race([
+    flowfiRouteQuote(from, to, amountIn).catch(() => null),
+    new Promise<null>((r) => setTimeout(() => r(null), 3000)),
+  ]);
+  if (!q) return null;
+  return {
+    id: "flowfi", source: "flowfi", name: FLOWFI_ROUTE,
+    out: q.out, minOut: (q.out * 995n) / 1000n,
+    feesUsd: 0, // FlowFi adds no fee of its own
+    gasUsd: q.gasUsd, // estimated, see flowfiRoute.ts
+    secs: 0, // one transaction on Arc, shown as "instant" like the other Arc routes
+    steps: [{ name: FLOWFI_ROUTE }],
+    tools: ["flowfi"], raw: q,
+  };
+}
+
 function Logo({ src, alt, size }: { src?: string; alt: string; size: number }) {
   const [bad, setBad] = useState(false);
+  if (alt === FLOWFI_ROUTE) return <span style={{ display: "inline-flex", flexShrink: 0 }}><FlowFiMark size={size} /></span>;
   if (!src || bad) return <span style={{ width: size, height: size, borderRadius: 999, background: "#E3E8FD", color: BLUE, fontSize: size * 0.45, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{alt.charAt(0)}</span>;
   return <img src={src} alt="" width={size} height={size} onError={() => setBad(true)} style={{ borderRadius: 999, flexShrink: 0 }} />;
 }
@@ -382,10 +405,11 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
     const timer = setTimeout(async () => {
       const evmPair = fromType === "EVM" && toType === "EVM";
       const ecoReq: EcoRequest | null = evmPair && fromAddr && toAddr ? { fromChainId: fromToken.chainId, fromToken: fromToken.address, amount: amountIn.toString(), funder: fromAddr, toChainId: toToken.chainId, toToken: toToken.address, recipient: toAddr } : null;
-      const [lifi, relay, eco] = await Promise.all([
+      const [lifi, relay, eco, flowfi] = await Promise.all([
         lifiRoutes(fromToken, toToken, amountIn, fromAddr, toAddr, ctrl.signal),
         evmPair && fromAddr ? relayQuote(fromToken, toToken, amountIn, fromAddr, ctrl.signal) : Promise.resolve(null),
         ecoReq ? ecoQuote(ecoReq, [fromToken, toToken], ctrl.signal) : Promise.resolve(null),
+        flowfiRow(fromToken, toToken, amountIn),
       ]);
       if (ctrl.signal.aborted) return;
       // Eco's quote has no network cost, so it's estimated on the source chain and priced with LI.FI's price
@@ -404,7 +428,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
       // Direct Relay always beats Relay through LI.FI (no LI.FI fee), so the LI.FI copy is hidden when we have it.
       // Same for Eco: LI.FI's own Eco route (if it has one) is hidden when the direct quote is there.
       const viaLifi = lifi.filter((r) => !(relay && r.tools.includes("relay")) && !(eco && r.tools.some((t) => t.startsWith("eco"))));
-      const rows = [...viaLifi, ...(relay ? [relay] : []), ...(eco ? [eco] : [])];
+      const rows = [...(flowfi ? [flowfi] : []), ...viaLifi, ...(relay ? [relay] : []), ...(eco ? [eco] : [])];
       setRoutes(rows);
       setLoadingRoutes(false); setRefreshing(false);
       if (!rows.length) setRouteNote("No route found for this pair and amount.");
@@ -424,14 +448,15 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
   // Sorting: by what you receive (routes over 5 minutes last), or by speed.
   const shown = useMemo(() => {
     const slow = (r: RouteRow) => (r.secs ?? 0) > SLOW_SECS;
-    const byOut = (a: RouteRow, b: RouteRow) => (b.out > a.out ? 1 : b.out < a.out ? -1 : 0);
+    // On the same output, FlowFi Route is listed first (same amount for the user).
+    const byOut = (a: RouteRow, b: RouteRow) => (b.out > a.out ? 1 : b.out < a.out ? -1 : a.source === "flowfi" ? -1 : b.source === "flowfi" ? 1 : 0);
     return [...routes].sort(sortBy === "price"
       ? (a, b) => (Number(slow(a)) - Number(slow(b))) || byOut(a, b)
       : (a, b) => (a.secs ?? Infinity) - (b.secs ?? Infinity) || byOut(a, b));
   }, [routes, sortBy]);
   const bestId = (() => {
     const fast = routes.filter((r) => (r.secs ?? 0) <= SLOW_SECS);
-    return [...(fast.length ? fast : routes)].sort((a, b) => (b.out > a.out ? 1 : b.out < a.out ? -1 : 0))[0]?.id;
+    return [...(fast.length ? fast : routes)].sort((a, b) => (b.out > a.out ? 1 : b.out < a.out ? -1 : a.source === "flowfi" ? -1 : b.source === "flowfi" ? 1 : 0))[0]?.id;
   })();
   const sel = shown.find((r) => r.name === picked) ?? shown[0];
 
@@ -454,7 +479,13 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
       });
     };
     try {
-      if (sel.source === "eco") {
+      if (sel.source === "flowfi") {
+        if (!provider || !address) throw new Error("Connect your wallet first.");
+        const r = await runFlowfiRoute(sel.raw as FlowfiRouteQuote, fromToken, toToken, amountIn, provider, address,
+          (text, explorer) => push({ text, explorer }));
+        arrived = true;
+        setResult({ token: tok, chain: dstChain, amount: r.out, final: true, srcLink, to });
+      } else if (sel.source === "eco") {
         if (!provider || !address) throw new Error("Connect your wallet first.");
         const req: EcoRequest = { fromChainId: fromToken.chainId, fromToken: fromToken.address, amount: amountIn.toString(), funder: address, toChainId: toToken.chainId, toToken: toToken.address, recipient: to };
         // Fresh quote right before sending; stop if the price got worse than what was shown (0.5% margin).
