@@ -1,12 +1,13 @@
 // /v1/swap: builds a ready-to-sign swap transaction on Arc for the agent's own wallet.
 // FlowFi never holds funds or keys: the agent signs and sends the transaction itself.
 // Same safety rules as FlowFi's in-app Swap:
-//  - the transaction must go to the known router of the chosen source (KyberSwap or LI.FI), or nothing is returned
+//  - the transaction must go to the known router of the chosen source (FlowFi route, KyberSwap or LI.FI), or nothing is returned
 //  - output goes to the agent's own address (taker), never anywhere else
 //  - the built route must still meet the quoted price within 0.5% slippage
 //  - the exact transaction (with the approval, if still needed) is dry-run onchain first; one that can't be dry-run is never returned
 //  - approvals are for the exact amount only, never unlimited
-import { createPublicClient, http, encodeFunctionData, erc20Abi, getAddress, isAddress, formatUnits } from "viem";
+import { createPublicClient, http, encodeFunctionData, decodeFunctionResult, erc20Abi, getAddress, isAddress, formatUnits } from "viem";
+import { setFlowfiEnv, flowfiRouteQuote, buildFlowfiTx, FLOWFI_ROUTER, SIMULATOR_CODE, SIM_ABI } from "./flowfiRoute.mjs";
 
 const ARC = { id: 5042, name: "Arc", nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 },
   rpcUrls: { default: { http: [process.env.ARC_RPC_URL || "https://rpc.mainnet.arc.io"] } } };
@@ -22,6 +23,37 @@ const KYBER_ROUTER = "0x6131b5fae19ea4f9d964eac0408e4408b66337b5";
 const LIFI_DIAMOND = "0xa4072583658fae592a3506a42431cb6316a8d40b";
 const timeout = (ms) => AbortSignal.timeout(ms);
 const minOf = (x) => (x * (10000n - SLIPPAGE_BPS)) / 10000n;
+const UNI_API = "https://trade-api.gateway.uniswap.org/v1";
+
+// FlowFi route (FlowFi's own split router on Arc), same code as the app: flowfiRoute.mjs is generated from
+// src/components/flowfiRouteCore.ts. Here it reaches Uniswap and LI.FI directly with this server's own API keys.
+const asJson = async (r) => ({ ok: r.ok, json: await r.json().catch(() => null) });
+setFlowfiEnv({
+  client: pc,
+  uniswapQuote: async (body) => {
+    if (!process.env.UNISWAP_API_KEY) return { ok: false, json: null };
+    return fetch(`${UNI_API}/quote`, { method: "POST", signal: timeout(10000), body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", "x-api-key": process.env.UNISWAP_API_KEY, "x-universal-router-version": "2.1.2" } }).then(asJson);
+  },
+  lifiQuote: (params) => fetch(`https://li.quest/v1/quote?${params}`, { signal: timeout(10000),
+    headers: process.env.LIFI_API_KEY ? { "x-lifi-api-key": process.env.LIFI_API_KEY } : {} }).then(asJson),
+  lifiDiamond: async () => LIFI_DIAMOND,
+});
+
+// For /v1/quote: the FlowFi route's real output and what each single source really paid when run onchain
+// ({ out, verified } or null). The verified amounts cap the other sources' own quotes, so no source is listed
+// above what it really delivers.
+export async function flowfiQuoteOut(from, to, amt) {
+  const q = await flowfiRouteQuote(from, to, amt).catch(() => null);
+  return q ? { out: q.out, verified: q.verified ?? {} } : null;
+}
+
+async function flowfiBuild(from, to, amt, taker) {
+  const q = await flowfiRouteQuote(from, to, amt);
+  if (!q) return null;
+  const tx = await buildFlowfiTx(q, from, to, amt, taker);
+  return { source: "FlowFi", out: q.out, minOut: tx.minOut, to: FLOWFI_ROUTER, data: tx.data, spender: FLOWFI_ROUTER, readsOutput: true };
+}
 
 export function parseTaker(url) {
   const t = url.searchParams.get("taker") || "";
@@ -83,53 +115,63 @@ async function lifiBuild(from, to, amt, taker) {
   return { source: "LI.FI", out, minOut, to: LIFI_DIAMOND, data: tr.data, spender: LIFI_DIAMOND, readsOutput: false };
 }
 
-// Dry-run the exact transaction from the taker (adding the approval first if it isn't there yet).
-// "pass": the taker receives at least minOut and spends no more than amt. "fail": it doesn't.
-// "unavailable": this couldn't be simulated.
-async function simulate(b, from, to, amt, taker, approved) {
-  const balanceOf = (token) => ({ from: taker, to: token.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "balanceOf", args: [taker] }) });
-  const approve = approved ? [] : [{ from: taker, to: from.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [b.spender, amt] }) }];
-  const calls = [balanceOf(to), balanceOf(from), ...approve, { from: taker, to: b.to, data: b.data, value: "0x0" }, balanceOf(to), balanceOf(from)];
+// Dry-run the exact transaction from the taker's own wallet, on live state, before it is returned.
+// Arc's RPC has no eth_simulateV1, so this uses a plain eth_call with a state override: the RouteSimulator code
+// (contracts/tools/RouteSimulator.sol) is placed at the taker's address for this call only. Running as the taker,
+// with the taker's real balances, it approves exactly `amt` to the source's router (as the agent's approval tx
+// will), sends the exact swap calldata, and reports what really moved. Nothing is signed or sent.
+// Returns { status: "pass", received } when the taker receives at least minOut and spends no more than amt,
+// { status: "fail" } when it doesn't, { status: "unavailable" } when it couldn't be simulated.
+// The simulator approves and calls the same contract, so it only stands in for sources whose spender is the
+// transaction target (true for the FlowFi route, KyberSwap and LI.FI); any other source is never returned.
+async function simulate(b, from, to, amt, taker) {
+  if (b.spender.toLowerCase() !== b.to.toLowerCase()) return { status: "unavailable" };
   try {
-    const res = await pc.request({ method: "eth_simulateV1", params: [{ blockStateCalls: [{ calls }] }, "latest"] });
-    const c = res?.[0]?.calls;
-    if (c && c.length === calls.length) {
-      if (!c.every((x) => x.status === "0x1")) return "fail";
-      const n = c.length;
-      const received = BigInt(c[n - 2].returnData) - BigInt(c[0].returnData);
-      const spent = BigInt(c[1].returnData) - BigInt(c[n - 1].returnData);
-      return received >= b.minOut && spent <= amt ? "pass" : "fail";
-    }
-  } catch { /* RPC error: treated as not verified */ }
-  // No other check stands in for this one: a plain eth_call can't show where the output went.
-  return "unavailable";
+    const r = await pc.call({
+      to: taker, gas: 15000000n,
+      stateOverride: [{ address: taker, code: SIMULATOR_CODE }],
+      data: encodeFunctionData({ abi: SIM_ABI, functionName: "run", args: [b.spender, from.address, to.address, amt, b.data] }),
+    });
+    if (!r.data) return { status: "unavailable" };
+    const [ok, , inBefore, inAfter, outBefore, outAfter] = decodeFunctionResult({ abi: SIM_ABI, functionName: "run", data: r.data });
+    if (!ok) return { status: "fail" };
+    const received = outAfter - outBefore;
+    const spent = inBefore - inAfter;
+    return received >= b.minOut && spent <= amt ? { status: "pass", received } : { status: "fail" };
+  } catch { return { status: "unavailable" }; } // RPC error: treated as not verified
 }
 
 // Returns { ok, result } or { ok: false, status, error }. Nothing here is paid for until the caller settles.
 export async function buildSwap({ f, t, a, amt }, taker, TOKENS, SYMBOL) {
   const from = TOKENS[f], to = TOKENS[t];
+  // Most output first; on a tie the FlowFi route goes first (same amount for the agent).
   const builds = (await Promise.all([
+    flowfiBuild(from, to, amt, taker).catch(() => null),
     kyberBuild(from, to, amt, taker).catch(() => null),
     lifiBuild(from, to, amt, taker).catch(() => null),
-  ])).filter(Boolean).sort((x, y) => (y.out > x.out ? 1 : y.out < x.out ? -1 : 0));
+  ])).filter(Boolean).sort((x, y) => (y.out > x.out ? 1 : y.out < x.out ? -1 : x.source === "FlowFi" ? -1 : y.source === "FlowFi" ? 1 : 0));
   if (!builds.length) return { ok: false, status: 404, error: "No verified route found for this pair and amount." };
 
-  for (const b of builds) {
+  // Every built route is dry-run from the taker's wallet in parallel; the one that really delivers the most wins, and
+  // that real amount is what is returned as expectedOut (a source's own quote can be a little above what it pays).
+  const runs = await Promise.all(builds.map((b) => simulate(b, from, to, amt, taker)));
+  const passed = builds.map((b, i) => ({ b, received: runs[i].status === "pass" ? runs[i].received : null }))
+    .filter((x) => x.received !== null)
+    .sort((x, y) => (y.received > x.received ? 1 : y.received < x.received ? -1 : x.b.source === "FlowFi" ? -1 : y.b.source === "FlowFi" ? 1 : 0));
+  if (passed.length) {
+    const { b, received } = passed[0];
     let allowance = 0n;
     try { allowance = await pc.readContract({ address: from.address, abi: erc20Abi, functionName: "allowance", args: [taker, b.spender] }); } catch { /* treat as not approved */ }
-    const approved = allowance >= amt;
-    const dryRun = await simulate(b, from, to, amt, taker, approved);
-    if (dryRun !== "pass") continue; // would fail, give less, or couldn't be verified: try the next source
-    const approval = approved ? null : {
+    const approval = allowance >= amt ? null : {
       token: from.address, spender: getAddress(b.spender), amount: amt.toString(),
       tx: { to: from.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [b.spender, amt] }), value: "0", chainId: 5042 },
     };
     return { ok: true, result: {
       chain: "Arc mainnet", chainId: 5042, from: SYMBOL[f], to: SYMBOL[t], amountIn: a, taker,
-      source: b.source, expectedOut: formatUnits(b.out, to.decimals), minOut: formatUnits(b.minOut, to.decimals), slippageBps: Number(SLIPPAGE_BPS),
+      source: b.source, expectedOut: formatUnits(received, to.decimals), minOut: formatUnits(b.minOut, to.decimals), slippageBps: Number(SLIPPAGE_BPS),
       approval, // null if already approved; otherwise send this first (exact amount, never unlimited)
       tx: { to: getAddress(b.to), data: b.data, value: "0", chainId: 5042 },
-      simulated: dryRun === "pass", // true: dry-run onchain passed with at least minOut
+      simulated: true, // the dry run from the taker's wallet passed with at least minOut
       validForSeconds: 30, timestamp: new Date().toISOString(),
       note: "Sign and send with the taker wallet. Output goes only to the taker. The router reverts if output is below minOut.",
     } };

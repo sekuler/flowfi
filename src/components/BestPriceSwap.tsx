@@ -9,6 +9,7 @@ import { arcMainnet, ARC_MAINNET_CHAIN_ID, ARC_MAINNET_CHAIN_ID_HEX } from "../c
 import { TokenIcon } from "./TokenIcon";
 import { useIsMobile } from "../useIsMobile";
 import { loadLifiDiamond } from "./txUtils";
+import { flowfiRouteQuote, buildFlowfiTx, FLOWFI_ROUTER, type FlowfiRouteQuote, type KnownQuote, type LegSource } from "./flowfiRoute";
 
 // Same-chain swaps on Arc Mainnet, routed to whichever source gives the most output.
 // Each source is asked for a quote in parallel (KyberSwap, De¹, Uniswap and LI.FI); the best one is
@@ -43,36 +44,8 @@ const PERMIT2 = "0x000000000022d473030f116ddee9f6b43ac78ba3";
 const SLIPPAGE_BPS = 50; // 0.5%
 const QUOTE_ADDRESS = "0x000000000000000000000000000000000000dEaD"; // quotes before a wallet is connected
 
-// FlowFi: FlowFiSplitRouter on Arc Mainnet (contracts/mainnet/FlowFiSplitRouter.sol, verified on Arcscan).
-// It pulls the input once, runs up to 4 allowlisted DEX calls, checks the total output and sends it to the user.
-// It keeps nothing between transactions. A source is only used as a leg if the router has it allowlisted onchain.
-const FLOWFI_ROUTER = "0x053bd67670f6c85facbdff65721ecfb5a3ef50a6";
-const ROUTER_ABI = [
-  { type: "function", name: "paused", stateMutability: "view", inputs: [], outputs: [{ name: "", type: "bool" }] },
-  { type: "function", name: "allowed", stateMutability: "view", inputs: [{ name: "target", type: "address" }, { name: "spender", type: "address" }], outputs: [{ name: "", type: "bool" }] },
-  {
-    type: "function", name: "swap", stateMutability: "nonpayable",
-    inputs: [
-      { name: "tokenIn", type: "address" }, { name: "tokenOut", type: "address" },
-      { name: "amountIn", type: "uint256" }, { name: "minAmountOut", type: "uint256" },
-      { name: "legs", type: "tuple[]", components: [
-        { name: "target", type: "address" }, { name: "spender", type: "address" },
-        { name: "amountIn", type: "uint256" }, { name: "data", type: "bytes" }, { name: "mode", type: "uint8" },
-      ] },
-      { name: "recipient", type: "address" }, { name: "deadline", type: "uint256" },
-    ],
-    outputs: [{ name: "amountOut", type: "uint256" }],
-  },
-] as const;
-// Split ratios tried between the two best router-ready sources (share of the first one, in bps).
-const SPLITS = [2500n, 5000n, 7500n];
-
 type Source = "FlowFi" | "KyberSwap" | "De¹" | "Uniswap" | "LI.FI";
 interface Quote { source: Source; out: bigint; raw: unknown }
-// Sources the router can call in Approve mode (their API can build a swap with the router as sender and recipient).
-type LegSource = "KyberSwap" | "De¹" | "LI.FI";
-interface RouteLeg { src: LegSource; amount: bigint; q: Quote }
-interface FlowRaw { legs: RouteLeg[] }
 
 const BLUE = "#3D5AF1";
 const INK = "#16151C";
@@ -147,90 +120,6 @@ async function uniQuote(from: Tok, to: Tok, amountIn: bigint, swapper: string): 
     if (!r.ok || d?.routing !== "CLASSIC" || !d?.quote?.output?.amount) return null;
     return { source: "Uniswap", out: BigInt(d.quote.output.amount), raw: d };
   } catch { return null; }
-}
-
-// ---------- FlowFi ----------
-
-// Which leg sources the router accepts right now (read onchain, cached for the session; retried after a failure).
-let routerState: Promise<{ paused: boolean; ready: LegSource[]; lifiDiamond: string | null }> | null = null;
-function loadRouterState() {
-  if (!routerState) {
-    routerState = (async () => {
-      const lifiDiamond = (await loadLifiDiamond().catch(() => null))?.toLowerCase() ?? null;
-      const isAllowed = (a: string) => pc.readContract({ address: FLOWFI_ROUTER, abi: ROUTER_ABI, functionName: "allowed", args: [a as `0x${string}`, a as `0x${string}`] }).catch(() => false);
-      const [paused, kyber, de1, lifi] = await Promise.all([
-        pc.readContract({ address: FLOWFI_ROUTER, abi: ROUTER_ABI, functionName: "paused" }).catch(() => true),
-        isAllowed(KYBER_ROUTER), isAllowed(DE1_ROUTER), lifiDiamond ? isAllowed(lifiDiamond) : Promise.resolve(false),
-      ]);
-      const ready: LegSource[] = [];
-      if (kyber) ready.push("KyberSwap");
-      if (de1) ready.push("De¹");
-      if (lifi) ready.push("LI.FI");
-      return { paused, ready, lifiDiamond };
-    })().catch(() => { routerState = null; return { paused: true, ready: [] as LegSource[], lifiDiamond: null }; });
-  }
-  return routerState;
-}
-
-// A quote for one leg, sized for the router (LI.FI is asked with the router as sender and receiver).
-function legQuote(src: LegSource, from: Tok, to: Tok, amount: bigint): Promise<Quote | null> {
-  if (src === "KyberSwap") return kyberQuote(from, to, amount);
-  if (src === "De¹") return de1Quote(from, to, amount);
-  return lifiQuote(from, to, amount, FLOWFI_ROUTER, FLOWFI_ROUTER);
-}
-
-// FlowFi's quote: the best router-ready source on its own, or a split between the two best ones
-// (25/75, 50/50, 75/25), whichever gives the most output.
-async function flowfiQuote(from: Tok, to: Tok, amountIn: bigint, singles: Quote[]): Promise<Quote | null> {
-  const st = await loadRouterState();
-  if (st.paused || st.ready.length === 0) return null;
-  const cands = singles.filter((q): q is Quote & { source: LegSource } => (st.ready as Source[]).includes(q.source));
-  if (cands.length === 0) return null;
-  const a = cands[0];
-  let bestLegs: RouteLeg[] = [{ src: a.source, amount: amountIn, q: a }];
-  let bestOut = a.out;
-  if (cands.length > 1) {
-    const b = cands[1];
-    const tries = await Promise.all(SPLITS.map(async (bps) => {
-      const amtA = (amountIn * bps) / 10000n;
-      const amtB = amountIn - amtA;
-      if (amtA === 0n || amtB === 0n) return null;
-      const [qa, qb] = await Promise.all([legQuote(a.source, from, to, amtA), legQuote(b.source, from, to, amtB)]);
-      if (!qa || !qb) return null;
-      return { out: qa.out + qb.out, legs: [{ src: a.source, amount: amtA, q: qa }, { src: b.source, amount: amtB, q: qb }] as RouteLeg[] };
-    }));
-    for (const t of tries) if (t && t.out > bestOut) { bestOut = t.out; bestLegs = t.legs; }
-  }
-  return { source: "FlowFi", out: bestOut, raw: { legs: bestLegs } satisfies FlowRaw };
-}
-
-// Builds one leg's calldata with the router as sender and recipient, and checks it targets that source's known router.
-async function buildLeg(leg: RouteLeg, from: Tok, to: Tok, lifiDiamond: string | null): Promise<{ target: `0x${string}`; data: `0x${string}`; out: bigint }> {
-  if (leg.src === "KyberSwap") {
-    const r = await fetch(`${KYBER_API}/route/build`, {
-      method: "POST", headers: { "Content-Type": "application/json", "x-client-id": "flowfi" },
-      body: JSON.stringify({ routeSummary: leg.q.raw, sender: FLOWFI_ROUTER, recipient: FLOWFI_ROUTER, slippageTolerance: SLIPPAGE_BPS }),
-    });
-    const d = await r.json();
-    if (!r.ok || !d?.data?.data) throw new Error("KyberSwap couldn't build its part of the route.");
-    if (String(d.data.routerAddress).toLowerCase() !== KYBER_ROUTER || BigInt(d.data.transactionValue || 0) !== 0n) throw new Error("Unexpected KyberSwap route. Nothing was sent.");
-    return { target: KYBER_ROUTER, data: d.data.data, out: BigInt(d.data.amountOut ?? 0) };
-  }
-  if (leg.src === "De¹") {
-    const q = de1Params(from, to, leg.amount, await de1Gas());
-    q.set("account", FLOWFI_ROUTER);
-    const r = await fetch(`${DE1_API}/swap?${q}`);
-    const d = await r.json();
-    if (!r.ok || d?.code !== 200 || !d?.data?.data) throw new Error("De¹ couldn't build its part of the route.");
-    if (String(d.data.to).toLowerCase() !== DE1_ROUTER || BigInt(d.data.value || 0) !== 0n) throw new Error("Unexpected De¹ route. Nothing was sent.");
-    return { target: DE1_ROUTER, data: d.data.data, out: BigInt(d.data.outAmount ?? 0) };
-  }
-  const q = await lifiQuote(from, to, leg.amount, FLOWFI_ROUTER, FLOWFI_ROUTER);
-  const tr = q?.raw as { transactionRequest?: { to: string; data: `0x${string}`; value?: string }; estimate?: { approvalAddress?: string; toAmount?: string } } | undefined;
-  if (!q || !tr?.transactionRequest || !lifiDiamond) throw new Error("LI.FI couldn't build its part of the route.");
-  const t = tr.transactionRequest.to.toLowerCase();
-  if (t !== lifiDiamond || String(tr.estimate?.approvalAddress ?? t).toLowerCase() !== lifiDiamond || BigInt(tr.transactionRequest.value || 0) !== 0n) throw new Error("Unexpected LI.FI route. Nothing was sent.");
-  return { target: lifiDiamond as `0x${string}`, data: tr.transactionRequest.data, out: q.out };
 }
 
 // Highest output first; on a tie FlowFi is listed first (same amount for the user).
@@ -358,17 +247,27 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
         return n;
       });
       // FlowFi builds on the single-source quotes. The list is shown once, with FlowFi already in it,
-      // so it doesn't jump; if FlowFi takes longer than 3s the list is shown without it.
+      // so it doesn't jump. FlowFi runs its route onchain before showing it (see flowfiRoute.ts), which takes a few seconds;
+      // if it takes longer than 8s the list is shown without it.
+      // Full-amount quotes already in hand are reused by the FlowFi route instead of asking those sources again.
+      const known: Partial<Record<LegSource, KnownQuote>> = {};
+      for (const q of singles) if (q.source === "KyberSwap" || q.source === "De¹" || q.source === "Uniswap") known[q.source] = { out: q.out, raw: q.raw };
       const ff = off.includes("FlowFi") ? null : await Promise.race([
-        flowfiQuote(from, to, amountIn, singles).catch(() => null),
-        new Promise<null>((r) => setTimeout(() => r(null), 3000)),
+        flowfiRouteQuote(from, to, amountIn, known).catch(() => null),
+        new Promise<null>((r) => setTimeout(() => r(null), 8000)),
       ]);
       if (cancelled) return;
       if (ff) {
+        // A source whose quote is higher than what it really paid onchain (e.g. a token with a transfer tax) is shown
+        // at the real amount, so no row promises more than arrives.
+        for (const q of singles) {
+          const real = ff.verified?.[q.source as LegSource];
+          if (real !== undefined && real < q.out) q.out = real;
+        }
+        singles.sort(byOut);
         // When FlowFi runs on a single source, that source's own row would show the same route twice, so it is left out.
-        const legs = (ff.raw as FlowRaw).legs;
-        const rest = legs.length === 1 ? singles.filter((q) => q.source !== legs[0].src) : singles;
-        setQuotes([...rest, ff].sort(byOut));
+        const rest = ff.legs.length === 1 ? singles.filter((q) => q.source !== ff.legs[0].src) : singles;
+        setQuotes([...rest, { source: "FlowFi" as const, out: ff.out, raw: ff }].sort(byOut));
       } else {
         setQuotes(singles);
       }
@@ -410,27 +309,11 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
       let txTo: string; let data: `0x${string}`; let value = 0n; let spender: string;
       if (sel.source === "FlowFi") {
         setMsg("Preparing the FlowFi route...");
-        const st = await loadRouterState();
-        if (st.paused) throw new Error("The FlowFi route is paused right now. Please pick another source.");
-        const { legs } = sel.raw as FlowRaw;
-        if (legs.some((l) => !st.ready.includes(l.src))) throw new Error("The FlowFi route changed. Nothing was sent. Please try again.");
-        const built = await Promise.all(legs.map((l) => buildLeg(l, from, to, st.lifiDiamond)));
-        const builtOut = built.reduce((s, b) => s + b.out, 0n);
-        const minShown = (sel.out * BigInt(10000 - SLIPPAGE_BPS)) / 10000n;
-        if (builtOut < minShown) {
-          setTick((t) => t + 1);
-          throw new Error(`The FlowFi route's price changed to ${fmt(builtOut, to)} ${to.symbol}. Nothing was sent. Prices are refreshed, please check them and try again.`);
-        }
-        // One transaction to FlowFi's router: it pulls the input once, runs each leg, and reverts unless
-        // the total output reaches the minimum below. Output goes straight to the user.
-        const deadline = BigInt(Math.floor(Date.now() / 1000) + 600);
-        data = encodeFunctionData({
-          abi: ROUTER_ABI, functionName: "swap",
-          args: [from.address, to.address, amountIn, minShown,
-            legs.map((l, i) => ({ target: built[i].target, spender: built[i].target, amountIn: l.amount, data: built[i].data, mode: 0 })),
-            me, deadline],
-        });
-        txTo = FLOWFI_ROUTER;
+        // One transaction to FlowFi's router: it pulls the input once, runs each leg, and reverts unless the total
+        // output reaches the shown amount minus 0.5%. Output goes straight to the user.
+        const tx = await buildFlowfiTx(sel.raw as FlowfiRouteQuote, from, to, amountIn, me).catch((e: Error) => { setTick((t) => t + 1); throw e; });
+        txTo = tx.to;
+        data = tx.data;
         spender = FLOWFI_ROUTER;
       } else if (sel.source === "KyberSwap") {
         setMsg("Preparing the KyberSwap route...");
@@ -751,7 +634,7 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
             const win = i === 0;
             const on = q.source === sel?.source;
             // FlowFi names no underlying source; it only says when it splits the swap.
-            const split = q.source === "FlowFi" && (q.raw as FlowRaw).legs.length > 1 ? "Split route" : null;
+            const split = q.source === "FlowFi" && (q.raw as FlowfiRouteQuote).legs.length > 1 ? "Split route" : null;
             const sub = [split, usd(q.out)].filter(Boolean);
             return (
               <button key={q.source} type="button" role="radio" aria-checked={on} disabled={step === "busy"}

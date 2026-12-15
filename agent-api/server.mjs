@@ -1,11 +1,12 @@
 // FlowFi Agent API: best swap price on Arc, sold to AI agents per request over x402 (USDC on Arc).
+// Sources: the FlowFi route (FlowFi's own split router, see swap.mjs / flowfiRoute.mjs), KyberSwap, Uniswap and LI.FI.
 // Payments are settled by Circle's Facilitator Service. No user funds are touched: /v1/quote returns prices, /v1/swap returns a transaction the agent signs itself.
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { keccak256, toBytes, toHex, parseUnits, formatUnits, getAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { parseTaker, precheck, buildSwap } from "./swap.mjs";
+import { parseTaker, precheck, buildSwap, flowfiQuoteOut } from "./swap.mjs";
 import { readPayment, verifyPayment, requestHash, openLedger } from "./payments.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -148,9 +149,15 @@ function parseQuery(url) {
 
 async function bestQuote({ f, t, a, amt }) {
   const from = TOKENS[f], to = TOKENS[t];
-  const all = (await Promise.all([kyber(from, to, amt), lifi(from, to, amt), uniswap(from, to, amt)])).filter(Boolean);
+  const [ff, ...others] = await Promise.all([flowfiQuoteOut(from, to, amt), kyber(from, to, amt), lifi(from, to, amt), uniswap(from, to, amt)]);
+  const all = others.filter(Boolean).map((q) => {
+    const real = ff?.verified?.[q.source];
+    return real !== undefined && real < q.out ? { ...q, out: real } : q; // never list a source above what it really pays
+  });
+  if (ff) all.push({ source: "FlowFi", out: ff.out });
   if (!all.length) return null;
-  all.sort((x, y) => (y.out > x.out ? 1 : y.out < x.out ? -1 : 0));
+  // Most output first; on a tie the FlowFi route goes first (same amount for the agent).
+  all.sort((x, y) => (y.out > x.out ? 1 : y.out < x.out ? -1 : x.source === "FlowFi" ? -1 : y.source === "FlowFi" ? 1 : 0));
   const fmt = (q) => ({ source: q.source, amountOut: formatUnits(q.out, to.decimals), amountOutRaw: q.out.toString() });
   return {
     chain: "Arc mainnet", chainId: ARC_MAINNET,
@@ -168,8 +175,8 @@ function requirements() {
 }
 function paymentRequired(resourceUrl, error = "Payment required") {
   const description = resourceUrl.endsWith("/v1/swap")
-    ? "Ready-to-sign swap transaction on Arc at the best verified price (KyberSwap or LI.FI), for the agent's own wallet"
-    : "Best swap price on Arc across KyberSwap, Uniswap and LI.FI";
+    ? "Ready-to-sign swap transaction on Arc at the best verified price (FlowFi route, KyberSwap or LI.FI), for the agent's own wallet"
+    : "Best swap price on Arc across the FlowFi route, KyberSwap, Uniswap and LI.FI";
   return {
     x402Version: 2, error,
     resource: { url: resourceUrl, description, mimeType: "application/json" },

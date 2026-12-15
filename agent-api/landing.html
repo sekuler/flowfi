@@ -33,7 +33,7 @@ button{background:#3D5AF1;color:#fff;border:0;font-weight:600;cursor:pointer}but
 <p class="lead">AI agents pay <b>0.01 USDC</b> per request to get the best price on Arc, or a ready-to-sign swap at the best verified route. Paid in USDC on Arc or Base, settled by Circle. No accounts, no API keys, no subscriptions.</p>
 
 <div class="card"><h2>Sources compared for every quote</h2>
-<div class="grid"><div class="src"><img src="https://flowfi.finance/logos/kyberswap.svg" alt="">KyberSwap</div><div class="src"><img src="https://flowfi.finance/logos/uniswap.svg" alt="">Uniswap</div><div class="src"><img src="https://flowfi.finance/logos/lifi.svg" alt="">LI.FI</div></div></div>
+<div class="grid"><div class="src"><img src="https://flowfi.finance/favicon.svg" alt="">FlowFi route</div><div class="src"><img src="https://flowfi.finance/logos/kyberswap.svg" alt="">KyberSwap</div><div class="src"><img src="https://flowfi.finance/logos/uniswap.svg" alt="">Uniswap</div><div class="src"><img src="https://flowfi.finance/logos/lifi.svg" alt="">LI.FI</div></div></div>
 
 <div class="card"><h2>How a paid request works</h2><ol>
 <li>Agent calls <code>GET /v1/quote?from=USDC&amp;to=EURC&amp;amount=100</code></li>
@@ -46,7 +46,7 @@ button{background:#3D5AF1;color:#fff;border:0;font-weight:600;cursor:pointer}but
 <p class="muted" style="margin-top:0">Same price, same x402 payment. Add your agent's wallet as <code>taker</code> and get a ready-to-sign transaction at the best verified route. Your agent signs and sends it itself: FlowFi never holds funds or keys.</p>
 <pre>GET /v1/swap?from=USDC&amp;to=EURC&amp;amount=100&amp;taker=0xYourAgentWallet</pre>
 <ol style="margin-top:12px">
-<li>Router check: the transaction goes only to KyberSwap's or LI.FI's known router</li>
+<li>Router check: the transaction goes only to FlowFi's own router or KyberSwap's or LI.FI's known router</li>
 <li>Output goes only to the taker wallet</li>
 <li>Price check: the built route must meet the quote within 0.5% slippage</li>
 <li>Onchain dry run before you get it, every time</li>

@@ -232,10 +232,11 @@ function fmt(v: bigint, decimals: number) {
 const FLOWFI_ROUTE = "FlowFi";
 async function flowfiRow(from: BToken, to: BToken, amountIn: bigint): Promise<RouteRow | null> {
   if (from.chainId !== ARC_MAINNET_CHAIN_ID || to.chainId !== ARC_MAINNET_CHAIN_ID) return null;
-  // If it takes longer than 3s, the list is shown without it rather than kept waiting.
+  // The route is run onchain before it is shown (see flowfiRoute.ts), which takes a few seconds; past 8s the list
+  // is shown without it rather than kept waiting.
   const q = await Promise.race([
     flowfiRouteQuote(from, to, amountIn).catch(() => null),
-    new Promise<null>((r) => setTimeout(() => r(null), 3000)),
+    new Promise<null>((r) => setTimeout(() => r(null), 8000)),
   ]);
   if (!q) return null;
   return {
