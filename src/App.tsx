@@ -683,15 +683,17 @@ function AppInner() {
 }
 
   return (
-    <div style={{ minHeight: "100vh", display: "flex", color: "#111827", position: "relative" }}>
+    <div style={{ minHeight: "calc(100vh / var(--ff-zoom, 1))", display: "flex", color: "#111827", position: "relative" }}>
       {sharedStyle}
+      {/* Laptop-sized screens show the app at 85%, so it looks as roomy as on a large monitor. */}
+      <style>{"@media (min-width: 861px) and (max-width: 1599px) { :root { zoom: 0.85; --ff-zoom: 0.85; } }"}</style>
       <PastelBackground mainnet={activeVariant === "mainnet"} />
       <ToastContainer />
       {isMobile && mobileMenuOpen && (
         <div onClick={() => setMobileMenuOpen(false)} style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,0.4)", zIndex: 3 }} />
       )}
       <aside style={{
-        width: 252, height: "100vh", background: "rgba(255,255,255,0.98)", backdropFilter: "blur(24px)",
+        width: 252, height: "calc(100vh / var(--ff-zoom, 1))", background: "rgba(255,255,255,0.98)", backdropFilter: "blur(24px)",
         boxShadow: isMobile ? "0 0 32px rgba(17,24,39,0.2)" : "1px 0 0 rgba(109,94,247,0.08)",
         display: "flex", flexDirection: "column", padding: "1.4rem 0 0.8rem", overflow: "hidden",
         position: isMobile ? "fixed" : "sticky", top: 0, left: isMobile && !mobileMenuOpen ? -272 : 0, zIndex: 4,
@@ -786,7 +788,7 @@ function AppInner() {
         </div>
       </aside>
 
-      <main style={{ flex: 1, minHeight: "100vh", position: "relative", zIndex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+      <main style={{ flex: 1, minHeight: "calc(100vh / var(--ff-zoom, 1))", position: "relative", zIndex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
         <div style={{ flex: 1 }}>
         {isMobile && (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.85rem 1rem", background: "rgba(255,255,255,0.9)", backdropFilter: "blur(12px)", position: "sticky", top: 0, zIndex: 3, boxShadow: "0 1px 0 rgba(109,94,247,0.08)" }}>

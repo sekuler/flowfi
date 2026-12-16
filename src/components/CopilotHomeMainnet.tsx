@@ -339,17 +339,7 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
     </div>
   );
 
-  const side = isNew ? (
-    <video
-      autoPlay={!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches}
-      muted loop playsInline preload="metadata"
-      poster="/flowfi-arc-poster.jpg"
-      aria-label="How FlowFi works on Arc: bridge, swap, earn"
-      style={{ width: "100%", height: isMobile ? "auto" : "100%", minHeight: 0, borderRadius: 28, display: "block", objectFit: "cover", background: "#050B1F" }}>
-      <source src="/flowfi-arc-loop.webm" type="video/webm" />
-      <source src="/flowfi-arc-loop.mp4" type="video/mp4" />
-    </video>
-  ) : (
+  const side = (
     <button onClick={openSui}
       style={{ position: "relative", overflow: "hidden", textAlign: "left", cursor: "pointer", display: "flex", flexDirection: "column", gap: 12, alignItems: "flex-start", padding: "1.75rem", minHeight: isMobile ? 220 : 0, borderRadius: 28, border: "1px solid rgba(255,255,255,0.25)", color: "#FFFFFF", background: "radial-gradient(90% 70% at 85% 20%, rgba(77,162,255,0.55) 0%, rgba(77,162,255,0) 70%), linear-gradient(160deg, #0B1440 0%, #1B2C8F 100%)", boxShadow: "0 28px 60px -30px rgba(20,35,120,0.8)" }}>
       <SuiOrb />
