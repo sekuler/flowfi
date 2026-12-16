@@ -47,6 +47,19 @@ const USED_NONCES_ABI = [{ type: "function", name: "usedNonces", stateMutability
 const sui = new SuiGrpcClient({ network: "mainnet", baseUrl: "https://fullnode.mainnet.sui.io:443" });
 const arcPc = createPublicClient({ chain: arcMainnet, transport: http() });
 
+// Some Sui wallets (Backpack) reject transactions that spend from the newer "address balance" (SIP-58) with
+// "Invalid transaction". When Coin objects cover the amount, we build the classic form from them instead.
+async function listAllCoins(owner: string, coinType: string) {
+  const coins: { objectId: string; version: string; digest: string; balance: string }[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: Awaited<ReturnType<typeof sui.listCoins>> = await sui.listCoins({ owner, coinType, cursor });
+    coins.push(...page.objects);
+    cursor = page.hasNextPage ? page.cursor : null;
+  } while (cursor && coins.length < 200);
+  return coins;
+}
+
 type Step = "idle" | "building" | "burning" | "attesting" | "minting" | "done" | "error";
 
 const BLUE = "#3D5AF1";
@@ -242,7 +255,22 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
       setStep("building");
       const tx = new Transaction();
       tx.setSender(account.address);
-      const coin = tx.add(coinWithBalance({ type: SUI_USDC_TYPE, balance: amountRaw }));
+      const [usdcCoins, suiCoins] = await Promise.all([listAllCoins(account.address, SUI_USDC_TYPE), listAllCoins(account.address, SUI_TYPE)]);
+      const total = (list: { balance: string }[]) => list.reduce((sum, c) => sum + BigInt(c.balance), 0n);
+      const classicUsdc = total(usdcCoins) >= amountRaw;
+      const classicGas = total(suiCoins) >= MIN_SUI_GAS;
+      let coin;
+      if (classicUsdc) {
+        const [first, ...rest] = usdcCoins.map((c) => tx.objectRef(c));
+        if (rest.length) tx.mergeCoins(first, rest);
+        [coin] = tx.splitCoins(first, [tx.pure.u64(amountRaw)]);
+      } else {
+        coin = tx.add(coinWithBalance({ type: SUI_USDC_TYPE, balance: amountRaw }));
+      }
+      if (classicGas) {
+        tx.setGasPayment(suiCoins.map(({ objectId, version, digest }) => ({ objectId, version, digest })));
+        tx.setExpiration({ None: true });
+      }
       const [burnReceipt, returnedCoin] = tx.moveCall({
         target: `${TMM_V2_PACKAGE}::deposit_for_burn::deposit_for_burn`,
         typeArguments: [SUI_USDC_TYPE],
