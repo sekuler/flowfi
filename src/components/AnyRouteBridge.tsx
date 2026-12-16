@@ -941,7 +941,7 @@ const usdValue = (t: BToken, bal: bigint) => (t.priceUSD ? Number(formatUnits(ba
 
 // Chains shown first in the picker, in this order (LI.FI chain ids), then Robinhood Chain and Elysium,
 // found by name in LI.FI's chain list so no chain id is guessed.
-const POPULAR = [5042, 8453, 1, 42161, 1151111081099710];
+const POPULAR = [5042, 8453, 1, 57073, 42161, 1151111081099710];
 const POPULAR_BY_NAME = [/robinhood/i, /elysium/i];
 const ALL = 0;
 const tkey = (t: { chainId: number; address: string }) => `${t.chainId}:${t.address.toLowerCase()}`;
@@ -1009,6 +1009,9 @@ function Picker({ chains, initialChain, addrFor, onClose, onPick }: { chains: BC
   const held = list.filter((t) => bals[tkey(t)]).sort((a, b) => usdValue(b, bals[tkey(b)]) - usdValue(a, bals[tkey(a)]));
   const rest = list.filter((t) => !bals[tkey(t)]).slice(0, 100);
 
+  // A chain name typed into the token search ("ink") offers that chain, so it isn't a dead end.
+  const chainHits = s.length < 2 ? [] : chains.filter((c) => c.id !== chainId && !isTestnet(c) && c.name.toLowerCase().startsWith(s)).slice(0, 4);
+
   const cq = chainQ.trim().toLowerCase();
   // While searching chains, one plain list (no Popular section repeating the same chain).
   const popular = cq ? [] : popularIds.map((id) => byId.get(id)).filter((c): c is BChain => !!c);
@@ -1019,7 +1022,8 @@ function Picker({ chains, initialChain, addrFor, onClose, onPick }: { chains: BC
     <label className="ff-pk-search" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", borderRadius: 14, background: "#FFFFFF", border: `1px solid ${LINE}`, flexShrink: 0 }}>
       <Search size={17} color={MUTED} />
       <input value={value} onChange={(e) => set(e.target.value)} placeholder={ph} aria-label={ph}
-        style={{ font: "inherit", border: "none", outline: "none", background: "transparent", fontSize: 15, color: INK, width: "100%" }} />
+        // boxShadow "none": the box around it already shows focus; the app-wide input ring drew a second frame inside.
+        style={{ font: "inherit", border: "none", outline: "none", boxShadow: "none", background: "transparent", fontSize: 15, color: INK, width: "100%" }} />
     </label>
   );
   const chainBtn = (c: BChain) => (
@@ -1095,7 +1099,18 @@ function Picker({ chains, initialChain, addrFor, onClose, onPick }: { chains: BC
             {searchBox(q, setQ, "Search a token or paste address")}
             <div style={{ overflowY: "auto", flex: 1 }}>
               {tokens === null && <div style={{ padding: 14, fontSize: 13, color: MUTED }}>Loading…</div>}
-              {tokens !== null && held.length === 0 && rest.length === 0 && <div style={{ padding: 14, fontSize: 13, color: MUTED }}>No tokens found.</div>}
+              {chainHits.length > 0 && <div style={{ fontSize: 15, fontWeight: 800, color: INK, padding: "6px 6px 8px" }}>Chains</div>}
+              {chainHits.length > 0 && <div className="ff-pk-group">
+                {chainHits.map((c) => (
+                  <button key={c.id} type="button" onClick={() => { setQ(""); pickChain(c.id); }} className="ff-pk-row"
+                    style={{ font: "inherit", width: "100%", display: "flex", alignItems: "center", gap: 14, padding: "10px 12px", borderRadius: 14, border: "none", cursor: "pointer", color: INK, fontSize: 15, fontWeight: 700, textAlign: "left" }}>
+                    <Logo src={c.logoURI} alt={c.name} size={34} />
+                    <span style={{ flex: 1, minWidth: 0 }}>{c.name}</span>
+                    <ChevronRight size={18} color={MUTED} />
+                  </button>
+                ))}
+              </div>}
+              {tokens !== null && chainHits.length === 0 && held.length === 0 && rest.length === 0 && <div style={{ padding: 14, fontSize: 13, color: MUTED }}>No tokens found.</div>}
               {held.length > 0 && <div style={{ fontSize: 15, fontWeight: 800, color: INK, padding: "6px 6px 8px" }}>Your tokens</div>}
               {held.length > 0 && <div className="ff-pk-group">{held.map(tokenRow)}</div>}
               {rest.length > 0 && <div style={{ fontSize: 15, fontWeight: 800, color: INK, padding: held.length > 0 ? "22px 6px 8px" : "6px 6px 8px", marginTop: held.length > 0 ? 6 : 0, borderTop: held.length > 0 ? `1px solid ${LINE}` : "none" }}>Popular tokens</div>}

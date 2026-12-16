@@ -79,6 +79,9 @@ const CHAINS = {
   480: { chain: chains.worldchain, rpcEnv: 'WORLDCHAIN_RPC_URL', tokens: [
     T('0x79A02482A880bCE3F13e09Da970dC34db4CD24d1', 'USDC', 6),
   ] },
+  57073: { chain: chains.ink, rpcEnv: 'INK_RPC_URL', tokens: [
+    T('0x2D270e6886d130D724215A266106e6832161EAEd', 'USDC', 6),
+  ] },
 };
 
 const clients = new Map();

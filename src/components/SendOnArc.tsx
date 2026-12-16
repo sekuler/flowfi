@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useTxFeature } from "../txTracking";
 import { createPublicClient, createWalletClient, custom, http, erc20Abi, formatUnits, parseUnits, isAddress, getAddress, encodeFunctionData } from "viem";
 import type { EIP1193Provider, Chain } from "viem";
-import { mainnet, base, arbitrum, avalanche, worldchain } from "viem/chains";
+import { mainnet, base, arbitrum, avalanche, worldchain, ink } from "viem/chains";
 import { Check, ChevronDown, Search, AlertTriangle } from "lucide-react";
 import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { TokenIcon } from "./TokenIcon";
@@ -38,6 +38,7 @@ const NETS: Net[] = [
   { key: "arbitrum", name: "Arbitrum", chain: arbitrum, usdc: "0xaf88d065e77c8cc2239327c5edb3a432268e5831", gas: "ETH" },
   { key: "avalanche", name: "Avalanche", chain: avalanche, usdc: "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e", gas: "AVAX" },
   { key: "worldchain", name: "World Chain", chain: worldchain, usdc: "0x79a02482a880bce3f13e09da970dc34db4cd24d1", gas: "ETH" },
+  { key: "ink", name: "Ink", chain: ink, usdc: "0x2d270e6886d130d724215a266106e6832161eaed", gas: "ETH" },
 ];
 
 // One read client per network. Arc goes through FlowFi's rpc-proxy (batched JSON-RPC); the others

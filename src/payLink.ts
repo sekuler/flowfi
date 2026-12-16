@@ -6,7 +6,7 @@ import { isAddress, getAddress } from "viem";
 export type PayLink = { to: `0x${string}`; token: `0x${string}`; amount: string; chain: string };
 
 const KEY = "flowfi-pay-link";
-const CHAINS = ["arc", "ethereum", "base", "arbitrum", "avalanche", "worldchain"];
+const CHAINS = ["arc", "ethereum", "base", "arbitrum", "avalanche", "worldchain", "ink"];
 
 export function buildPayLink(p: PayLink): string {
   const u = new URL(window.location.origin + "/");

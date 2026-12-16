@@ -608,7 +608,7 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
             <label className="ff-bp-search" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", borderRadius: 14, background: "#FFFFFF", border: `1px solid ${LINE}`, flexShrink: 0 }}>
               <Search size={17} color={MUTED} />
               <input value={pq} onChange={(e) => setPq(e.target.value)} placeholder="Search a token or paste address" aria-label="Search a token"
-                style={{ font: "inherit", border: "none", outline: "none", background: "transparent", fontSize: 15, color: INK, width: "100%" }} />
+                style={{ font: "inherit", border: "none", outline: "none", boxShadow: "none", background: "transparent", fontSize: 15, color: INK, width: "100%" }} />
             </label>
             <div style={{ overflowY: "auto", flex: 1 }}>
               {rows.length === 0 && <div style={{ padding: 14, fontSize: 13, color: MUTED }}>No tokens found.</div>}
