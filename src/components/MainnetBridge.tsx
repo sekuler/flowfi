@@ -15,7 +15,8 @@ import { takeCopilotPrefill, clearCopilotPrefill, COPILOT_PREFILL_EVENT, type Co
 export default function MainnetBridge({ address, provider, onConnect }: { address?: string; provider?: EIP1193Provider; onConnect?: () => void }) {
   const [mode, setMode] = useState<"cctp" | "lifi" | "eurc" | "sui">(() => {
     try {
-      return sessionStorage.getItem("flowfi-bridge-mode") === "cctp" ? "cctp" : "lifi";
+      const m = sessionStorage.getItem("flowfi-bridge-mode");
+      return m === "cctp" || m === "sui" ? m : "lifi";
     } catch { return "lifi"; }
   });
   useEffect(() => { try { sessionStorage.removeItem("flowfi-bridge-mode"); } catch { /* ignore */ } }, []);

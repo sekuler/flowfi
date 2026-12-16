@@ -691,37 +691,29 @@ function AppInner() {
         <div onClick={() => setMobileMenuOpen(false)} style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,0.4)", zIndex: 3 }} />
       )}
       <aside style={{
-        width: 220, height: "100vh", background: "rgba(255,255,255,0.98)", backdropFilter: "blur(24px)",
+        width: 252, height: "100vh", background: "rgba(255,255,255,0.98)", backdropFilter: "blur(24px)",
         boxShadow: isMobile ? "0 0 32px rgba(17,24,39,0.2)" : "1px 0 0 rgba(109,94,247,0.08)",
-        display: "flex", flexDirection: "column", padding: "1.5rem 0", overflow: "hidden",
-        position: isMobile ? "fixed" : "sticky", top: 0, left: isMobile && !mobileMenuOpen ? -240 : 0, zIndex: 4,
+        display: "flex", flexDirection: "column", padding: "1.4rem 0 0.8rem", overflow: "hidden",
+        position: isMobile ? "fixed" : "sticky", top: 0, left: isMobile && !mobileMenuOpen ? -272 : 0, zIndex: 4,
         transition: "left 0.2s ease", flexShrink: 0,
       }}>
-        <div style={{ padding: "0 1.25rem 1rem", marginBottom: "0.5rem" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <FlowFiMark size={32} />
-            <div className="flowfi-display" style={{ fontSize: 18, fontWeight: 700, color: "#0F1B3D", letterSpacing: "-0.02em" }}>Flow<span style={{ color: "#3D5AF1" }}>Fi</span></div>
-          </div>
+        <style>{SIDEBAR_CSS}</style>
+        <div className="ff-side-brand">
+          <span className="ff-side-mark"><FlowFiMark size={42} /></span>
+          <div className="flowfi-display">Flow<span style={{ color: "#3D5AF1" }}>Fi</span></div>
         </div>
         <div style={{ flex: 1, padding: "0 0.75rem", display: "flex", flexDirection: "column", overflowY: "auto" }}>
           {(() => {
             const renderGroup = ({ group, variant, tabs }: (typeof TAB_GROUPS)[number]) => (
             <div key={group} style={{ marginBottom: 4 }}>
-              {(variant === "testnet" || group !== "Mainnet") && <div style={{ display: "block", fontSize: 10.5, color: "#6B6876", fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", padding: "0.9rem 0.75rem 0.35rem", margin: 0 }}>{group}</div>}
+              {(variant === "testnet" || group !== "Mainnet") && <div className="ff-side-group">{group}</div>}
               {tabs.map(({ id, label, Icon }) => {
                 const active = tab === id;
                 const locked = !wallet && !GUEST_SAFE_TABS.includes(id);
                 return (
-                  <button key={id} onClick={() => goToTab(id)}
-                    style={{
-                      width: "100%", height: 40, padding: "0 0.75rem", borderRadius: 10, border: "none",
-                      background: active ? "#3D5AF1" : "transparent",
-                      color: active ? "#FFFFFF" : locked ? "#B5B0C4" : "#3F3D48",
-                      fontSize: 13.5, fontWeight: 500, cursor: "pointer",
-                      display: "flex", alignItems: "center", gap: 11, textAlign: "left",
-                      marginBottom: 2,
-                    }}>
-                    <Icon size={17} strokeWidth={1.8} />
+                  <button key={id} onClick={() => goToTab(id)} aria-current={active ? "page" : undefined}
+                    className={`ff-side-row${active ? " on" : ""}${locked ? " locked" : ""}`}>
+                    <i><Icon size={17} strokeWidth={1.8} /></i>
                     <span style={{ flex: 1 }}>{label}</span>
                     {locked && <Lock size={11} />}
                   </button>
@@ -737,14 +729,16 @@ function AppInner() {
           })()}
         </div>
         <div style={{ padding: "0.5rem 0.75rem", marginTop: "auto" }}>
-          <a href="https://github.com/sekuler/flowfi#readme" target="_blank" rel="noopener noreferrer"
-            style={{ display: "flex", alignItems: "center", gap: 11, height: 40, padding: "0 0.75rem", marginBottom: 8, borderRadius: 10, fontSize: 13.5, fontWeight: 500, color: "#3F3D48", textDecoration: "none" }}>
-            <HelpCircle size={17} strokeWidth={1.8} /> Help &amp; docs
+          <a href="https://github.com/sekuler/flowfi#readme" target="_blank" rel="noopener noreferrer" className="ff-side-row">
+            <i><HelpCircle size={17} strokeWidth={1.8} /></i> Help &amp; docs
           </a>
           {wallet ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: 10, borderRadius: 14, background: "#FFFFFF", border: "1px solid #E7E4DD" }}>
+            <div className="ff-side-card">
+              <div className="ff-side-card-title"><ShieldCheckIcon size={15} /> Self-custody wallet</div>
+              <div className="ff-side-card-sub">You sign every transaction</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 9, padding: 7, borderRadius: 12, background: "rgba(255,255,255,0.15)" }}>
               <button onClick={copyAddress} title="Copy address" aria-label="Copy address"
-                style={{ width: 36, height: 36, borderRadius: 10, border: "none", background: copied ? "#0E9F6E" : "#3D5AF1", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 600, flexShrink: 0, cursor: "pointer" }}>
+                style={{ width: 32, height: 32, borderRadius: 9, border: "none", background: copied ? "#0E9F6E" : "#FFFFFF", color: copied ? "#FFFFFF" : "#3D5AF1", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 600, flexShrink: 0, cursor: "pointer" }}>
                 {copied ? <Check size={16} /> : (nickname || wallet.address.slice(2)).charAt(0).toUpperCase()}
               </button>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -754,19 +748,20 @@ function AppInner() {
                   if (next.trim()) { setNicknameState(next.trim()); saveNickname(wallet.address, next.trim()); }
                   else { setNicknameState(null); clearNickname(wallet.address); }
                 }} title="Click to set a nickname"
-                  style={{ display: "block", maxWidth: "100%", padding: 0, background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#16151C", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textAlign: "left" }}>
+                  style={{ display: "block", maxWidth: "100%", padding: 0, background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#FFFFFF", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textAlign: "left" }}>
                   {nickname || shortAddr}
                 </button>
                 {activeVariant === "testnet" && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 2, fontSize: 11.5, color: "#5E5B6B", whiteSpace: "nowrap" }}>
-                    <Sparkles size={11} color="#3D5AF1" /> {points} pts
+                  <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 2, fontSize: 11.5, color: "#E0E6FF", whiteSpace: "nowrap" }}>
+                    <Sparkles size={11} color="#FFFFFF" /> {points} pts
                   </div>
                 )}
               </div>
               <button onClick={disconnectWallet} title="Disconnect" aria-label="Disconnect"
-                style={{ width: 30, height: 30, borderRadius: 8, border: "none", background: "transparent", color: "#6B6876", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
+                style={{ width: 30, height: 30, borderRadius: 8, border: "none", background: "transparent", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
                 <Power size={14} />
               </button>
+              </div>
             </div>
           ) : (
             <>
@@ -927,6 +922,35 @@ function AppInner() {
     </div>
   );
 }
+
+const SIDEBAR_CSS = `
+.ff-side-brand { display: flex; align-items: center; gap: 12px; padding: 0 20px 20px; }
+.ff-side-brand > div { font-size: 25px; font-weight: 800; color: #0F1B3D; letter-spacing: -0.03em; }
+.ff-side-mark { display: flex; filter: drop-shadow(0 8px 10px rgba(61,90,241,0.3)); }
+.ff-side-group { font-size: 10.5px; color: #9AA1BF; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; padding: 12px 12px 5px; }
+.ff-side-row { position: relative; width: 100%; box-sizing: border-box; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 6px 10px; margin-bottom: 3px; border: none; border-radius: 13px; background: transparent; color: #3C456E; font-family: inherit; font-size: 14.5px; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; transition: background 0.15s ease; }
+.ff-side-row i { width: 32px; height: 32px; border-radius: 10px; background: #F3F5FD; color: #6772A0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ff-side-row:hover { background: #F6F8FF; }
+.ff-side-row.on { background: linear-gradient(90deg, #E9EDFF, #F4F6FF); color: #2C46D8; font-weight: 700; }
+.ff-side-row.on i { background: #3D5AF1; color: #fff; box-shadow: 0 8px 14px -6px rgba(61,90,241,0.7); }
+.ff-side-row.on::before { content: ""; position: absolute; left: -12px; top: 9px; bottom: 9px; width: 4px; border-radius: 0 4px 4px 0; background: #3D5AF1; }
+.ff-side-row.locked { color: #B5B0C4; }
+.ff-side-card { padding: 12px; border-radius: 17px; color: #fff; background: radial-gradient(130% 150% at 0% 0%, #5B78FF, #3D5AF1 45%, #2035BE); box-shadow: 0 14px 24px -16px rgba(36,56,190,0.8); }
+.ff-side-card-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; margin-bottom: 3px; }
+.ff-side-card-sub { font-size: 11.5px; opacity: 0.82; margin-bottom: 9px; }
+/* Short laptop screens: tighten so the whole menu stays visible. */
+@media (max-height: 760px) {
+  .ff-side-brand { padding-bottom: 8px; }
+  .ff-side-brand > div { font-size: 21px; }
+  .ff-side-mark svg, .ff-side-mark img { width: 34px; height: 34px; }
+  .ff-side-group { padding: 6px 12px 2px; }
+  .ff-side-row { padding: 3px 10px; margin-bottom: 1px; font-size: 13.5px; }
+  .ff-side-row i { width: 27px; height: 27px; border-radius: 8px; }
+  .ff-side-row.on::before { top: 6px; bottom: 6px; }
+  .ff-side-card { padding: 8px; }
+  .ff-side-card-title, .ff-side-card-sub { display: none; }
+}
+`;
 
 export default function App() {
   return (
