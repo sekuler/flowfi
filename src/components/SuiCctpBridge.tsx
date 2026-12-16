@@ -322,7 +322,7 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
     idle: "",
     building: "Preparing your transfer...",
     burning: "Confirm in your Sui wallet...",
-    attesting: "Circle is confirming your transfer. This usually takes a few minutes...",
+    attesting: "Circle is confirming your transfer. This usually takes a few seconds...",
     minting: "Confirm in your wallet to receive your USDC on Arc...",
     done: "Your USDC is now on Arc.",
     error: error ?? "Failed",
