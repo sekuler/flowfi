@@ -1009,8 +1009,8 @@ function Picker({ chains, initialChain, addrFor, onClose, onPick }: { chains: BC
   const held = list.filter((t) => bals[tkey(t)]).sort((a, b) => usdValue(b, bals[tkey(b)]) - usdValue(a, bals[tkey(a)]));
   const rest = list.filter((t) => !bals[tkey(t)]).slice(0, 100);
 
-  // A chain name typed into the token search ("ink") offers that chain, so it isn't a dead end.
-  const chainHits = s.length < 2 ? [] : chains.filter((c) => c.id !== chainId && !isTestnet(c) && c.name.toLowerCase().startsWith(s)).slice(0, 4);
+  // Phone only (the chain list isn't on screen there): a chain name typed into the token search ("ink") offers that chain.
+  const chainHits = !isMobile || s.length < 2 ? [] : chains.filter((c) => c.id !== chainId && !isTestnet(c) && c.name.toLowerCase().startsWith(s)).slice(0, 4);
 
   const cq = chainQ.trim().toLowerCase();
   // While searching chains, one plain list (no Popular section repeating the same chain).
