@@ -15,7 +15,7 @@ export default function LiveBlock() {
       client.getBlockNumber().then((b) => { if (alive) setBlock(b); }).catch(() => { /* keep the last reading */ });
     };
     tick();
-    const id = setInterval(tick, 3000);
+    const id = setInterval(tick, 30000);
     return () => { alive = false; clearInterval(id); };
   }, []);
 
