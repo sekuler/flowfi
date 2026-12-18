@@ -14,6 +14,8 @@ import {
   AAVE_CORE_HUB, AAVE_SPOKE_ABI, AAVE_USDC_RESERVE_ID, fetchAaveUsdcApy, fetchVaultDetails, type VaultDetails, type ExposureItem, fetchVaultApyHistory, fetchAaveUsdcApyHistory, fetchMarketBorrowApyHistory, type ApyPoint,
 } from "./morpho";
 import AaveForexBorrow, { fetchForexSummary } from "./AaveForexBorrow";
+import CrossChainEarnDeposit from "./CrossChainEarnDeposit";
+import { crossChainEarnReady } from "../crossChainEarn";
 
 // Earn & Borrow on Arc mainnet, built on Morpho. Earn = deposit USDC or EURC into a curated
 // Morpho vault (ERC-4626). Borrow = cirBTC collateral, USDC or EURC loan on verified Morpho Blue markets.
@@ -108,6 +110,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
 
   const [vaultKey, setVaultKey] = useState<string>(VAULTS[0].key);
   const [earnAction, setEarnAction] = useState<EarnAction>("deposit");
+  const [depositFrom, setDepositFrom] = useState<"arc" | "chain">("arc");
   const [borrowAction, setBorrowAction] = useState<BorrowAction>("collateral");
   const [amount, setAmount] = useState("");
   const [step, setStep] = useState<"idle" | "sending" | "done" | "error">("idle");
@@ -864,6 +867,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
   // ---- Earn: one vault's own page (Morpho-style): who runs it, the numbers, how it works, risks, deposit box ----
   const vaultPage = () => {
     const isAave = vault.kind === "aave";
+    const xChain = crossChainEarnReady() && !isAave && vault.asset === "USDC" && earnAction === "deposit" && vs.assetOk && !!provider;
     const d = details[vault.key];
     const apyNow = apy[vaultKey] ?? null;
     const amtNum = Number(amount) || 0;
@@ -874,18 +878,13 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
     const chip = (content: React.ReactNode) => (
       <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 600, color: INK, background: "#FFFFFF", border: `1px solid ${LINE}`, padding: "4px 10px", borderRadius: 999 }}>{content}</span>
     );
-    const tile = (k: string, v: string, big = false) => (
-      <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "12px 14px", borderRadius: 14, background: "rgba(255,255,255,0.14)" }}>
-        <span style={{ fontSize: 12, opacity: 0.85 }}>{k}</span>
-        <span style={{ fontSize: big ? 26 : 20, fontWeight: 800, letterSpacing: "-0.01em" }}>{v}</span>
+    // Desktop: both stats sit right of the title, each after a thin divider. Mobile: a row under the title.
+    const headStat = (k: string, v: string, second: boolean) => (
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, paddingLeft: isMobile && !second ? 0 : 18, marginLeft: second ? 18 : 0, borderLeft: isMobile && !second ? "none" : `1px solid ${LINE}` }}>
+        <span style={{ fontSize: 12, color: MUTED }}>{k}</span>
+        <span style={{ fontSize: 21, fontWeight: 800, color: INK, letterSpacing: "-0.01em" }}>{v}</span>
       </div>
     );
-    const tiles = [
-      tile("Net APY", pct(apyNow), true),
-      tile(isAave ? "Market size" : "Total deposits", compact(u6(vs.tvl), cur)),
-      ...(!isAave && d?.liquidityUsd != null ? [tile("Withdrawable now", compact(d.liquidityUsd))] : []),
-      tile("Your deposit", `${cur}${usd(u6(vs.assets))}`),
-    ];
     const howStep = (n: number, title: string, text: string) => (
       <div style={{ display: "flex", gap: 12 }}>
         <span style={{ width: 28, height: 28, flexShrink: 0, borderRadius: 999, background: "#EEF1FE", color: BLUE, fontSize: 13, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{n}</span>
@@ -905,26 +904,26 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
           style={{ alignSelf: "flex-start", display: "inline-flex", alignItems: "center", gap: 6, minHeight: 36, padding: "0 12px", borderRadius: 999, border: `1px solid ${LINE}`, background: "#FFFFFF", color: BLUE, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
           <ArrowLeft size={15} />All vaults
         </button>
-        <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
-          {avatar(vault, 56, false)}
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-            <h2 style={{ margin: 0, fontSize: isMobile ? 21 : 26, fontWeight: 800, color: INK, letterSpacing: "-0.02em" }}>{vault.name}</h2>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {chip(<><TokenOnChain symbol={vault.asset} chain="arc" size={16} />{vault.asset} on Arc</>)}
-              {isAave
-                ? chip(<><img src="/logos/aave.svg" alt="" width={16} height={9} />Aave V4 market</>)
-                : chip(<><span style={{ display: "inline-flex", padding: 3, borderRadius: 999, background: "#2F4DE8" }}><img src="/logos/morpho.svg" alt="" width={10} height={9} /></span>Morpho vault</>)}
-              {!isAave && chip(<>Curated by {vault.curator}</>)}
+        <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", flexWrap: "wrap", alignItems: isMobile ? "stretch" : "center", justifyContent: "space-between", gap: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flex: isMobile ? undefined : "1 1 320px" }}>
+            {avatar(vault, 56, false)}
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+              <h2 style={{ margin: 0, fontSize: isMobile ? 21 : 26, fontWeight: 800, color: INK, letterSpacing: "-0.02em" }}>{vault.name}</h2>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {chip(<><TokenOnChain symbol={vault.asset} chain="arc" size={16} />{vault.asset} on Arc</>)}
+                {isAave
+                  ? chip(<><img src="/logos/aave.svg" alt="" width={16} height={9} />Aave V4 market</>)
+                  : chip(<><span style={{ display: "inline-flex", padding: 3, borderRadius: 999, background: "#2F4DE8" }}><img src="/logos/morpho.svg" alt="" width={10} height={9} /></span>Morpho vault</>)}
+                {!isAave && chip(<>Curated by {vault.curator}</>)}
+              </div>
             </div>
+          </div>
+          <div style={{ display: "flex", gap: 0, flexShrink: 0 }}>
+            {headStat("Net APY", pct(apyNow), false)}
+            {headStat(isAave ? "Market size" : "Total deposits", compact(u6(vs.tvl), cur), true)}
           </div>
         </div>
         <p style={{ margin: 0, fontSize: 14, color: MUTED, lineHeight: 1.6 }}>{about}</p>
-      </section>
-    );
-
-    const stats = (
-      <section style={{ ...hero, padding: 14 }}>
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 2 : tiles.length}, minmax(0, 1fr))`, gap: 10 }}>{tiles}</div>
       </section>
     );
 
@@ -944,6 +943,10 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
           {segmented([{ k: "deposit", t: "Deposit" }, { k: "withdraw", t: "Withdraw" }], earnAction, setEarnAction, "Deposit or withdraw")}
           {!vs.assetOk && <p style={{ margin: 0, fontSize: 12, color: "#B91C1C" }}>This vault didn't pass FlowFi's safety check, so deposits are paused. Withdrawals still work.</p>}
           {withdrawLimited && earnAction === "withdraw" && <p style={{ margin: 0, fontSize: 12, color: "#B45309" }}>The vault's funds are mostly lent out right now, so only part of your deposit can be withdrawn at once.</p>}
+          {xChain && segmented([{ k: "arc", t: "From Arc" }, { k: "chain", t: "From another chain" }], depositFrom, setDepositFrom, "Deposit from")}
+          {xChain && depositFrom === "chain" ? (
+            <CrossChainEarnDeposit key={vault.address} owner={owner} provider={provider!} vault={vault.address as `0x${string}`} vaultName={vault.name} onDone={() => setTick((t) => t + 1)} />
+          ) : (<>
           {amountBox()}
           {earnAction === "deposit" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 12, borderRadius: 12, background: "#F5F7FF" }}>
@@ -952,11 +955,57 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
               {row("Est. yearly earnings", apyNow !== null ? `+${cur}${usd(amtNum * apyNow)}` : "—", true)}
             </div>
           )}
+          </>)}
         </>)}
         {!isAave && <div style={{ display: "flex", justifyContent: "center" }}>{createElement("powered-by-morpho", { theme: "light" })}</div>}
         <p style={{ margin: 0, fontSize: 11.5, color: MUTED, textAlign: "center", lineHeight: 1.5 }}>Non-custodial: your funds go from your wallet straight to the {isAave ? "Aave market" : "vault"}. FlowFi never holds them.</p>
       </section>
     );
+
+    // Your position in this vault: the first thing under the vault's header, so it's visible right away.
+    const money = (n: number) => `${cur}${n.toLocaleString("en-US", { maximumFractionDigits: n !== 0 && Math.abs(n) < 1 ? 4 : 2 })}`;
+    const bal = u6(vs.assets);
+    const has = vs.assets > 0n;
+    const posStat = (k: string, v: string, first = false) => (
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, paddingLeft: first ? 0 : 16, borderLeft: first ? "none" : `1px solid ${LINE}`, minWidth: 0 }}>
+        <span style={{ fontSize: 12, color: MUTED }}>{k}</span>
+        <span style={{ fontSize: 18, fontWeight: 800, color: INK, whiteSpace: "nowrap" }}>{v}</span>
+      </div>
+    );
+    const posBtn = (label: string, action: EarnAction, filled: boolean) => (
+      <button type="button" disabled={step === "sending"} onClick={() => { setEarnAction(action); reset(); }}
+        style={{ flex: 1, height: 44, borderRadius: 12, border: filled ? "none" : `1px solid ${BLUE}`, background: filled ? BLUE : "#FFFFFF", color: filled ? "#FFFFFF" : BLUE, fontSize: 14.5, fontWeight: 700, cursor: "pointer" }}>{label}</button>
+    );
+    const sideStats = [
+      ...(!isAave ? [["Vault shares", Number(formatUnits(vs.shares, 18)).toLocaleString("en-US", { maximumFractionDigits: 4 })]] : []),
+      ["Current APY", pct(apyNow)],
+      ["Est. yearly", apyNow !== null ? `+${money(bal * apyNow)}` : "—"],
+    ];
+    const positionCard = owner ? (
+      <section style={{ ...card, gap: 14, border: has ? `1.5px solid ${BLUE}` : card.border }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span style={{ fontSize: 17, fontWeight: 800, color: INK }}>Your position</span>
+          {has && <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 700, color: "#0B7A53", background: "#E8F7EF", padding: "3px 9px", borderRadius: 999 }}><span style={{ width: 6, height: 6, borderRadius: 999, background: "#0B7A53" }} />Active</span>}
+        </div>
+        {has ? (<>
+          <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "center", gap: isMobile ? 12 : 20 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, paddingRight: isMobile ? 0 : 20, borderRight: isMobile ? "none" : `1px solid ${LINE}` }}>
+              <span style={{ fontSize: isMobile ? 28 : 32, fontWeight: 800, color: INK, letterSpacing: "-0.02em" }}>{money(bal)}</span>
+              <span style={{ fontSize: 12.5, color: MUTED }}>{bal.toLocaleString("en-US", { maximumFractionDigits: 6 })} {vault.asset}</span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: `repeat(${sideStats.length}, minmax(0, 1fr))`, gap: 16, flex: 1 }}>
+              {sideStats.map(([k, v], i) => <div key={k}>{posStat(k, v, i === 0)}</div>)}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 10 }}>
+            {posBtn("Withdraw", "withdraw", false)}
+            {posBtn("Deposit", "deposit", true)}
+          </div>
+        </>) : (
+          <span style={{ fontSize: 13, color: MUTED, lineHeight: 1.5 }}>You don't have a deposit in this vault yet. Once you deposit, your balance and earnings show here.</span>
+        )}
+      </section>
+    ) : null;
 
     const rng = rangeFor(vault.kind, chartRange);
     const chart = apyChartCard({
@@ -980,6 +1029,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
         {row("Protocol", isAave ? "Aave V4" : "Morpho")}
         {!isAave && row("Curator", vault.curator)}
         {row("Asset", `${vault.asset} on Arc`)}
+        {!isAave && d?.liquidityUsd != null && row("Available liquidity", compact(d.liquidityUsd))}
         {!isAave && d?.performanceFee != null && row("Performance fee", pct(d.performanceFee))}
         {!isAave && d?.managementFee != null && row("Management fee", pct(d.managementFee))}
         {row("FlowFi fee", "None")}
@@ -1003,12 +1053,12 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
     );
 
     return isMobile ? (
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>{header}{stats}{depositBox}{chart}{how}{facts}{risks}</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>{header}{positionCard}{depositBox}{chart}{how}{facts}{risks}</div>
     ) : (
       // Deposit box starts at the top of the right column and stays in view (never taller than the screen),
       // so it's visible as soon as the page opens, even on a laptop.
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 380px", gap: 16, alignItems: "start" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>{header}{stats}{chart}{how}{facts}{risks}</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>{header}{positionCard}{chart}{how}{facts}{risks}</div>
         <div style={{ position: "sticky", top: 16, maxHeight: "calc(100vh - 32px)", overflowY: "auto" }}>{depositBox}</div>
       </div>
     );
