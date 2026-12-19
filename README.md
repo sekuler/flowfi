@@ -1,7 +1,7 @@
 # FlowFi
 
 <p align="center">
-  <img src="./.github/assets/flowfi-arc.gif" alt="FlowFi on Arc: bridge, swap, earn" width="480" />
+  <img src="./.github/assets/flowfi-banner.jpg" alt="FlowFi: your stablecoins and BTC on Arc, all in one flow" width="100%" />
 </p>
 
 <p align="center">
