@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { createWalletClient, createPublicClient, custom, http, encodeFunctionData, encodePacked, parseUnits, formatUnits, formatEther, zeroAddress } from "viem";
 import type { EIP1193Provider, Chain } from "viem";
-import { mainnet, base, avalanche } from "viem/chains";
+import { mainnet, base, avalanche, worldchain, ink } from "viem/chains";
 import { ArrowRight, Check } from "lucide-react";
 import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { EURC_LOGO } from "./tokenLogos";
@@ -11,8 +11,8 @@ import { BridgeKit } from "@circle-fin/bridge-kit";
 import { createKitAdapter } from "../kitAdapter";
 import { isUserRejection, friendlyTxError } from "./UnconfirmedTx";
 
-// Native EURC into Arc Mainnet via Circle's "CCTP for non-USDC" (CrossChainTokenService).
-// Sources (all verified 2026-09-23 against developers.circle.com):
+// Native EURC, cirBTC and WETH into Arc Mainnet via Circle's "CCTP for non-USDC" (CrossChainTokenService).
+// Sources (verified 2026-09-23 and re-checked 2026-12-19 against developers.circle.com and Iris):
 //  - CrossChainTokenService mainnet address, same on every listed chain incl. Arc (domain 26):
 //    cctp/expanded-assets/references/contract-addresses
 //  - EURC pre-registered mainnet tokenId: cctp/expanded-assets/concepts/supported-chains-and-domains
@@ -25,12 +25,14 @@ import { isUserRejection, friendlyTxError } from "./UnconfirmedTx";
 // MessageTransmitterV2 usedNonces check; if forwarding never lands, Resume can mint manually.
 const CCTS = "0x431871229103b780868f8C6BB820cd16ECf942BC" as const;
 // Pre-configured mainnet token IDs from cctp/expanded-assets/concepts/supported-chains-and-domains.
-// Routes into Arc per Circle's Interop on Arc page: EURC from Arc/Avalanche/Base/Ethereum/World Chain
-// (World Chain has no CrossChainTokenService deployment listed yet), cirBTC from Ethereum only.
-type TokenKey = "eurc" | "cirbtc";
+// Source chains per token = where Circle's token registry (iris-api.circle.com/v2/cctpx/tokens, checked
+// 2026-12-19) lists a deployment AND a CrossChainTokenService is deployed (same CREATE3 address everywhere):
+// EURC on Ethereum (0), Avalanche (1), Base (6), World Chain (14), Ink (21); cirBTC and WETH on Ethereum (0).
+type TokenKey = "eurc" | "cirbtc" | "weth";
 const TOKENS: Record<TokenKey, { id: `0x${string}`; symbol: string; decimals: number; sources: string[]; shownDecimals: number }> = {
-  eurc: { id: "0x6ca9e29fa53becc29becaf4a90b9ca7a995ad4d2234880da13ca38c657fb241c", symbol: "EURC", decimals: 6, sources: ["base", "ethereum", "avalanche"], shownDecimals: 2 },
-  cirbtc: { id: "0x3d26699fb5d40190fc3fa0dcbc1cd24e558355043c1997572ff9fd6efbb3fdca", symbol: "cirBTC", decimals: 8, sources: ["ethereum"], shownDecimals: 8 },
+  eurc: { id: "0x6ca9e29fa53becc29becaf4a90b9ca7a995ad4d2234880da13ca38c657fb241c", symbol: "EURC", decimals: 6, sources: ["base", "ethereum", "avalanche", "worldchain", "ink"], shownDecimals: 2 },
+  cirbtc: { id: "0x3d26699fb5d40190fc3fa0dcbc1cd24e558355043c1997572ff9fd6efbb3fdca", symbol: "cirBTC", decimals: 8, sources: ["ethereum"], shownDecimals: 6 },
+  weth: { id: "0x5c2cf12eccf48ab63313169ce192dc00af7c37a58bbc546ba4becf54df4962ea", symbol: "WETH", decimals: 18, sources: ["ethereum"], shownDecimals: 6 },
 };
 const ARC_MESSAGE_TRANSMITTER_V2 = "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64" as const;
 const ARC_DOMAIN = 26;
@@ -41,16 +43,18 @@ const PENDING_KEY = "flowfi-eurc-pending";
 // crossChainTransfer and Circle's forwarded delivery on Arc. Resume keeps the manual path below.
 // Set to false to roll back to the manual flow.
 const USE_BRIDGE_KIT = true;
-const KIT_CHAIN: Record<string, string> = { base: "Base", ethereum: "Ethereum", avalanche: "Avalanche" };
-const KIT_TOKEN: Record<TokenKey, "EURC" | "cirBTC"> = { eurc: "EURC", cirbtc: "cirBTC" };
+const KIT_CHAIN: Record<string, string> = { base: "Base", ethereum: "Ethereum", avalanche: "Avalanche", worldchain: "World_Chain", ink: "Ink" };
+const KIT_TOKEN: Record<TokenKey, "EURC" | "cirBTC" | "wETH"> = { eurc: "EURC", cirbtc: "cirBTC", weth: "wETH" };
 
 interface Source { key: string; name: string; chain: Chain; domain: number; gas: string; stdWait: string; stdMaxMin: number }
-// EURC CCTP routes into Arc per Circle's Interop on Arc page, intersected with the chains that
-// have a mainnet CrossChainTokenService deployment.
+// Standard-transfer times from Circle's CCTP "required block confirmations" page. New chains are appended
+// so a pending transfer saved by index in localStorage still points at the right chain.
 const SOURCES: Source[] = [
   { key: "base", name: "Base", chain: base, domain: 6, gas: "ETH", stdWait: "15–19 min", stdMaxMin: 30 },
   { key: "ethereum", name: "Ethereum", chain: mainnet, domain: 0, gas: "ETH", stdWait: "15–19 min", stdMaxMin: 30 },
   { key: "avalanche", name: "Avalanche", chain: avalanche, domain: 1, gas: "AVAX", stdWait: "~10 sec", stdMaxMin: 5 },
+  { key: "worldchain", name: "World Chain", chain: worldchain, domain: 14, gas: "ETH", stdWait: "15–19 min", stdMaxMin: 30 },
+  { key: "ink", name: "Ink", chain: ink, domain: 21, gas: "ETH", stdWait: "~30 min", stdMaxMin: 45 },
 ];
 
 const SERVICE_ABI = [
@@ -414,7 +418,7 @@ export default function NativeEurcBridge({ address, provider }: { address: strin
       <style>{`.ff-eurc-amt, .ff-eurc-amt:focus { outline: none !important; box-shadow: none !important; border: none !important; background: transparent !important; }`}</style>
 
       <div style={{ ...label, marginBottom: 8 }}>TOKEN</div>
-      <div role="group" aria-label="Token" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6, marginBottom: 12 }}>
+      <div role="group" aria-label="Token" style={{ display: "grid", gridTemplateColumns: `repeat(${Object.keys(TOKENS).length}, minmax(0, 1fr))`, gap: 6, marginBottom: 12 }}>
         {(Object.keys(TOKENS) as TokenKey[]).map((k) => {
           const on = k === tokenKey;
           return (
@@ -426,7 +430,7 @@ export default function NativeEurcBridge({ address, provider }: { address: strin
               style={{ height: 44, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 12, border: on ? `1.5px solid ${BLUE}` : `1px solid ${LINE}`, background: on ? "#EEF1FE" : "#FFFFFF", color: on ? BLUE : INK, fontSize: 14, fontWeight: 600, cursor: busy || unfinished ? "not-allowed" : "pointer" }}>
               {k === "eurc"
                 ? <img src={EURC_LOGO} alt="" width={20} height={20} style={{ borderRadius: "50%" }} />
-                : <TokenIcon symbol="cirBTC" size={20} />}
+                : <TokenIcon symbol={TOKENS[k].symbol} size={20} />}
               {TOKENS[k].symbol}
             </button>
           );
@@ -434,7 +438,7 @@ export default function NativeEurcBridge({ address, provider }: { address: strin
       </div>
 
       <div style={{ ...label, marginBottom: 8 }}>FROM</div>
-      <div role="group" aria-label="Source network" style={{ display: "grid", gridTemplateColumns: `repeat(${tok.sources.length}, minmax(0, 1fr))`, gap: 6, marginBottom: 10 }}>
+      <div role="group" aria-label="Source network" style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(tok.sources.length, 3)}, minmax(0, 1fr))`, gap: 6, marginBottom: 10 }}>
         {SOURCES.map((s, i) => {
           if (!tok.sources.includes(s.key)) return null;
           const on = i === srcIdx;
@@ -467,7 +471,7 @@ export default function NativeEurcBridge({ address, provider }: { address: strin
           <span style={{ display: "flex", alignItems: "center", gap: 6, background: "#fff", borderRadius: 999, padding: "5px 12px 5px 6px", fontSize: 13, fontWeight: 700, color: INK, boxShadow: "0 1px 3px rgba(17,24,39,0.06)" }}>
             {tokenKey === "eurc"
               ? <img src={EURC_LOGO} alt="" width={24} height={24} style={{ borderRadius: "50%" }} />
-              : <TokenIcon symbol="cirBTC" size={24} />} {tok.symbol}
+              : <TokenIcon symbol={tok.symbol} size={24} />} {tok.symbol}
           </span>
         </div>
       </div>

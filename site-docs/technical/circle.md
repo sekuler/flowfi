@@ -5,7 +5,7 @@ FlowFi uses Circle's products wherever USDC, EURC or cirBTC moves. This page lis
 | Circle product | FlowFi feature | Code |
 |---|---|---|
 | Bridge Kit (CCTP V2) + Forwarding Service | [Native USDC bridge](/use/bridge#native-usdc) from 18 chains, no Arc gas needed | `src/components/NativeCctpBridge.tsx` |
-| Bridge Kit, CCTP for non-USDC tokens | [EURC and cirBTC bridge](/use/bridge#eurc-and-cirbtc) | `src/components/NativeEurcBridge.tsx` |
+| Bridge Kit, CCTP for non-USDC tokens | [EURC, cirBTC and WETH bridge](/use/bridge#eurc-cirbtc-and-weth) | `src/components/NativeEurcBridge.tsx` |
 | CCTP V2 on Sui | [USDC from Sui](/use/bridge#usdc-from-sui) | `src/components/SuiCctpBridge.tsx` |
 | Gateway through Unified Balance Kit | [One balance](/use/gateway) for USDC, EURC and cirBTC across six chains | `src/components/GatewayMainnet.tsx` |
 | CCTP post-mint actions (GenericExecutor, DepositForHandler) | [Earn from another chain](/use/earn-from-another-chain) | `src/crossChainEarn.ts` |
@@ -53,7 +53,7 @@ The Agent API charges 0.01 USDC per request. Agents sign an EIP-3009 `TransferWi
 |---|---|
 | CCTP V2 TokenMessengerV2 | `0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d` |
 | CCTP V2 MessageTransmitterV2 | `0x81D40F21F12A8F0E3252Bccb954D722d4c464B64` |
-| CrossChainTokenService (EURC, cirBTC) | `0x431871229103b780868f8C6BB820cd16ECf942BC` |
+| CrossChainTokenService (EURC, cirBTC, WETH) | `0x431871229103b780868f8C6BB820cd16ECf942BC` |
 | Gateway Wallet | `0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE` |
 | Gateway Minter | `0x2222222d7164433c4C09B0b0D809a9b52C04C205` |
 | GenericExecutor | `0xFa7be2f04F3Ad4ca969260729c6d45B5625984A7` |

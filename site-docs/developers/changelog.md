@@ -4,6 +4,8 @@ What changed on FlowFi, newest first.
 
 ## December 2026
 
+- **Activity on every chain.** History, Home and the Dashboard now show your swaps, bridges and transfers on other chains next to your Arc activity, each with its chain and a link to its explorer. [Details](/use/portfolio#history)
+- **More chains for EURC, plus WETH.** Bridge EURC to Arc from World Chain and Ink as well as Base, Ethereum and Avalanche, and bridge WETH from Ethereum, all with Circle's CCTP for non-USDC tokens. [Details](/use/bridge#eurc-cirbtc-and-weth)
 - **Earn from another chain.** Deposit USDC from Base, Ethereum or another CCTP chain straight into an Arc Morpho vault with one signature, using Circle's CCTP post-mint actions and Circle's own contracts. [Details](/use/earn-from-another-chain)
 - **FlowFi route.** Best price can now split one swap across KyberSwap, De¹, Uniswap and LI.FI in a single transaction through FlowFiSplitRouter, with the total output checked onchain. [Details](/technical/swap-routing)
 - **Agent API `/v1/swap`.** Agents can get a ready-to-sign, dry-run swap for their own wallet, in addition to quotes.

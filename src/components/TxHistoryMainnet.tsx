@@ -2,7 +2,7 @@ import { useState, useEffect, type ReactNode } from "react";
 import { ArrowUp, ArrowDown, Copy, ExternalLink, RefreshCw, Check, ListFilter, HelpCircle, ArrowUpRight, ArrowDownLeft, Repeat, Route as RouteIcon, Link2, ShieldCheck, PiggyBank, HandCoins } from "lucide-react";
 import EmptyState from "./EmptyState";
 import { useIsMobile } from "../useIsMobile";
-import { loadLifiDiamond, shortHash, metaFor, describeTx, amountCell, fetchActivity, type Tx } from "./txUtils";
+import { loadLifiDiamond, shortHash, metaFor, describeTx, amountCell, fetchAllActivity, txLink, type Tx } from "./txUtils";
 import { T, glass, pill, iconBtn } from "./mainnetTheme";
 
 // Arc MAINNET history (the testnet page keeps using TxHistory.tsx, untouched).
@@ -56,7 +56,7 @@ export default function TxHistoryMainnet({ address }: { address: string }) {
     if (!address) return;
     setLoading(true); setError(null);
     try {
-      setTxs(await fetchActivity(address, "mainnet", 30));
+      setTxs(await fetchAllActivity(address, 40));
     } catch (e: unknown) {
       const err = e as { message?: string };
       if (err.message?.includes("Arcscan returned")) setError(`Explorer API error (${err.message.replace("Arcscan returned ", "")}), try again in a moment.`);
@@ -142,12 +142,12 @@ export default function TxHistoryMainnet({ address }: { address: string }) {
             const amt = amountCell(tx, address);
             const st = status(tx.status);
             return (
-              <div key={tx.hash} className="ffh2-row"
+              <div key={`${tx.chain ?? "arc"}:${tx.hash}`} className="ffh2-row"
                 style={{ display: "grid", gridTemplateColumns: isMobile ? "auto minmax(0, 1fr) auto" : "auto minmax(0, 1fr) minmax(140px, max-content) 110px 90px auto", alignItems: "center", gap: isMobile ? 12 : 18, padding: isMobile ? "0.9rem 1rem" : "1rem 1.4rem", borderTop: i ? `1px solid ${T.line}` : "none" }}>
                 <DirIcon label={meta.label} tone={amt?.tone ?? null} color={meta.color} />
                 <span style={{ minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: isMobile ? 15 : 18, color: T.ink, fontWeight: 500, lineHeight: 1.35 }}>{describeTx(tx, address, "mainnet", diamond)}</span>
-                  <span style={{ display: "block", fontSize: 14, color: T.muted, marginTop: 3, fontFamily: T.mono }}>{shortHash(tx.hash)} · {tx.age}</span>
+                  <span style={{ display: "block", fontSize: 14, color: T.muted, marginTop: 3, fontFamily: T.mono }}>{tx.chainName ? `${tx.chainName} · ` : ""}{shortHash(tx.hash)} · {tx.age}</span>
                   {isMobile && <span style={{ ...pill(st.color), marginTop: 6, fontSize: 12, padding: "3px 10px" }}>{st.label}</span>}
                 </span>
                 <span style={{ textAlign: "right", fontSize: isMobile ? 16 : 22, fontWeight: 600, color: amt ? (amt.tone === "in" ? "#15803D" : T.ink) : T.faint, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
@@ -160,9 +160,11 @@ export default function TxHistoryMainnet({ address }: { address: string }) {
                     <button type="button" onClick={(e) => copyHash(tx.hash, e)} title="Copy hash" aria-label="Copy hash" className="ffh2-icon" style={{ ...iconBtn, color: copiedHash === tx.hash ? "#16A34A" : iconBtn.color }}>
                       {copiedHash === tx.hash ? <Check size={17} /> : <Copy size={17} />}
                     </button>
-                    <a href={`${EXPLORER}/tx/${tx.hash}`} target="_blank" rel="noopener noreferrer" title="Open in explorer" aria-label="Open in explorer" className="ffh2-icon" style={iconBtn}>
-                      <ExternalLink size={17} />
-                    </a>
+                    {txLink(tx) && (
+                      <a href={txLink(tx)!} target="_blank" rel="noopener noreferrer" title="Open in explorer" aria-label="Open in explorer" className="ffh2-icon" style={iconBtn}>
+                        <ExternalLink size={17} />
+                      </a>
+                    )}
                   </span>
                 )}
               </div>
@@ -178,7 +180,7 @@ export default function TxHistoryMainnet({ address }: { address: string }) {
       )}
       {!loading && (
         <div style={{ textAlign: "center", color: T.faint, fontSize: 13 }}>
-          The source-chain leg of a bridge appears on that chain's explorer.
+          Arc activity comes from Arc's explorer. Activity on other chains comes from Zerion and can take a few minutes to appear.
         </div>
       )}
     </div>

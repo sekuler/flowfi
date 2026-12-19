@@ -19,4 +19,4 @@ The net worth chart and the 7-day change are drawn from daily snapshots saved in
 
 ## History
 
-History lists every transaction and token transfer on your address on Arc, including ones you made in other apps, with amounts, status and a link to the explorer.
+History lists every transaction and token transfer on your address on Arc and on other chains, including ones you made in other apps, with amounts, status and a link to that chain's explorer. A bridge between two other chains, such as Base to Robinhood Chain, shows up here too, and Home and the Dashboard show the same activity. Arc activity is read from Arc's explorer. Activity on other chains can take a few minutes to appear.

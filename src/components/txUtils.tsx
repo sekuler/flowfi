@@ -25,6 +25,14 @@ export interface Tx {
   input: string;
   value: string;
   transfers?: Transfer[];
+  // Set only for transactions on other chains (from Zerion, see fetchAllActivity); Arc rows leave these empty.
+  chain?: string;
+  chainName?: string;
+  chainIcon?: string | null;
+  explorer?: string | null;
+  op?: string | null;
+  app?: string | null;
+  approve?: { symbol: string; amount: number } | null;
 }
 
 // Adds up a transaction's token movements per token and direction (a swap can be split across several transfers).
@@ -202,6 +210,7 @@ export function shortHash(h: string) {
 // Label/color for a transaction. Plain native transfers (empty calldata) are Send or Receive depending on
 // direction; only a transaction with no recipient is a contract deployment.
 export function metaFor(tx: Tx, me: string, diamond: string | null) {
+  if (tx.chain) return otherChainMeta(tx);
   const pa = protocolAction(tx);
   if (pa) return pa.kind === "Earn" ? { label: "Earn", color: "#0B7A53" } : { label: "Borrow", color: "#C2410C" };
   if (tx.transfers?.length && !BRIDGE_METHODS.includes(tx.method)) {
@@ -266,6 +275,7 @@ const Addr = ({ a }: { a: string }) => {
 // Plain-English description of what a transaction did, decoded from the raw calldata.
 // compact = leave the counterparty out of the text (for rows that show it on a second line).
 export function describeTx(tx: Tx, me: string, network: "testnet" | "mainnet", diamond: string | null, compact = false): ReactNode {
+  if (tx.chain) return describeOtherChain(tx, compact);
   const tokenSymbol = KNOWN_TOKENS[tx.to.toLowerCase()] ?? "tokens";
   const domainNames = network === "mainnet" ? DOMAIN_NAMES_MAINNET : DOMAIN_NAMES;
   const pa = protocolAction(tx);
@@ -348,6 +358,10 @@ export function describeTx(tx: Tx, me: string, network: "testnet" | "mainnet", d
 
 // Amount column: signed for real value movements, plain for approvals, dash when it can't be decoded.
 export function amountCell(tx: Tx, me: string): { text: string; tone: "in" | "out" | "neutral" } | null {
+  if (tx.chain && !tx.transfers?.length) {
+    if (tx.approve && Number.isFinite(tx.approve.amount) && tx.approve.amount > 0) return { text: `${formatAmount(tx.approve.amount)} ${tx.approve.symbol}`, tone: "neutral" };
+    return null;
+  }
   const pa = protocolAction(tx);
   if (pa) return pa.amount;
   if (tx.transfers?.length && tx.method !== "0x8e0250ee") {
@@ -397,6 +411,7 @@ export function toTx(tx: any): Tx {
 
 // Token this transaction is about, for an "Asset" column (null when it can't be told).
 export function assetOf(tx: Tx): string | null {
+  if (tx.chain && !tx.transfers?.length) return tx.approve?.symbol ?? null;
   const pa = protocolAction(tx);
   if (pa?.amount) return pa.amount.text.split(" ").pop() ?? null;
   if (tx.transfers?.length) {
@@ -412,6 +427,14 @@ export function assetOf(tx: Tx): string | null {
 export function counterpartOf(tx: Tx, me: string): string {
   const isMe = (a: string) => a.toLowerCase() === me.toLowerCase();
   const nice = (a: string) => contactNameFor(a) ?? shortAddr(a);
+  if (tx.chain) {
+    const { ins, outs } = summarize(tx);
+    if (tx.app) return tx.app;
+    if (ins.length && outs.length) return "Swap";
+    if (ins.length && ins[0].counterparty) return `From ${nice(ins[0].counterparty)}`;
+    if (outs.length && outs[0].counterparty) return `To ${nice(outs[0].counterparty)}`;
+    return tx.to ? `To ${nice(tx.to)}` : "—";
+  }
   const v = VAULTS.find((x) => x.address.toLowerCase() === (tx.to ?? "").toLowerCase());
   if (v) return v.name;
   if ((tx.to ?? "").toLowerCase() === MORPHO_BLUE.toLowerCase()) return "Morpho";
@@ -526,4 +549,118 @@ export async function fetchActivity(address: string, network: "testnet" | "mainn
   }
 
   return [...items.values()].sort((a, b) => b.ts - a.ts).slice(0, limit);
+}
+
+
+// ---- Other chains (Zerion) ----
+// Bridges and swaps that never touch Arc (Base <-> Robinhood Chain, for example) are invisible to Arc's explorer.
+// /api/zerion?kind=tx returns the wallet's transactions on every other chain, already reduced to plain fields.
+
+// Apps whose sends and receives are cross-chain transfers, so the row says Bridge instead of Send/Receive.
+const BRIDGE_APP = /bridge|relay|across|cctp|circle|li\.?fi|jumper|stargate|\beco\b|gas\.?zip|mayan|debridge|squid|socket|bungee|orbiter|\bhop\b|synapse|wormhole|layerzero/i;
+
+function otherChainMeta(tx: Tx): { label: string; color: string } {
+  const { ins, outs } = summarize(tx);
+  const bridge = !!tx.app && BRIDGE_APP.test(tx.app);
+  switch (tx.op) {
+    case "trade": return { label: "Swap", color: "#7C3AED" };
+    case "send": return bridge ? { label: "Bridge", color: "#5B21B6" } : { label: "Send", color: "#16A34A" };
+    case "receive": return bridge ? { label: "Bridge", color: "#5B21B6" } : { label: "Receive", color: "#0D9488" };
+    case "approve": case "revoke": return { label: "Approve", color: "#D97706" };
+    case "deposit": case "withdraw": case "claim": return { label: "Earn", color: "#0B7A53" };
+    default:
+      if (ins.length && outs.length) return { label: "Swap", color: "#7C3AED" };
+      if (bridge && (ins.length || outs.length)) return { label: "Bridge", color: "#5B21B6" };
+      if (ins.length) return { label: "Receive", color: "#0D9488" };
+      if (outs.length) return { label: "Send", color: "#16A34A" };
+      return { label: "Contract", color: "#6B7280" };
+  }
+}
+
+function describeOtherChain(tx: Tx, compact: boolean): ReactNode {
+  const { ins, outs } = summarize(tx);
+  const meta = otherChainMeta(tx);
+  const amt = (t: Transfer) => <>{formatAmount(t.amount, 4)} <Tok s={t.symbol} /></>;
+  const via = tx.app ? <> via {tx.app}</> : null;
+  if (meta.label === "Swap" && ins.length && outs.length) return <>Swapped {amt(outs[0])} for {amt(ins[0])}{tx.app ? <> on {tx.app}</> : null}</>;
+  if (meta.label === "Bridge") {
+    if (outs.length) return <>Bridged {amt(outs[0])}{via}</>;
+    if (ins.length) return <>Received bridged {amt(ins[0])}{via}</>;
+    return <>Bridge transaction{via}</>;
+  }
+  if (meta.label === "Approve") {
+    const a = tx.approve;
+    const what = a ? <>{Number.isFinite(a.amount) && a.amount > 0 ? `${formatAmount(a.amount)} ` : ""}<Tok s={a.symbol} /></> : <>tokens</>;
+    return <>{tx.op === "revoke" ? "Revoked" : "Approved"} {what}{tx.app ? <> for {tx.app}</> : null}</>;
+  }
+  if (meta.label === "Earn") {
+    const t = tx.op === "deposit" ? outs[0] : ins[0];
+    const verb = tx.op === "deposit" ? "Deposited" : tx.op === "withdraw" ? "Withdrew" : "Claimed";
+    const prep = tx.op === "deposit" ? " into " : " from ";
+    return <>{verb}{t ? <> {amt(t)}</> : null}{tx.app ? <>{prep}{tx.app}</> : null}</>;
+  }
+  if (ins.length && !outs.length) return compact || !ins[0].counterparty ? <>Received {amt(ins[0])}</> : <>Received {amt(ins[0])} from <Addr a={ins[0].counterparty} /></>;
+  if (outs.length && !ins.length) return compact || !outs[0].counterparty ? <>Sent {amt(outs[0])}</> : <>Sent {amt(outs[0])} to <Addr a={outs[0].counterparty} /></>;
+  const op = tx.op ? tx.op.charAt(0).toUpperCase() + tx.op.slice(1) : "Contract interaction";
+  return <>{op}{tx.app ? <> on {tx.app}</> : null}</>;
+}
+
+// Explorer link for a row: Arc's explorer for Arc, the chain's own explorer (from Zerion) otherwise.
+export function txLink(tx: Tx): string | null {
+  if (tx.chain) return tx.explorer ?? null;
+  return `https://arc.etherscan.io/tx/${tx.hash}`;
+}
+
+// Home, Dashboard and History all ask on the same visit: one request per wallet per minute is shared.
+const otherChainsCache = new Map<string, { at: number; p: Promise<Tx[]> }>();
+function fetchOtherChains(address: string): Promise<Tx[]> {
+  const key = address.toLowerCase();
+  const hit = otherChainsCache.get(key);
+  if (hit && Date.now() - hit.at < 60_000) return hit.p;
+  const p = loadOtherChains(address);
+  otherChainsCache.set(key, { at: Date.now(), p });
+  p.catch(() => { if (otherChainsCache.get(key)?.p === p) otherChainsCache.delete(key); });
+  return p;
+}
+
+async function loadOtherChains(address: string): Promise<Tx[]> {
+  const r = await fetch(`/api/zerion?kind=tx&address=${address}`);
+  if (!r.ok) throw new Error(`Zerion returned ${r.status}`);
+  const d = await r.json();
+  const out: Tx[] = [];
+  for (const t of Array.isArray(d?.txs) ? d.txs : []) {
+    if (typeof t?.hash !== "string" || typeof t?.chain !== "string" || !Number.isFinite(t?.ts)) continue;
+    const transfers: Transfer[] = (Array.isArray(t.transfers) ? t.transfers : [])
+      .filter((x: any) => (x?.dir === "in" || x?.dir === "out") && Number.isFinite(x?.amount) && x.amount > 0)
+      .map((x: any) => ({ symbol: String(x.symbol ?? "?"), amount: Number(x.amount), dir: x.dir, counterparty: String(x.counterparty ?? "") }));
+    out.push({
+      hash: t.hash, method: "0x", age: timeAgo(t.ts), ts: t.ts, from: String(t.from ?? ""), to: String(t.to ?? ""),
+      status: t.status === "ok" || t.status === "error" ? t.status : "pending", input: "0x", value: "0",
+      transfers: transfers.length ? transfers : undefined,
+      chain: t.chain, chainName: String(t.chainName ?? t.chain), chainIcon: typeof t.chainIcon === "string" ? t.chainIcon : null,
+      explorer: typeof t.explorer === "string" && t.explorer.startsWith("https://") ? t.explorer : null,
+      op: typeof t.op === "string" ? t.op : null, app: typeof t.app === "string" ? t.app : null,
+      approve: t.approve && typeof t.approve.symbol === "string" ? { symbol: t.approve.symbol, amount: Number(t.approve.amount) } : null,
+    });
+  }
+  return out;
+}
+
+// Arc activity (Arc's explorer) merged with the user's transactions on other chains (Zerion), newest first.
+// Either source can fail on its own: the other one still shows. Only when Arc fails and nothing else is
+// available does this throw Arc's error, so the page explains what went wrong exactly as before.
+export async function fetchAllActivity(address: string, limit: number): Promise<Tx[]> {
+  const [arc, other] = await Promise.allSettled([fetchActivity(address, "mainnet", limit), fetchOtherChains(address)]);
+  const arcTxs = arc.status === "fulfilled" ? arc.value : [];
+  const otherTxs = other.status === "fulfilled" ? other.value : [];
+  if (arc.status === "rejected" && otherTxs.length === 0) throw arc.reason;
+  const seen = new Set<string>();
+  const all: Tx[] = [];
+  for (const tx of [...arcTxs, ...otherTxs]) {
+    const key = `${tx.chain ?? "arc"}:${tx.hash.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    all.push(tx);
+  }
+  return all.sort((a, b) => b.ts - a.ts).slice(0, limit);
 }

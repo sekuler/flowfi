@@ -14,7 +14,7 @@ USDC is Arc's gas token. Every transaction on Arc pays its network fee in USDC, 
 
 ## Which chains can I bridge from?
 
-Native USDC from 18 chains, EURC from Base, Ethereum and Avalanche, cirBTC from Ethereum, USDC from Sui, and practically any asset through Any token. See [Bridge](/use/bridge).
+Native USDC from 18 chains, EURC from Base, Ethereum, Avalanche, World Chain and Ink, cirBTC and WETH from Ethereum, USDC from Sui, and practically any asset through Any token. See [Bridge](/use/bridge).
 
 ## Is the Earn rate fixed?
 

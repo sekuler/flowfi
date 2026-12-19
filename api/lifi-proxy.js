@@ -54,6 +54,80 @@ const zerionGlobalLimit = redis
   ? new Ratelimit({ redis, limiter: Ratelimit.fixedWindow(Number.isFinite(ZERION_DAILY) && ZERION_DAILY > 0 ? Math.floor(ZERION_DAILY) : 1000, '86400 s'), prefix: 'ratelimit:zerion-global' })
   : null;
 
+// Zerion's per-second limit is small (one page load used to send 3-4 calls at once and get 429). So within a
+// warm instance: calls go out one at a time with a short gap, a per-second 429 is retried once after the wait
+// Zerion asks for, and each wallet's result is kept for 60 s and shared by requests that arrive together
+// (Home, Dashboard and History all ask on the same page load). Only successful results are kept.
+let zerionGate = Promise.resolve();
+const ZERION_GAP_MS = 550;
+function zerionGet(url, auth) {
+  const run = zerionGate.then(async () => {
+    for (let attempt = 0; ; attempt++) {
+      const r = await fetch(url, { headers: auth, signal: AbortSignal.timeout(15000) });
+      if (r.status !== 429 || attempt > 0) return r;
+      const dayLeft = r.headers.get('ratelimit-org-day-remaining');
+      if (dayLeft === '0') return r; // daily quota gone: retrying won't help
+      const wait = Number(r.headers.get('ratelimit-org-second-reset') || r.headers.get('retry-after') || 1);
+      if (!(wait >= 0 && wait <= 3)) return r;
+      await r.text().catch(() => {});
+      await new Promise((ok) => setTimeout(ok, Math.max(wait, 1) * 1000));
+    }
+  });
+  zerionGate = run.catch(() => {}).then(() => new Promise((ok) => setTimeout(ok, ZERION_GAP_MS)));
+  return run;
+}
+const zerionCache = new Map(); // key -> { at, value } (successes only)
+const zerionInflight = new Map(); // key -> Promise
+async function zerionCached(key, ttlMs, load) {
+  const hit = zerionCache.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.value;
+  if (zerionInflight.has(key)) return zerionInflight.get(key);
+  const p = load()
+    .then((value) => {
+      zerionCache.set(key, { at: Date.now(), value });
+      if (zerionCache.size > 500) zerionCache.delete(zerionCache.keys().next().value);
+      return value;
+    })
+    .finally(() => zerionInflight.delete(key));
+  zerionInflight.set(key, p);
+  return p;
+}
+class ZerionError extends Error {
+  constructor(status, body) { super(`zerion ${status}`); this.status = status; this.body = body; }
+}
+async function zerionJson(url, auth) {
+  const r = await zerionGet(url, auth);
+  if (!r.ok) throw new ZerionError(r.status, (await r.text().catch(() => '')).slice(0, 200));
+  return r.json();
+}
+
+// Zerion's chain list (name, icon, explorer link format), used to label other-chain transactions. It
+// rarely changes, so it is kept in memory for 6 hours per warm function instance. If it can't be read,
+// the transactions still go out (without explorer links) and the list is not asked for again for 10 min.
+let zerionChainCache = null;
+let zerionChainLoad = null;
+function zerionChains(auth) {
+  if (zerionChainCache && Date.now() - zerionChainCache.at < zerionChainCache.ttl) return Promise.resolve(zerionChainCache.map);
+  zerionChainLoad ||= loadZerionChains(auth).finally(() => { zerionChainLoad = null; });
+  return zerionChainLoad;
+}
+async function loadZerionChains(auth) {
+  try {
+    const d = await zerionJson('https://api.zerion.io/v1/chains/', auth);
+    const map = {};
+    for (const c of Array.isArray(d?.data) ? d.data : []) {
+      const at = c?.attributes || {};
+      if (typeof c?.id === 'string') map[c.id] = { name: at.name || null, icon: at.icon?.url || null, tx: at.explorer?.tx_url_format || null, home: at.explorer?.home_url || null };
+    }
+    zerionChainCache = { at: Date.now(), ttl: 6 * 3600 * 1000, map };
+    return map;
+  } catch {
+    const map = zerionChainCache?.map || {};
+    zerionChainCache = { at: Date.now(), ttl: 10 * 60 * 1000, map };
+    return map;
+  }
+}
+
 // Uniswap Trading API (Best price swap's 4th source). Lives in this function because the Vercel Hobby plan
 // caps a deployment at 12 functions. vercel.json rewrites /api/uniswap/<path> to ?provider=uniswap&path=<path>.
 // Only quote + swap (POST) are reachable, and UNISWAP_API_KEY stays server-side.
@@ -121,38 +195,86 @@ module.exports = async function handler(req, res) {
     const zIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
     if (!(await allow(zerionIpLimit, zIp))) return res.status(429).json({ message: 'Too many requests. Please slow down.' });
     if (!(await allow(zerionGlobalLimit, 'all'))) return res.status(503).json({ message: 'Unavailable.' });
-    try {
-      const upstream = await fetch(`https://api.zerion.io/v1/wallets/${address.toLowerCase()}/positions/?filter[positions]=no_filter&filter[trash]=only_non_trash&currency=usd`, {
-        headers: { Accept: 'application/json', Authorization: 'Basic ' + Buffer.from(zKey + ':').toString('base64') },
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!upstream.ok) {
-        console.error('zerion upstream', upstream.status, (await upstream.text()).slice(0, 200));
-        return res.status(502).json({ message: 'Unavailable.' });
-      }
-      const d = await upstream.json();
-      const byChain = {};
-      for (const p of Array.isArray(d?.data) ? d.data : []) {
-        const a = p?.attributes || {};
-        const chain = p?.relationships?.chain?.data?.id;
-        const raw = a.value;
-        if (!chain || chain === 'arc' || typeof raw !== 'number' || !Number.isFinite(raw) || !(Math.abs(raw) >= 0.01)) continue;
-        if (a.flags?.displayable === false || a.flags?.is_trash || a.fungible_info?.flags?.is_trash) continue;
-        const loan = a.position_type === 'loan';
-        const value = loan ? -Math.abs(raw) : raw;
-        const app = a.application_metadata?.name || a.protocol || null;
-        const c = (byChain[chain] ||= { chain, value: 0, items: [] });
-        c.value += value;
-        c.items.push({ symbol: String(a.fungible_info?.symbol || '?').slice(0, 20), app: app ? String(app).slice(0, 30) : null, type: a.position_type || null, value });
-      }
-      const chains = Object.values(byChain).filter((c) => Math.abs(c.value) >= 0.01).sort((x, y) => y.value - x.value).slice(0, 40);
-      for (const c of chains) c.items = c.items.sort((x, y) => Math.abs(y.value) - Math.abs(x.value)).slice(0, 12);
-      const other = chains.reduce((s, c) => s + c.value, 0);
-      res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=30');
-      return res.status(200).json({ other, chains });
-    } catch (error) {
-      console.error('zerion-proxy error:', error?.message);
+    // ?kind=tx: the wallet's transactions on every chain except Arc (History and Dashboard read Arc from Arc's
+    // own explorer), so bridges and swaps on Base, Robinhood Chain and others show up too. Spam is filtered
+    // by Zerion (only_non_trash); only fungible token movements are kept, with short, plain fields.
+    const auth = { Accept: 'application/json', Authorization: 'Basic ' + Buffer.from(zKey + ':').toString('base64') };
+    const addr = address.toLowerCase();
+    const zFail = (label, error) => {
+      if (error instanceof ZerionError) console.error(label, error.status, error.body);
+      else console.error(label, error?.message);
       return res.status(502).json({ message: 'Unavailable.' });
+    };
+    if (req.query.kind === 'tx') {
+      try {
+        const body = await zerionCached(`tx:${addr}`, 60 * 1000, async () => {
+          // Transactions first, then the chain list (usually already in memory), so they never go out together.
+          const d = await zerionJson(`https://api.zerion.io/v1/wallets/${addr}/transactions/?currency=usd&page[size]=40&filter[trash]=only_non_trash`, auth);
+          const chains = await zerionChains(auth);
+          const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
+          const txs = [];
+          for (const t of Array.isArray(d?.data) ? d.data : []) {
+            const a = t?.attributes || {};
+            const chain = t?.relationships?.chain?.data?.id;
+            if (!chain || chain === 'arc' || typeof a.hash !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(a.hash)) continue;
+            if (a.flags?.is_trash) continue;
+            const ts = Math.floor(Date.parse(a.mined_at) / 1000);
+            if (!Number.isFinite(ts)) continue;
+            const moves = [];
+            for (const tr of Array.isArray(a.transfers) ? a.transfers : []) {
+              const f = tr?.fungible_info;
+              if (!f || f.flags?.is_trash || (tr.direction !== 'in' && tr.direction !== 'out')) continue;
+              const amount = Number(tr.quantity?.numeric ?? tr.quantity?.float);
+              if (!Number.isFinite(amount) || amount <= 0) continue;
+              moves.push({ symbol: str(f.symbol, 20) || '?', amount, dir: tr.direction, counterparty: str(tr.direction === 'in' ? tr.sender : tr.recipient, 64) || '' });
+            }
+            const ap = (Array.isArray(a.approvals) ? a.approvals : []).find((x) => x?.fungible_info);
+            const approve = ap ? { symbol: str(ap.fungible_info.symbol, 20) || '?', amount: Number(ap.quantity?.numeric ?? ap.quantity?.float) } : null;
+            const c = chains[chain] || {};
+            let explorer = null;
+            if (c.tx && /\{[^}]+\}/.test(c.tx)) explorer = c.tx.replace(/\{[^}]+\}/, a.hash);
+            else if (c.home) explorer = `${c.home.replace(/\/+$/, '')}/tx/${a.hash}`;
+            txs.push({
+              chain: str(chain, 40), chainName: str(c.name, 40) || chain, chainIcon: str(c.icon, 300), explorer: explorer && /^https:\/\//.test(explorer) ? explorer.slice(0, 300) : null,
+              hash: a.hash, ts, status: a.status === 'confirmed' ? 'ok' : a.status === 'failed' ? 'error' : 'pending',
+              op: str(a.operation_type, 20), app: str(a.application_metadata?.name, 40),
+              from: str(a.sent_from, 64) || '', to: str(a.sent_to, 64) || '', transfers: moves.slice(0, 6), approve,
+            });
+          }
+          return { txs };
+        });
+        res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=30');
+        return res.status(200).json(body);
+      } catch (error) {
+        return zFail('zerion tx upstream', error);
+      }
+    }
+    try {
+      const body = await zerionCached(`pos:${addr}`, 60 * 1000, async () => {
+        const d = await zerionJson(`https://api.zerion.io/v1/wallets/${addr}/positions/?filter[positions]=no_filter&filter[trash]=only_non_trash&currency=usd`, auth);
+        const byChain = {};
+        for (const p of Array.isArray(d?.data) ? d.data : []) {
+          const a = p?.attributes || {};
+          const chain = p?.relationships?.chain?.data?.id;
+          const raw = a.value;
+          if (!chain || chain === 'arc' || typeof raw !== 'number' || !Number.isFinite(raw) || !(Math.abs(raw) >= 0.01)) continue;
+          if (a.flags?.displayable === false || a.flags?.is_trash || a.fungible_info?.flags?.is_trash) continue;
+          const loan = a.position_type === 'loan';
+          const value = loan ? -Math.abs(raw) : raw;
+          const app = a.application_metadata?.name || a.protocol || null;
+          const c = (byChain[chain] ||= { chain, value: 0, items: [] });
+          c.value += value;
+          c.items.push({ symbol: String(a.fungible_info?.symbol || '?').slice(0, 20), app: app ? String(app).slice(0, 30) : null, type: a.position_type || null, value });
+        }
+        const chains = Object.values(byChain).filter((c) => Math.abs(c.value) >= 0.01).sort((x, y) => y.value - x.value).slice(0, 40);
+        for (const c of chains) c.items = c.items.sort((x, y) => Math.abs(y.value) - Math.abs(x.value)).slice(0, 12);
+        const other = chains.reduce((sum, c) => sum + c.value, 0);
+        return { other, chains };
+      });
+      res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=30');
+      return res.status(200).json(body);
+    } catch (error) {
+      return zFail('zerion upstream', error);
     }
   }
 

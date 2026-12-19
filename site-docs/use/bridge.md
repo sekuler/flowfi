@@ -5,7 +5,7 @@ The **Bridge** page has four tabs. Three use Circle's own burn-and-mint transfer
 | Tab | Moves | Powered by |
 |---|---|---|
 | [Native USDC](#native-usdc) | USDC from 18 chains to Arc | Circle Bridge Kit (CCTP V2) with Circle's Forwarding Service |
-| [EURC & cirBTC](#eurc-and-cirbtc) | EURC from Base, Ethereum, Avalanche; cirBTC from Ethereum | Circle Bridge Kit |
+| [EURC, cirBTC & WETH](#eurc-cirbtc-and-weth) | EURC from Base, Ethereum, Avalanche, World Chain, Ink; cirBTC and WETH from Ethereum | Circle Bridge Kit |
 | [USDC from Sui](#usdc-from-sui) | USDC from Sui to Arc | Circle CCTP V2 |
 | [Any token](#any-token) | Any asset onto or off Arc, including SOL and BTC | LI.FI, Relay and Eco |
 
@@ -24,9 +24,9 @@ If you close the page or lose connection after the burn, nothing is lost. The bu
 
 Do not send again while a transfer is unfinished. FlowFi warns you if you try.
 
-## EURC and cirBTC
+## EURC, cirBTC and WETH
 
-Native EURC from Base, Ethereum or Avalanche, and native cirBTC from Ethereum, through Circle Bridge Kit. The network fee is paid in the source chain's gas token (ETH or AVAX). Standard transfers from Base and Ethereum take around 15 to 19 minutes, from Avalanche a few seconds.
+Native EURC from Base, Ethereum, Avalanche, World Chain or Ink, and native cirBTC and WETH from Ethereum, through Circle Bridge Kit. The network fee is paid in the source chain's gas token (ETH or AVAX). Standard transfers from Base, Ethereum and World Chain take around 15 to 19 minutes, from Ink around 30 minutes and from Avalanche a few seconds.
 
 ## USDC from Sui
 
@@ -45,5 +45,5 @@ You can connect Solana wallets (Backpack, Phantom) and Bitcoin wallets (Xverse) 
 ## Which tab should I use?
 
 - **USDC to Arc:** Native USDC. It is 1:1 and needs no Arc gas.
-- **EURC or cirBTC to Arc:** EURC & cirBTC.
+- **EURC, cirBTC or WETH to Arc:** EURC, cirBTC & WETH.
 - **Anything else, or leaving Arc:** Any token. To move USDC, EURC or cirBTC between chains often, [Gateway](/use/gateway) is faster.

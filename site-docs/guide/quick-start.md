@@ -15,7 +15,7 @@ Pick whichever matches where your funds are now:
 | You have | Use |
 |---|---|
 | USDC on Base, Ethereum, Arbitrum or another CCTP chain | [Bridge → Native USDC](/use/bridge#native-usdc). You sign once on the source chain and Circle delivers USDC on Arc. No Arc gas needed |
-| EURC or cirBTC on another chain | [Bridge → EURC & cirBTC](/use/bridge#eurc-and-cirbtc) |
+| EURC, cirBTC or WETH on another chain | [Bridge → EURC, cirBTC & WETH](/use/bridge#eurc-cirbtc-and-weth) |
 | USDC on Sui | [Bridge → USDC from Sui](/use/bridge#usdc-from-sui) |
 | ETH, SOL, BTC or any other token | [Bridge → Any token](/use/bridge#any-token) |
 | USDC on an exchange | Withdraw to your wallet address on the Arc network, if the exchange supports it. The copy button next to your address in FlowFi copies it for you |

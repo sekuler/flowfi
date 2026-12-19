@@ -89,7 +89,7 @@ export default function MainnetBridge({ address, provider, onConnect }: { addres
           {([
             { k: "lifi", t: "Any token", sub: "Best route, any chain" },
             { k: "cctp", t: "Native USDC", sub: "1:1 via Circle CCTP" },
-            { k: "eurc", t: "EURC & cirBTC", sub: "1:1 via Circle CCTP" },
+            { k: "eurc", t: "EURC, cirBTC & WETH", sub: "1:1 via Circle CCTP" },
             { k: "sui", t: "USDC from Sui", sub: "1:1 via Circle CCTP" },
           ] as const).map((tab) => {
             const on = mode === tab.k;

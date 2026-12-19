@@ -26,7 +26,7 @@ Both are verified on the Arc explorer. Source code is in [`contracts/mainnet/`](
 |---|---|
 | CCTP V2 TokenMessengerV2 | [`0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d`](https://arc.etherscan.io/address/0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d) |
 | CCTP V2 MessageTransmitterV2 | [`0x81D40F21F12A8F0E3252Bccb954D722d4c464B64`](https://arc.etherscan.io/address/0x81D40F21F12A8F0E3252Bccb954D722d4c464B64) |
-| CrossChainTokenService (EURC, cirBTC) | [`0x431871229103b780868f8C6BB820cd16ECf942BC`](https://arc.etherscan.io/address/0x431871229103b780868f8C6BB820cd16ECf942BC) |
+| CrossChainTokenService (EURC, cirBTC, WETH) | [`0x431871229103b780868f8C6BB820cd16ECf942BC`](https://arc.etherscan.io/address/0x431871229103b780868f8C6BB820cd16ECf942BC) |
 | Gateway Wallet | [`0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE`](https://arc.etherscan.io/address/0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE) |
 | Gateway Minter | [`0x2222222d7164433c4C09B0b0D809a9b52C04C205`](https://arc.etherscan.io/address/0x2222222d7164433c4C09B0b0D809a9b52C04C205) |
 | GenericExecutor (post-mint actions) | [`0xFa7be2f04F3Ad4ca969260729c6d45B5625984A7`](https://arc.etherscan.io/address/0xFa7be2f04F3Ad4ca969260729c6d45B5625984A7) |

@@ -41,7 +41,7 @@ const categories = [
 
 const features = [
   { label: "Split routing", text: "One swap across up to 4 sources, output checked onchain" },
-  { label: "Circle CCTP V2", text: "Native USDC from 18 chains, plus EURC and cirBTC" },
+  { label: "Circle CCTP V2", text: "Native USDC from 18 chains, plus EURC, cirBTC and WETH" },
   { label: "Gateway", text: "One balance across six chains, sent in seconds" },
   { label: "Earn & Borrow", text: "Morpho vaults and Aave V4, deposits from any chain" },
 ];

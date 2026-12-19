@@ -5,7 +5,7 @@ import EmptyState from "./EmptyState";
 import NetworkGuard from "./NetworkGuard";
 import { useIsMobile } from "../useIsMobile";
 import { USDC_LOGO, EURC_LOGO } from "./tokenLogos";
-import { loadLifiDiamond, metaFor, amountCell, assetOf, counterpartOf, fetchActivity, type Tx } from "./txUtils";
+import { loadLifiDiamond, metaFor, amountCell, assetOf, counterpartOf, fetchAllActivity, txLink, type Tx } from "./txUtils";
 import { T, glass, glassRow, pill } from "./mainnetTheme";
 import Sparkline from "./Sparkline";
 import { usePortfolio, money, type MainnetBalances } from "./usePortfolio";
@@ -96,7 +96,7 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
     async function load() {
       setLoading(true);
       try {
-        const all = await fetchActivity(address, "mainnet", 100);
+        const all = await fetchAllActivity(address, 100);
         setTxCount(all.length);
         setTxs(all.slice(0, 20));
         setUpdatedAt(Date.now());
@@ -306,7 +306,7 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
           const amt = amountCell(tx, address);
           const sym = assetOf(tx);
           return (
-            <a key={tx.hash} href={`https://arc.etherscan.io/tx/${tx.hash}`} target="_blank" rel="noopener noreferrer" className="ffd-row"
+            <a key={`${tx.chain ?? "arc"}:${tx.hash}`} href={txLink(tx) ?? undefined} target="_blank" rel="noopener noreferrer" className="ffd-row"
               style={{ ...glassRow, display: "grid", gridTemplateColumns: isMobile ? "auto 1fr auto" : "130px 150px 150px minmax(0, 1fr) 90px", alignItems: "center", gap: 14, padding: isMobile ? "10px 14px" : "10px 22px", textDecoration: "none", color: T.ink }}>
               <span style={{ ...pill(meta.color), minWidth: 84, justifySelf: "start" }}>{meta.label}</span>
               {!isMobile && (
@@ -318,14 +318,14 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
                 </span>
               )}
               <span style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums", color: amt ? (amt.tone === "in" ? "#15803D" : T.ink) : T.faint, whiteSpace: "nowrap" }}>{amt ? amt.text : "—"}</span>
-              {!isMobile && <span style={{ fontSize: 15, color: T.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: T.mono }}>{counterpartOf(tx, address)}</span>}
+              {!isMobile && <span style={{ fontSize: 15, color: T.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontFamily: T.mono }}>{tx.chainName ? `${tx.chainName} · ${counterpartOf(tx, address)}` : counterpartOf(tx, address)}</span>}
               <span style={{ fontSize: 15, color: T.muted, textAlign: "right", whiteSpace: "nowrap" }}>{tx.age}</span>
             </a>
           );
         })}
 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, padding: "0.4rem 0.5rem", fontSize: 13, color: T.muted }}>
-          <span style={{ display: "flex", alignItems: "center", gap: 6 }}><ShieldCheck size={15} color={T.blue} /> All data sourced from Arc Mainnet explorer</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 6 }}><ShieldCheck size={15} color={T.blue} /> Arc data from Arc's explorer, other chains from Zerion</span>
           <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
             Last updated: {updatedText}
             <button onClick={() => setReloadKey((k) => k + 1)} title="Refresh" style={{ background: "none", border: "none", cursor: "pointer", display: "flex", padding: 2, color: T.blue }}><RefreshCw size={15} /></button>

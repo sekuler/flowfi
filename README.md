@@ -27,7 +27,7 @@ FlowFi is a complete DeFi home for Arc, live on **Arc Mainnet**. Bring USDC, EUR
 
 | Feature | What it does |
 |---|---|
-| **Circle Bridge Kit** | Native USDC, EURC and cirBTC to Arc. With Circle's Forwarding Service, Circle completes the mint on Arc, so no Arc gas is needed |
+| **Circle Bridge Kit** | Native USDC, EURC, cirBTC and WETH to Arc. With Circle's Forwarding Service, Circle completes the mint on Arc, so no Arc gas is needed |
 | **USDC from Sui** | Native USDC from Sui to Arc over CCTP V2: burned on Sui, minted on Arc with Circle's attestation |
 | **Circle Gateway** | One balance for USDC, EURC and cirBTC across Arc, Base, Ethereum, Arbitrum, Avalanche and World Chain, sendable to any of them (and to Solana) in seconds. Built on Circle's Unified Balance Kit |
 | **Swap** | Best price on Arc across FlowFi's own split router, KyberSwap, De¹, Uniswap and LI.FI, with the output checked onchain before you sign. FlowFi Swap takes any token across chains, with routes from LI.FI, Relay and Eco |
@@ -67,15 +67,15 @@ Full details are in [`SECURITY.md`](./SECURITY.md).
 | **Send** | Send any token on Arc to another address, signed by the user's own wallet, or share a payment request as a link or QR code |
 | **Batch payment** | Pay many addresses with USDC, EURC or cirBTC in a single transaction through FlowFiMultiSend. The call is simulated before the wallet opens |
 | **Bridge: Native USDC** | Circle Bridge Kit (CCTP V2) with Circle's Forwarding Service, from 18 source chains. The user signs only on the source chain; Circle mints native USDC on Arc, so no Arc gas is needed. A transfer interrupted after the burn resumes safely without burning twice (`MessageTransmitterV2.usedNonces` is checked before any manual mint) |
-| **Bridge: EURC & cirBTC** | Circle Bridge Kit: native burn-and-mint, no wrapped tokens. EURC from Ethereum, Base and Avalanche; cirBTC from Ethereum |
+| **Bridge: EURC, cirBTC & WETH** | Circle Bridge Kit: native burn-and-mint, no wrapped tokens. EURC from Ethereum, Base, Avalanche, World Chain and Ink; cirBTC and WETH from Ethereum |
 | **Bridge: USDC from Sui** | Native USDC from Sui to Arc over CCTP V2: `deposit_for_burn` on Sui, `receiveMessage` on Arc with Circle's attestation |
 | **Bridge: Any token** | Any asset onto or off Arc, with routes from LI.FI, Relay and Eco compared in one list. Supports EVM wallets plus Solana and Bitcoin wallets (Backpack, Phantom, Xverse) |
 | **Swap** | Best price on Arc: quotes from FlowFi's own split router (FlowFiSplitRouter), KyberSwap, De¹, Uniswap and LI.FI are compared and the best output is picked, checked onchain before signing. FlowFi Swap handles any token across chains, with routes from LI.FI, Relay and Eco compared in one list |
 | **Earn** | USDC: Morpho vaults (Bitwise Premium RWA, Galaxy, Keyrock Prime) and the Aave V4 USDC market. EURC: Morpho vaults (Steakhouse Prime, Gauntlet EURC Prime). Live APY, deposits and withdrawable amount, compared side by side |
 | **Borrow** | Borrow USDC or EURC against cirBTC on Morpho Blue markets on Arc. Markets liquidate at 86% LTV; FlowFi caps new borrows and collateral withdrawals at 70% and shows live LTV, liquidation price and borrow rate. Every call is simulated before the wallet opens. USDC can also be borrowed against EURC on the Aave V4 Forex market, with a live health factor |
 | **Gateway** | One balance for USDC, EURC and cirBTC. Deposit on Arc, Base, Ethereum, Arbitrum, Avalanche or World Chain, then Send or Withdraw to any of them (or to Solana) in seconds with Circle's Forwarding Service, so no gas is needed on the destination. Built on Circle's Unified Balance Kit |
-| **Dashboard** | Net worth across Arc and other chains, live balances, portfolio split, activity mix and recent activity. Arc data is read directly from the chain; assets and DeFi positions on other chains open as a per-chain list under "Other chains". Spam tokens are hidden and loans are subtracted from the total |
-| **History** | Every transaction and token transfer on the address, including ones made in other apps, with amounts, status and explorer links |
+| **Dashboard** | Net worth across Arc and other chains, live balances, portfolio split, activity mix and recent activity on every chain. Arc data is read directly from the chain; assets and DeFi positions on other chains open as a per-chain list under "Other chains". Spam tokens are hidden and loans are subtracted from the total |
+| **History** | Every transaction and token transfer on the address, on Arc and on other chains, including ones made in other apps, with amounts, status and a link to each chain's explorer |
 | **AI Copilot** | Tell it what you want to do in plain language and it opens Swap or Bridge with your tokens and amount already filled in, so all that's left is to review and confirm in your own wallet. It also answers questions about your balances and activity, and about any token's price, trend and unlock schedule (see [Data sources](#data-sources)). The final confirmation is always yours |
 | **Agent API** | [agent.flowfi.finance](https://agent.flowfi.finance): AI agents get the best swap price on Arc (`/v1/quote`) or a ready-to-sign swap for their own wallet (`/v1/swap`) for 0.01 USDC per request, paid with x402 in USDC on Arc or Base and settled by Circle's Facilitator Service. Every swap is dry-run onchain before it is returned, and an agent is not charged when no route exists. FlowFi never holds the agent's funds or keys |
 
@@ -90,7 +90,7 @@ The net-worth chart and 7-day change are drawn from daily snapshots saved in the
 | Packages | `package.json`: `@circle-fin/adapter-viem-v2`, `@circle-fin/bridge-kit`, `@circle-fin/unified-balance-kit` |
 | Wallet adapter for the kits | `src/kitAdapter.ts` |
 | Bridge Kit + Forwarding Service (USDC) | `src/components/NativeCctpBridge.tsx` |
-| Bridge Kit (EURC, cirBTC) | `src/components/NativeEurcBridge.tsx` |
+| Bridge Kit (EURC, cirBTC, WETH) | `src/components/NativeEurcBridge.tsx` |
 | Unified Balance Kit (Gateway) | `src/components/GatewayMainnet.tsx` |
 | CCTP V2 (Sui → Arc) | `src/components/SuiCctpBridge.tsx` |
 | Facilitator Service (x402 payments for the Agent API) | `agent-api/server.mjs` |
@@ -105,6 +105,7 @@ The net-worth chart and 7-day change are drawn from daily snapshots saved in the
 | EURC *(Circle-official)* | [`0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1`](https://arc.etherscan.io/address/0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1) |
 | USYC *(Circle-official, 6 decimals)* | [`0x8a5D989Bbb96929F689B0200f435f53dA42bF490`](https://arc.etherscan.io/address/0x8a5D989Bbb96929F689B0200f435f53dA42bF490) |
 | cirBTC *(Circle-official, 8 decimals)* | [`0x171A4217b86A807A64eB94757Db6849fb4bDbAA0`](https://arc.etherscan.io/address/0x171A4217b86A807A64eB94757Db6849fb4bDbAA0) |
+| WETH *(18 decimals)* | [`0x128cC466B61f542da60c70e3aA11c10e19B84EDB`](https://arc.etherscan.io/address/0x128cC466B61f542da60c70e3aA11c10e19B84EDB) |
 | CCTP V2 TokenMessengerV2 *(Circle-official)* | [`0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d`](https://arc.etherscan.io/address/0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d) |
 | CCTP V2 MessageTransmitterV2 *(Circle-official)* | [`0x81D40F21F12A8F0E3252Bccb954D722d4c464B64`](https://arc.etherscan.io/address/0x81D40F21F12A8F0E3252Bccb954D722d4c464B64) |
 | CCTP for non-USDC CrossChainTokenService *(Circle-official)* | [`0x431871229103b780868f8C6BB820cd16ECf942BC`](https://arc.etherscan.io/address/0x431871229103b780868f8C6BB820cd16ECf942BC) |
@@ -190,7 +191,7 @@ flowchart TD
 |---|---|
 | **Landing**<br>Connect a wallet or explore first | ![Landing](./screenshots/1-Landing.jpg) |
 | **Home**<br>Net worth, assets, quick actions and recent activity | ![Home](./screenshots/2-Home.jpg) |
-| **Bridge**<br>Native USDC, EURC & cirBTC via Circle Bridge Kit, USDC from Sui, any token with routes from LI.FI, Relay and Eco | ![Bridge](./screenshots/3-Bridge.jpg) |
+| **Bridge**<br>Native USDC, EURC, cirBTC & WETH via Circle Bridge Kit, USDC from Sui, any token with routes from LI.FI, Relay and Eco | ![Bridge](./screenshots/3-Bridge.jpg) |
 | **Swap**<br>Best price across FlowFi's own split router, KyberSwap, De¹, Uniswap and LI.FI, plus FlowFi Swap for any token | ![Swap](./screenshots/4-Swap.jpg) |
 | **Earn & Borrow**<br>Morpho vaults and Aave V4, borrow against cirBTC | ![Earn & Borrow](./screenshots/5-earn-borrow.jpg) |
 | **Gateway**<br>One balance for USDC, EURC and cirBTC across six chains | ![Gateway](./screenshots/7-gateway.jpg) |
@@ -248,7 +249,7 @@ Mainnet features work locally against real Arc Mainnet the moment a browser wall
 
 ## Roadmap
 
-- [x] Circle Bridge Kit + Forwarding Service for USDC, EURC and cirBTC; USDC from Sui over CCTP V2
+- [x] Circle Bridge Kit + Forwarding Service for USDC, EURC, cirBTC and WETH; USDC from Sui over CCTP V2
 - [x] Circle Gateway for USDC, EURC and cirBTC across six chains
 - [x] Best-price swaps, FlowFi Swap for any token, and Earn & Borrow on Morpho and Aave V4
 - [x] Send and batch payments on Arc

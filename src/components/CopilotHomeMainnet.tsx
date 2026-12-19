@@ -13,7 +13,7 @@ import CircleAllianceCard from "./CircleAllianceCard";
 import Sparkline from "./Sparkline";
 import { usePortfolio, type MainnetBalances } from "./usePortfolio";
 import { USDC_LOGO, EURC_LOGO } from "./tokenLogos";
-import { loadLifiDiamond, describeTx, counterpartOf, fetchActivity, type Tx } from "./txUtils";
+import { loadLifiDiamond, describeTx, counterpartOf, fetchAllActivity, txLink, type Tx } from "./txUtils";
 import { T, glass, heroBlue } from "./mainnetTheme";
 import { setCopilotPrefill } from "../copilotPrefill";
 
@@ -233,7 +233,7 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
     async function load() {
       setLoading(true);
       try {
-        setTxs((await fetchActivity(address, "mainnet", 10)).slice(0, 4));
+        setTxs((await fetchAllActivity(address, 10)).slice(0, 4));
       } catch {
         /* leave defaults */
       } finally {
@@ -561,13 +561,13 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
       {!loading && txs.length === 0 && <div style={{ fontSize: 13, color: MUTED, padding: "0.5rem 0" }}>No transactions yet.</div>}
       <div style={{ display: "flex", flexDirection: "column" }}>
         {txs.map((tx, i) => (
-          <a key={tx.hash} href={`https://arc.etherscan.io/tx/${tx.hash}`} target="_blank" rel="noopener noreferrer" className="ffh-row"
+          <a key={`${tx.chain ?? "arc"}:${tx.hash}`} href={txLink(tx) ?? undefined} target="_blank" rel="noopener noreferrer" className="ffh-row"
             style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "0.9rem 0.5rem", textDecoration: "none", borderTop: i > 0 ? `1px solid ${LINE}` : "none", borderRadius: 12 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
               {statusIcon(tx.status)}
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 16, color: INK, fontWeight: 600 }}>{describeTx(tx, address, "mainnet", diamond, true)}</div>
-                <div className="ffh-mono" style={{ fontSize: 13, color: MUTED, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{counterpartOf(tx, address)}</div>
+                <div className="ffh-mono" style={{ fontSize: 13, color: MUTED, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tx.chainName ? `${tx.chainName} · ${counterpartOf(tx, address)}` : counterpartOf(tx, address)}</div>
               </div>
             </div>
             <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5, flexShrink: 0 }}>
