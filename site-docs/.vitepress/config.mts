@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { defineConfig } from "vitepress";
 import { withMermaid } from "vitepress-plugin-mermaid";
 import { writeAiBundle } from "../scripts/ai-bundle.mjs";
+
+const SITE = "https://docs.flowfi.finance";
 
 export const sidebar = [
   {
@@ -62,17 +66,49 @@ export default withMermaid(
     lang: "en-US",
     title: "FlowFi Docs",
     titleTemplate: ":title · FlowFi Docs",
-    description: "Documentation for FlowFi, the DeFi home for stablecoins and BTC on Arc.",
+    description: "Guides, the Agent API and the infrastructure behind FlowFi on Arc: bridge with Circle, Gateway, best-price swaps and Earn & Borrow.",
     cleanUrls: true,
     lastUpdated: true,
     head: [
       ["link", { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }],
       ["meta", { name: "theme-color", content: "#3D5AF1" }],
-      ["meta", { property: "og:title", content: "FlowFi Docs" }],
-      ["meta", { property: "og:description", content: "Bridge, swap, Gateway and Earn & Borrow on Arc, built on Circle." }],
-      ["meta", { property: "og:image", content: "https://flowfi.finance/usdc-hero.png" }],
+      ["meta", { property: "og:type", content: "website" }],
+      ["meta", { property: "og:site_name", content: "FlowFi Docs" }],
+      ["meta", { property: "og:image", content: `${SITE}/og.jpg` }],
+      ["meta", { property: "og:image:width", content: "1200" }],
+      ["meta", { property: "og:image:height", content: "630" }],
+      ["meta", { property: "og:image:alt", content: "FlowFi Docs: everything you need to build with FlowFi" }],
+      ["meta", { name: "twitter:card", content: "summary_large_image" }],
+      ["meta", { name: "twitter:site", content: "@flowfifinance" }],
+      ["meta", { name: "twitter:image", content: `${SITE}/og.jpg` }],
       ["link", { rel: "alternate", type: "text/plain", href: "/llms.txt", title: "llms.txt" }],
     ],
+    sitemap: { hostname: SITE },
+    // Each page's first paragraph becomes its description for search results and link previews.
+    transformPageData(pageData, { siteConfig }) {
+      if (pageData.frontmatter.description || pageData.relativePath === "index.md") return;
+      try {
+        const md = readFileSync(join(siteConfig.srcDir, pageData.relativePath), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "");
+        const para = md.split(/\n\s*\n/).map((b) => b.trim()).find((b) => b && !/^(#|\||-|\d+\.|```|<|>|!)/.test(b));
+        if (!para) return;
+        const text = para.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*`_]/g, "").replace(/\s+/g, " ").trim();
+        pageData.description = text.length > 158 ? text.slice(0, 155).replace(/\s+\S*$/, "") + "…" : text;
+      } catch {
+        /* keep the site description */
+      }
+    },
+    transformHead: ({ pageData, title, description }) => {
+      const path = pageData.relativePath.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
+      const url = `${SITE}/${path}`;
+      return [
+        ["link", { rel: "canonical", href: url }],
+        ["meta", { property: "og:url", content: url }],
+        ["meta", { property: "og:title", content: title }],
+        ["meta", { property: "og:description", content: description }],
+        ["meta", { name: "twitter:title", content: title }],
+        ["meta", { name: "twitter:description", content: description }],
+      ];
+    },
     markdown: {
       theme: { light: "github-dark-default", dark: "github-dark-default" },
     },

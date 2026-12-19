@@ -1,6 +1,7 @@
 import { h } from "vue";
 import DefaultTheme from "vitepress/theme";
 import HomePage from "./HomePage.vue";
+import NotFound from "./NotFound.vue";
 import "./custom.css";
 import "./sidebar-icons.css";
 import "./home.css";
@@ -17,6 +18,7 @@ export default {
   },
   Layout: () =>
     h(DefaultTheme.Layout, null, {
+      "not-found": () => h(NotFound),
       "nav-bar-content-after": () =>
         h("a", { class: "ff-open-app", href: "https://flowfi.finance", target: "_blank", rel: "noopener" }, ["Open app", arrow()]),
       "sidebar-nav-after": () =>
