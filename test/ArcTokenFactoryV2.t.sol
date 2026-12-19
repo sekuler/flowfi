@@ -2,7 +2,7 @@
 pragma solidity ^0.8.19;
 
 import "forge-std/Test.sol";
-import "../contracts/ArcTokenFactoryV2.sol";
+import "../contracts/testnet/ArcTokenFactoryV2.sol";
 // ArcPool from ArcLaunchPoolFactory.sol, not ArcFactoryV2_v4.sol — its
 // addLiquidity has the 5-argument signature (amountADesired, amountBDesired,
 // amountAMin, amountBMin, deadline) that ArcTokenFactoryV2.lockLaunchLiquidity()
@@ -14,7 +14,7 @@ import "../contracts/ArcTokenFactoryV2.sol";
 // from ArcTokenFactoryV2.sol above. Both contracts define their own
 // minimal IERC20 independently — harmless normally, but a real compile
 // error once both files land in the same compilation unit like this one.
-import { ArcPool } from "../contracts/ArcLaunchPoolFactory.sol";
+import { ArcPool } from "../contracts/testnet/ArcLaunchPoolFactory.sol";
 import "./mocks/MockERC20.sol";
 
 contract ArcTokenFactoryV2Test is Test {

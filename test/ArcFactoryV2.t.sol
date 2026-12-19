@@ -2,7 +2,7 @@
 pragma solidity ^0.8.19;
 
 import "forge-std/Test.sol";
-import "../contracts/ArcFactoryV2_v4.sol";
+import "../contracts/testnet/ArcFactoryV2_v4.sol";
 import "./mocks/MockERC20.sol";
 import "./mocks/MockFeeOnTransferERC20.sol";
 import "./mocks/MockUSDT.sol";

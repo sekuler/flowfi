@@ -160,7 +160,7 @@ FlowFi's own testnet contracts remain deployed here; the app itself runs on Arc 
 
 ## ⚪ Arc Testnet: legacy and retired contracts
 
-Still deployed and verified, but the app no longer sends new activity to them. Kept here so nothing is hidden. Details in [`contracts/LEGACY.md`](./contracts/LEGACY.md) and [`SECURITY.md`](./SECURITY.md).
+Still deployed and verified, but the app no longer sends new activity to them. Kept here so nothing is hidden. Details in [`contracts/testnet/LEGACY.md`](./contracts/testnet/LEGACY.md) and [`SECURITY.md`](./SECURITY.md).
 
 | Contract | Address | Status |
 |---|---|---|

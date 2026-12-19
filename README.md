@@ -259,7 +259,7 @@ Mainnet features work locally against real Arc Mainnet the moment a browser wall
 
 ## Testnet contracts
 
-FlowFi started on Arc Testnet with its own contracts (Token Launch, Liquidity Pools, Swap). They remain deployed and verified on [Arcscan Testnet](https://testnet.arcscan.app), and every `onlyOwner` one is owned by a 2-of-3 Safe multisig. Addresses are in [`ADDRESSES.md`](./ADDRESSES.md), source and notes in [`contracts/README.md`](./contracts/README.md).
+FlowFi started on Arc Testnet with its own contracts (Token Launch, Liquidity Pools, Swap). They remain deployed and verified on [Arcscan Testnet](https://testnet.arcscan.app), and every `onlyOwner` one is owned by a 2-of-3 Safe multisig. Addresses are in [`ADDRESSES.md`](./ADDRESSES.md), source and notes in [`contracts/testnet/README.md`](./contracts/testnet/README.md).
 
 ## Tests
 

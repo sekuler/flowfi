@@ -2,7 +2,7 @@
 pragma solidity ^0.8.19;
 
 import "forge-std/Test.sol";
-import "../contracts/ArcEscrow.sol";
+import "../contracts/testnet/ArcEscrow.sol";
 import "./mocks/MockERC20.sol";
 
 contract ArcEscrowTest is Test {

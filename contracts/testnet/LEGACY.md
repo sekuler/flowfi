@@ -1,6 +1,6 @@
 # Legacy / superseded contracts
 
-These are real, deployed, verified contracts — not hypothetical — but the live app no longer sends any traffic to them. Moved here from the main [`README.md`](../README.md) to keep that page focused on the current product surface; nothing below is deleted or hidden, just relocated. See [`SECURITY.md`](../SECURITY.md) for the full review history.
+These are real, deployed, verified contracts — not hypothetical — but the live app no longer sends any traffic to them. Moved here from the main [`README.md`](../../README.md) to keep that page focused on the current product surface; nothing below is deleted or hidden, just relocated. See [`SECURITY.md`](../../SECURITY.md) for the full review history.
 
 | Contract | Address | Status |
 |---|---|---|
@@ -14,4 +14,4 @@ Every `onlyOwner` contract above is owned by the same 2-of-3 Safe multisig (`0xa
 
 ## Also documented, not reachable from the app at all
 
-See [`SECURITY.md`](../SECURITY.md)'s "Deprecated — live on-chain, unreachable from the app" table for ArcLending v2 and ArcPerps — features fully removed from the product, not just superseded.
+See [`SECURITY.md`](../../SECURITY.md)'s "Deprecated — live on-chain, unreachable from the app" table for ArcLending v2 and ArcPerps — features fully removed from the product, not just superseded.

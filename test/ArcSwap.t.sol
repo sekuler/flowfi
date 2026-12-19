@@ -2,7 +2,7 @@
 pragma solidity ^0.8.19;
 
 import "forge-std/Test.sol";
-import "../contracts/ArcSwap.sol";
+import "../contracts/testnet/ArcSwap.sol";
 import "./mocks/MockERC20.sol";
 
 contract ArcSwapTest is Test {
