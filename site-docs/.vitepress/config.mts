@@ -1,10 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
 import { withMermaid } from "vitepress-plugin-mermaid";
 import { writeAiBundle } from "../scripts/ai-bundle.mjs";
+import { writeReleases } from "../scripts/releases.mjs";
 
 const SITE = "https://docs.flowfi.finance";
+
+// The changelog page lists the GitHub Releases: refresh them on every build (and when the dev server starts).
+await writeReleases(fileURLToPath(new URL("..", import.meta.url)));
 
 export const sidebar = [
   {
@@ -69,6 +74,8 @@ export default withMermaid(
     description: "Guides, the Agent API and the infrastructure behind FlowFi on Arc: bridge with Circle, Gateway, best-price swaps and Earn & Borrow.",
     cleanUrls: true,
     lastUpdated: true,
+    // Generated release notes, shown inside the Changelog page rather than as a page of their own.
+    srcExclude: ["**/_releases.md"],
     head: [
       ["link", { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }],
       ["meta", { name: "theme-color", content: "#3D5AF1" }],

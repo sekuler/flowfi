@@ -1,0 +1,27 @@
+name: Docs on release
+
+# Rebuilds docs.flowfi.finance on Vercel whenever a GitHub Release is published, edited or deleted,
+# so the Changelog page (which lists the releases) is updated right away.
+# Needs the repository secret VERCEL_DOCS_DEPLOY_HOOK: the Deploy Hook URL of the flowfi-docs Vercel project.
+
+on:
+  release:
+    types: [published, edited, deleted]
+
+permissions: {}
+
+jobs:
+  deploy-docs:
+    name: Rebuild docs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger the Vercel deploy hook
+        env:
+          HOOK: ${{ secrets.VERCEL_DOCS_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::warning::VERCEL_DOCS_DEPLOY_HOOK is not set, so the docs were not rebuilt."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK" > /dev/null
+          echo "Docs rebuild started on Vercel."

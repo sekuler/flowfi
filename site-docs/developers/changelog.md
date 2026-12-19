@@ -2,6 +2,12 @@
 
 What changed on FlowFi, newest first.
 
+## Releases
+
+::: v-pre
+<!--@include: ./_releases.md-->
+:::
+
 ## December 2026
 
 - **Activity on every chain.** History, Home and the Dashboard now show your swaps, bridges and transfers on other chains next to your Arc activity, each with its chain and a link to its explorer. [Details](/use/portfolio#history)

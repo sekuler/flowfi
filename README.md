@@ -33,7 +33,7 @@ FlowFi is a complete DeFi home for Arc, live on **Arc Mainnet**. Bring USDC, EUR
 | **USDC from Sui** | Native USDC from Sui to Arc over CCTP V2: burned on Sui, minted on Arc with Circle's attestation |
 | **Circle Gateway** | One balance for USDC, EURC and cirBTC across Arc, Base, Ethereum, Arbitrum, Avalanche and World Chain, sendable to any of them (and to Solana) in seconds. Built on Circle's Unified Balance Kit |
 | **Swap** | Best price on Arc across FlowFi's own split router, KyberSwap, De¹, Uniswap and LI.FI, with the output checked onchain before you sign. FlowFi Swap takes any token across chains, with routes from LI.FI, Relay and Eco |
-| **Earn & Borrow** | Curated Morpho vaults and the Aave V4 USDC market, compared side by side; borrow USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 |
+| **Earn & Borrow** | Curated Morpho vaults and the Aave V4 USDC market, compared side by side; deposit USDC from another chain straight into a Morpho vault with one signature; borrow USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 |
 | **Send & batch payments** | Send any token on Arc, or pay many addresses at once in a single transaction |
 | **Multi-chain portfolio** | FlowFi shows your net worth on Arc and other chains, including DeFi positions |
 | **AI Copilot** | Tell Copilot what you want to do and it opens the right screen with your tokens and amount already filled in. You just review and confirm. Ask about any token for its price, trend and unlock schedule |
@@ -73,7 +73,7 @@ Full details are in [`SECURITY.md`](./SECURITY.md).
 | **Bridge: USDC from Sui** | Native USDC from Sui to Arc over CCTP V2: `deposit_for_burn` on Sui, `receiveMessage` on Arc with Circle's attestation |
 | **Bridge: Any token** | Any asset onto or off Arc, with routes from LI.FI, Relay and Eco compared in one list. Supports EVM wallets plus Solana and Bitcoin wallets (Backpack, Phantom, Xverse) |
 | **Swap** | Best price on Arc: quotes from FlowFi's own split router (FlowFiSplitRouter), KyberSwap, De¹, Uniswap and LI.FI are compared and the best output is picked, checked onchain before signing. FlowFi Swap handles any token across chains, with routes from LI.FI, Relay and Eco compared in one list |
-| **Earn** | USDC: Morpho vaults (Bitwise Premium RWA, Galaxy, Keyrock Prime) and the Aave V4 USDC market. EURC: Morpho vaults (Steakhouse Prime, Gauntlet EURC Prime). Live APY, deposits and withdrawable amount, compared side by side |
+| **Earn** | USDC: Morpho vaults (Bitwise Premium RWA, Galaxy, Keyrock Prime) and the Aave V4 USDC market. EURC: Morpho vaults (Steakhouse Prime, Gauntlet EURC Prime). Live APY, deposits and withdrawable amount, compared side by side. USDC Morpho vaults also take deposits straight from another CCTP chain (Base, Ethereum, Arbitrum and more) with one signature on that chain, through Circle's CCTP post-mint actions; no separate bridge step and no USDC on Arc needed first |
 | **Borrow** | Borrow USDC or EURC against cirBTC on Morpho Blue markets on Arc. Markets liquidate at 86% LTV; FlowFi caps new borrows and collateral withdrawals at 70% and shows live LTV, liquidation price and borrow rate. Every call is simulated before the wallet opens. USDC can also be borrowed against EURC on the Aave V4 Forex market, with a live health factor |
 | **Gateway** | One balance for USDC, EURC and cirBTC. Deposit on Arc, Base, Ethereum, Arbitrum, Avalanche or World Chain, then Send or Withdraw to any of them (or to Solana) in seconds with Circle's Forwarding Service, so no gas is needed on the destination. Built on Circle's Unified Balance Kit |
 | **Dashboard** | Net worth across Arc and other chains, live balances, portfolio split, activity mix and recent activity on every chain. Arc data is read directly from the chain; assets and DeFi positions on other chains open as a per-chain list under "Other chains". Spam tokens are hidden and loans are subtracted from the total |
@@ -95,6 +95,7 @@ The net-worth chart and 7-day change are drawn from daily snapshots saved in the
 | Bridge Kit (EURC, cirBTC, WETH) | `src/components/NativeEurcBridge.tsx` |
 | Unified Balance Kit (Gateway) | `src/components/GatewayMainnet.tsx` |
 | CCTP V2 (Sui → Arc) | `src/components/SuiCctpBridge.tsx` |
+| CCTP post-mint actions (Earn from another chain) | `src/crossChainEarn.ts`, `src/components/CrossChainEarnDeposit.tsx` |
 | Facilitator Service (x402 payments for the Agent API) | `agent-api/server.mjs` |
 
 ### Mainnet contracts FlowFi reads or calls
@@ -113,6 +114,8 @@ The net-worth chart and 7-day change are drawn from daily snapshots saved in the
 | CCTP for non-USDC CrossChainTokenService *(Circle-official)* | [`0x431871229103b780868f8C6BB820cd16ECf942BC`](https://arc.etherscan.io/address/0x431871229103b780868f8C6BB820cd16ECf942BC) |
 | Gateway Wallet *(Circle-official)* | [`0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE`](https://arc.etherscan.io/address/0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE) |
 | Gateway Minter *(Circle-official)* | [`0x2222222d7164433c4C09B0b0D809a9b52C04C205`](https://arc.etherscan.io/address/0x2222222d7164433c4C09B0b0D809a9b52C04C205) |
+| GenericExecutor *(Circle-official; post-mint actions)* | [`0xFa7be2f04F3Ad4ca969260729c6d45B5625984A7`](https://arc.etherscan.io/address/0xFa7be2f04F3Ad4ca969260729c6d45B5625984A7) |
+| DepositForHandler *(Circle-official; post-mint actions)* | [`0x16529813203f77E036576666336554a1210dce4D`](https://arc.etherscan.io/address/0x16529813203f77E036576666336554a1210dce4D) |
 | Morpho Blue | [`0x34CD04070dD72b14E241112F6d83812Df5Af7fCD`](https://arc.etherscan.io/address/0x34CD04070dD72b14E241112F6d83812Df5Af7fCD) |
 | Morpho market cirBTC / USDC (LLTV 86%) | `0xc2db905f174e5defcce01d321b09f15f78856a36a21b90cc7e1abbc29225815d` |
 | Morpho market cirBTC / EURC (LLTV 86%) | `0x6ea1ea96a1cc671615f3a3bdf51481c5b79e362a8b634396e680d1070137daf4` |
@@ -223,7 +226,7 @@ If a data point isn't available from a real source, FlowFi says so rather than g
 - **Frontend**: React, TypeScript, Vite
 - **Chain interaction**: [viem](https://viem.sh)
 - **Wallets**: EIP-6963 (MetaMask, Rabby, etc.), WalletConnect for mobile browsers, and Solana and Bitcoin wallets for cross-chain bridging
-- **Circle**: Bridge Kit, Unified Balance Kit, CCTP V2 (incl. Sui), Forwarding Service, Gateway, Facilitator Service (x402), viem adapter
+- **Circle**: Bridge Kit, Unified Balance Kit, CCTP V2 (incl. Sui), CCTP post-mint actions, Forwarding Service, Gateway, Facilitator Service (x402), viem adapter
 - **Swap & bridge routing**: KyberSwap, De¹, Uniswap, LI.FI, Relay, Eco
 - **Earn & Borrow**: Morpho Blue markets, Morpho vaults (ERC-4626) and Aave V4, called directly with viem
 - **AI**: Claude (Anthropic), for plain-language answers and market analysis summaries (never for computing the underlying numbers)

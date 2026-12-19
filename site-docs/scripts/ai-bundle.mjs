@@ -12,6 +12,24 @@ const stripFrontmatter = (md) => md.replace(/^---\n[\s\S]*?\n---\n/, "").trim();
 
 const sourceFile = (link) => (link === "/" ? "index.md" : `${link.replace(/^\//, "")}.md`);
 
+// Pages can pull in other files with <!--@include: ./file.md--> (the Changelog includes the generated
+// release notes) and wrap them in ::: containers; the Markdown copies get the included text itself.
+async function resolveIncludes(md, dir) {
+  md = md.replace(/^:::\s*v-pre\s*\n(<!--@include:[^>]+-->)\s*\n:::\s*$/gm, "$1");
+  const parts = await Promise.all(
+    md.split(/(<!--@include:\s*[^>]+?\s*-->)/).map(async (part) => {
+      const m = part.match(/^<!--@include:\s*([^>]+?)\s*-->$/);
+      if (!m) return part;
+      try {
+        return stripFrontmatter(await readFile(join(dir, m[1]), "utf8"));
+      } catch {
+        return "";
+      }
+    }),
+  );
+  return parts.join("");
+}
+
 export async function writeAiBundle(srcDir, outDir, sidebar) {
   const index = [
     "# FlowFi Docs",
@@ -36,7 +54,7 @@ export async function writeAiBundle(srcDir, outDir, sidebar) {
     for (const item of group.items) {
       if (item.link === "/") continue; // home page is a visual landing page
       const file = sourceFile(item.link);
-      const body = stripFrontmatter(await readFile(join(srcDir, file), "utf8"));
+      const body = await resolveIncludes(stripFrontmatter(await readFile(join(srcDir, file), "utf8")), dirname(join(srcDir, file)));
       const out = join(outDir, file);
       await mkdir(dirname(out), { recursive: true });
       await writeFile(out, body + "\n");
