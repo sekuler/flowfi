@@ -1,0 +1,73 @@
+# Changelog
+
+All notable changes to FlowFi are documented in this file. A month-by-month history of user-facing features is in the [docs changelog](https://docs.flowfi.finance/developers/changelog).
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.1.0] - 2026-12-20
+
+### Added
+
+- Bridge: native EURC to Arc from World Chain and Ink, in addition to Base, Ethereum and Avalanche.
+- Bridge: native WETH to Arc from Ethereum. The tab is now called "EURC, cirBTC & WETH".
+- History, Home and the Dashboard show activity on other chains next to Arc activity, including bridges that never touch Arc (for example Base to Robinhood Chain), each with its chain and explorer link.
+- CI runs the FlowFiSplitRouter and FlowFiMultiSend test suites, compiled with the exact settings of their verified Arc Mainnet deployments.
+- `CHANGELOG.md`.
+
+### Changed
+
+- cirBTC amounts on the EURC, cirBTC & WETH bridge show at most 6 decimals.
+- Patched versions of several transitive dependencies are pinned through `overrides` in `package.json`.
+- README: version and security audits badges, testnet contracts section collapsed.
+
+### Fixed
+
+- Earn: a negative or zero estimated yearly earning no longer shows a misplaced sign (for example "+$-0.05").
+
+## [1.0.0] - 2026-12-19
+
+First stable release, live on Arc Mainnet (chain ID 5042) at [flowfi.finance](https://flowfi.finance).
+
+### Added
+
+- **Native USDC bridge:** Circle Bridge Kit (CCTP V2) with Circle's Forwarding Service, from 18 source chains. Circle completes the mint on Arc, so no Arc gas is needed. An interrupted transfer resumes without burning twice.
+- **EURC and cirBTC bridge:** native EURC from Base, Ethereum and Avalanche, and native cirBTC from Ethereum, with Circle Bridge Kit.
+- **USDC from Sui:** native USDC from Sui to Arc over CCTP V2.
+- **Any token:** Bridge and FlowFi Swap compare routes from LI.FI, Relay and Eco in one list, with EVM, Solana and Bitcoin wallets (Backpack, Phantom, Xverse).
+- **Gateway:** one balance for USDC, EURC and cirBTC across Arc, Base, Ethereum, Arbitrum, Avalanche and World Chain, built on Circle's Unified Balance Kit. USDC and EURC can also be sent to Solana.
+- **Best price swap:** quotes from KyberSwap, De¹, Uniswap and LI.FI, plus the FlowFi route, which splits one swap across several sources in a single transaction through FlowFiSplitRouter. The output is checked onchain before signing.
+- **Trending on Arc:** a token list on Home that opens Swap.
+- **Earn:** Morpho vaults (USDC: Bitwise Premium RWA, Galaxy, Keyrock Prime; EURC: Steakhouse Prime, Gauntlet EURC Prime) and the Aave V4 USDC market, compared side by side. Each vault's underlying asset is checked onchain before every deposit.
+- **Earn from another chain:** deposit USDC from another CCTP chain straight into an Arc Morpho vault with one signature, using Circle's CCTP post-mint actions.
+- **Borrow:** USDC or EURC against cirBTC on Morpho Blue, simulated before the wallet opens, and USDC against EURC on the Aave V4 Forex market. New borrows are capped at a 70% safe limit.
+- **Send:** any token on Arc, plus payment requests as a link or QR code.
+- **Batch payments:** up to 200 addresses in one transaction through FlowFiMultiSend, simulated before the wallet opens.
+- **Portfolio:** net worth on Arc and other chains, including DeFi positions; loans are subtracted and spam tokens are hidden.
+- **History:** every transaction and token transfer on Arc, with status and explorer links.
+- **AI Copilot:** opens the right screen with tokens and amounts filled in; the final confirmation stays in the user's own wallet.
+- **Agent API** at [agent.flowfi.finance](https://agent.flowfi.finance): best swap quotes (`/v1/quote`) and ready-to-sign swaps (`/v1/swap`) for AI agents, 0.01 USDC per request paid with x402 in USDC on Arc or Base and settled by Circle's Facilitator Service.
+
+### Security
+
+- Three independent security audits.
+- Self-custodial: every transaction is signed in the user's own wallet, and approvals are for the exact amount.
+- EIP-7702 delegation warning when a wallet connects.
+- API keys only on the server, rate limits on every endpoint, RPC and explorer allowlists, Content Security Policy and HSTS.
+
+### Contracts on Arc Mainnet
+
+- FlowFiSplitRouter: [`0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6`](https://arc.etherscan.io/address/0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6)
+- FlowFiMultiSend: [`0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761`](https://arc.etherscan.io/address/0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761)
+
+Both are verified on the Arc explorer. All other addresses are in [`ADDRESSES.md`](./ADDRESSES.md).
+
+## [0.1.0-arc-testnet] - 2026-09-14
+
+First tagged release, on Arc Testnet. FlowFi's testnet contracts remain deployed and verified; see [`contracts/testnet/README.md`](./contracts/testnet/README.md).
+
+[Unreleased]: https://github.com/sekuler/flowfi/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/sekuler/flowfi/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/sekuler/flowfi/releases/tag/v1.0.0
+[0.1.0-arc-testnet]: https://github.com/sekuler/flowfi/releases/tag/v0.1.0-arc-testnet
