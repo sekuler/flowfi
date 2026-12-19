@@ -4,15 +4,16 @@ import { writeAiBundle } from "../scripts/ai-bundle.mjs";
 
 export const sidebar = [
   {
-    text: "Getting started",
+    text: "Get started",
     items: [
+      { text: "Home", link: "/" },
       { text: "What is FlowFi", link: "/guide/what-is-flowfi" },
       { text: "Quick start", link: "/guide/quick-start" },
       { text: "Wallets and network", link: "/guide/wallets-and-network" },
     ],
   },
   {
-    text: "Using FlowFi",
+    text: "Products",
     items: [
       { text: "Swap", link: "/use/swap" },
       { text: "Bridge", link: "/use/bridge" },
@@ -36,10 +37,10 @@ export const sidebar = [
     ],
   },
   {
-    text: "Technical reference",
+    text: "Infrastructure",
     items: [
       { text: "Architecture", link: "/technical/architecture" },
-      { text: "Swap routing and the split router", link: "/technical/swap-routing" },
+      { text: "Swap routing", link: "/technical/swap-routing" },
       { text: "Circle integrations", link: "/technical/circle" },
       { text: "Contract addresses", link: "/technical/contract-addresses" },
       { text: "Security", link: "/technical/security" },
@@ -72,22 +73,22 @@ export default withMermaid(
       ["meta", { property: "og:image", content: "https://flowfi.finance/usdc-hero.png" }],
       ["link", { rel: "alternate", type: "text/plain", href: "/llms.txt", title: "llms.txt" }],
     ],
+    markdown: {
+      theme: { light: "github-dark-default", dark: "github-dark-default" },
+    },
     themeConfig: {
       logo: "/favicon.svg",
-      siteTitle: "FlowFi Docs",
+      siteTitle: "FlowFi",
       nav: [
-        { text: "Guides", link: "/guide/quick-start" },
-        { text: "Developers", link: "/developers/agent-api" },
-        { text: "Reference", link: "/technical/architecture" },
-        { text: "Open app", link: "https://flowfi.finance" },
+        { text: "Guides", link: "/guide/quick-start", activeMatch: "^/(guide|use)/" },
+        { text: "Developers", link: "/developers/agent-api", activeMatch: "^/developers/(agent-api|api-reference|example|errors)" },
+        { text: "Reference", link: "/technical/architecture", activeMatch: "^/technical/" },
+        { text: "Changelog", link: "/developers/changelog" },
       ],
       sidebar,
       outline: { level: [2, 3], label: "On this page" },
       search: { provider: "local" },
-      socialLinks: [
-        { icon: "x", link: "https://x.com/flowfifinance" },
-        { icon: "github", link: "https://github.com/sekuler/flowfi" },
-      ],
+      socialLinks: [{ icon: "github", link: "https://github.com/sekuler/flowfi" }],
       footer: {
         message: "Built on Arc. Integrated with USDC.",
         copyright: "© 2026 FlowFi",

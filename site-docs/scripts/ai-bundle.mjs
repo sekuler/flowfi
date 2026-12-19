@@ -34,6 +34,7 @@ export async function writeAiBundle(srcDir, outDir, sidebar) {
   for (const group of sidebar) {
     index.push(`## ${group.text}`);
     for (const item of group.items) {
+      if (item.link === "/") continue; // home page is a visual landing page
       const file = sourceFile(item.link);
       const body = stripFrontmatter(await readFile(join(srcDir, file), "utf8"));
       const out = join(outDir, file);
