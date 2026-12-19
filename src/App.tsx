@@ -50,7 +50,11 @@ import {
   Sparkles, PiggyBank, Moon, Power, HelpCircle, Check, Lock, Mail, Zap, ShieldCheck as ShieldCheckIcon,
   ArrowLeftRight,
   BarChart3,
+  BookOpen, ArrowUpRight,
 } from "lucide-react";
+import HelpMenu from "./components/HelpMenu";
+import DocsHint from "./components/DocsHint";
+import { docsLink } from "./docsLinks";
 
 interface WalletInfo {
   provider: EIP1193Provider;
@@ -568,6 +572,7 @@ function AppInner() {
             <span className="flowfi-live-dot" style={{ width: 6, height: 6, borderRadius: "50%", background: "#22C55E" }} />
             ARC MAINNET LIVE
           </div>
+          <a href={docsLink("/")} target="_blank" rel="noopener noreferrer" style={{ color: "#3D5AF1", fontSize: 14, textDecoration: "none", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6 }}><BookOpen size={15} strokeWidth={2} />Docs</a>
           <a href="https://github.com/sekuler/flowfi" target="_blank" rel="noopener noreferrer" style={{ color: "#4B5563", fontSize: 14, textDecoration: "none", fontWeight: 600 }}>Explore</a>
         </div>
       </header>
@@ -726,13 +731,21 @@ function AppInner() {
             return (
               <>
                 {TAB_GROUPS.filter((g) => (g.variant ?? "testnet") === activeVariant).map(renderGroup)}
+                <div style={{ marginBottom: 4 }}>
+                  <div className="ff-side-group">Resources</div>
+                  <a href={docsLink("/")} target="_blank" rel="noopener noreferrer" className="ff-side-row ff-side-docs">
+                    <i><BookOpen size={17} strokeWidth={1.8} /></i>
+                    <span style={{ flex: 1 }}>Docs</span>
+                    <ArrowUpRight size={14} className="ff-side-ext" />
+                  </a>
+                </div>
               </>
             );
           })()}
         </div>
         <div style={{ padding: "0.5rem 0.75rem", marginTop: "auto" }}>
-          <a href="https://github.com/sekuler/flowfi#readme" target="_blank" rel="noopener noreferrer" className="ff-side-row">
-            <i><HelpCircle size={17} strokeWidth={1.8} /></i> Help &amp; docs
+          <a href={docsLink("/help/faq")} target="_blank" rel="noopener noreferrer" className="ff-side-row">
+            <i><HelpCircle size={17} strokeWidth={1.8} /></i> Help center
           </a>
           {wallet ? (
             <div className="ff-side-card">
@@ -803,6 +816,7 @@ function AppInner() {
           </div>
         )}
         <header style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, padding: isMobile ? "0.85rem 1rem" : "1rem 1.75rem" }}>
+          <HelpMenu tab={tab} />
           <NotificationCenter />
           <button disabled title="Coming soon"
             style={{ position: "relative", background: "rgba(61,90,241,0.08)", border: "none", borderRadius: 10, width: 32, height: 32, cursor: "not-allowed", display: "flex", alignItems: "center", justifyContent: "center", color: "#3D5AF1" }}>
@@ -861,6 +875,7 @@ function AppInner() {
                {tab === "gatewaymainnet" ? "One balance for USDC, EURC and cirBTC across chains, powered by Circle Gateway" : tab === "morphomainnet" ? "Earn on USDC and EURC with Morpho and Aave, or borrow against cirBTC" : tab === "dashboard" ? "Asset allocation and activity broken down by type" : tab === "dashboardmainnet" ? "Arc Mainnet balances and activity" : tab === "mainnethistory" ? "Recent transactions on Arc Mainnet" : tab === "analytics" ? "Platform-wide stablecoin TVL and distribution" : tab === "swap" ? "Swap USDC and EURC instantly" : tab === "mainnetswap" ? "Swap tokens on Arc instantly — real funds, real fees" : tab === "pools" ? "Add or remove liquidity in any FlowFi-curated pool" : tab === "launch" ? "Deploy your own ERC20 token on Arc" : tab === "history" ? "Recent transactions on Arc Testnet" : tab === "mainnetbridge" ? "Bridge USDC and other assets onto Arc, via LI.FI or Circle's native CCTP" : "Move USDC across chains — one-off bridge or instant Gateway transfer"}
               </p>
             </div>}
+{activeVariant === "mainnet" && <DocsHint tab={tab} />}
 <Suspense fallback={<div role="status" aria-label="Loading" style={{ padding: "3rem 0", display: "flex", justifyContent: "center" }}><FlowFiMark size={44} loading /></div>}>
 {tab === "home" && wallet && <CopilotHomeMainnet address={wallet.address} balances={mainnetBalances} onNavigate={(t) => setTab(t)} provider={wallet.provider} />}
 
@@ -933,6 +948,9 @@ const SIDEBAR_CSS = `
 .ff-side-row { position: relative; width: 100%; box-sizing: border-box; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 6px 10px; margin-bottom: 3px; border: none; border-radius: 13px; background: transparent; color: #3C456E; font-family: inherit; font-size: 14.5px; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; transition: background 0.15s ease; }
 .ff-side-row i { width: 32px; height: 32px; border-radius: 10px; background: #F3F5FD; color: #6772A0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .ff-side-row:hover { background: #F6F8FF; }
+.ff-side-docs i { background: linear-gradient(160deg, rgba(91,120,255,0.18), rgba(61,90,241,0.08)); color: #3D5AF1; }
+.ff-side-docs .ff-side-ext { color: #9AA3C7; transition: color 0.15s, transform 0.15s; }
+.ff-side-docs:hover .ff-side-ext { color: #3D5AF1; transform: translate(1px, -1px); }
 .ff-side-row.on { background: linear-gradient(90deg, #E9EDFF, #F4F6FF); color: #2C46D8; font-weight: 700; }
 .ff-side-row.on i { background: #3D5AF1; color: #fff; box-shadow: 0 8px 14px -6px rgba(61,90,241,0.7); }
 .ff-side-row.on::before { content: ""; position: absolute; left: -12px; top: 9px; bottom: 9px; width: 4px; border-radius: 0 4px 4px 0; background: #3D5AF1; }

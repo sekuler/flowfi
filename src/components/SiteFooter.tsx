@@ -78,7 +78,7 @@ export default function SiteFooter({ mark, product }: { mark: ReactNode; product
         </div>
         <Column title="Product" links={product} />
         <Column title="Resources" links={[
-          { label: "Documentation", href: `${REPO}#readme` },
+          { label: "Documentation", href: "https://docs.flowfi.finance" },
           { label: "Explorer", href: "https://arc.etherscan.io" },
           { label: "Arc Docs", href: "https://docs.arc.io" },
         ]} />
