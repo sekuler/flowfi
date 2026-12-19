@@ -26,7 +26,7 @@ flowchart TB
 
 FlowFiSplitRouter is FlowFi's swap execution contract on Arc Mainnet.
 
-- **Address:** [`0x053bd67670f6c85facbdff65721ecfb5a3ef50a6`](https://arc.etherscan.io/address/0x053bd67670f6c85facbdff65721ecfb5a3ef50a6)
+- **Address:** [`0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6`](https://arc.etherscan.io/address/0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6)
 - **Source:** [contracts/mainnet/FlowFiSplitRouter.sol](https://github.com/sekuler/flowfi/blob/main/contracts/mainnet/FlowFiSplitRouter.sol), verified on the Arc explorer
 
 ### What one swap does
@@ -85,4 +85,4 @@ FlowFi Swap and Bridge → Any token request complete routes from LI.FI, Relay a
 | KyberSwap MetaAggregationRouterV2 | `0x6131b5fae19ea4f9d964eac0408e4408b66337b5` |
 | De¹ router | `0x6352a56caadc4f1e25cd6c75970fa768a3304e64` |
 | Uniswap Universal Router 2.1.2 | `0x8702463e73f74d0b6765abceb314ef07acb92650` |
-| LI.FI Diamond | Read from LI.FI's API at runtime; fallback `0xa4072583658fae592a3506a42431cb6316a8d40b` |
+| LI.FI Diamond | Read from LI.FI's API at runtime; fallback `0xA4072583658Fae592A3506A42431cb6316a8d40b` |

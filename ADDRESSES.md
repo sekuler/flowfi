@@ -17,8 +17,8 @@ Most mainnet features run on Circle, Morpho, Aave and LI.FI contracts that were 
 
 | Contract | Address |
 |---|---|
-| FlowFiSplitRouter *(split swaps for the FlowFi route; holds no user funds, no fee; source in `contracts/mainnet/`)* | [`0x053bd67670f6c85facbdff65721ecfb5a3ef50a6`](https://arc.etherscan.io/address/0x053bd67670f6c85facbdff65721ecfb5a3ef50a6) |
-| FlowFiMultiSend *(batch payments; no owner, holds no funds, no fee; source in `contracts/mainnet/`)* | [`0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761`](https://explorer.arc.io/address/0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761) |
+| FlowFiSplitRouter *(split swaps for the FlowFi route; holds no user funds, no fee; source in `contracts/mainnet/`)* | [`0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6`](https://arc.etherscan.io/address/0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6) |
+| FlowFiMultiSend *(batch payments; no owner, holds no funds, no fee; source in `contracts/mainnet/`)* | [`0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761`](https://arc.etherscan.io/address/0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761) |
 
 ### Tokens
 
@@ -83,7 +83,7 @@ Market parameters were verified onchain with `idToMarketParams`, and every vault
 
 | Contract | Address |
 |---|---|
-| LI.FI Diamond *(router; FlowFi reads the current address from LI.FI's API, this is the fallback)* | [`0xa4072583658fae592a3506a42431cb6316a8d40b`](https://arc.etherscan.io/address/0xa4072583658fae592a3506a42431cb6316a8d40b) |
+| LI.FI Diamond *(router; FlowFi reads the current address from LI.FI's API, this is the fallback)* | [`0xA4072583658Fae592A3506A42431cb6316a8d40b`](https://arc.etherscan.io/address/0xA4072583658Fae592A3506A42431cb6316a8d40b) |
 
 <details>
 <summary>USDC on other mainnet chains (source chains for the native USDC bridge and Gateway)</summary>
@@ -100,7 +100,7 @@ Market parameters were verified onchain with `idToMarketParams`, and every vault
 | Linea | 11 | `0x176211869cA2b568f2A7D4EE941E073a821EE1ff` |
 | Codex | 12 | `0xd996633a415985DBd7D6D12f4A4343E31f5037cf` |
 | Sonic | 13 | `0x29219dd400f2Bf60E5a23d13Be72B486D4038894` |
-| World Chain | 14 | `0x79A02482A880bCe3F13E09da970dC34dB4cD24D1` |
+| World Chain | 14 | `0x79A02482A880bCE3F13e09Da970dC34db4CD24d1` |
 | Monad | 15 | `0x754704Bc059F8C67012fEd69BC8A327a5aafb603` |
 | Sei | 16 | `0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392` |
 | XDC | 18 | `0xfA2958CB79b0491CC627c1557F441eF849Ca8eb1` |
@@ -145,7 +145,7 @@ FlowFi's own testnet contracts remain deployed here; the app itself runs on Arc 
 | EURC | [`0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a`](https://testnet.arcscan.app/address/0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a) |
 | cirBTC | [`0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF`](https://testnet.arcscan.app/address/0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF) |
 | USYC | [`0xe9185F0c5F296Ed1797AaE4238D26CCaBEadb86C`](https://testnet.arcscan.app/address/0xe9185F0c5F296Ed1797AaE4238D26CCaBEadb86C) |
-| ARCC | [`0x215D82093892AA24b2901aeb4fCCca933346De18`](https://testnet.arcscan.app/address/0x215D82093892AA24b2901aeb4fCCca933346De18) |
+| ARCC | [`0x215D82093892AA24b2901aeb4fcCca933346De18`](https://testnet.arcscan.app/address/0x215D82093892AA24b2901aeb4fcCca933346De18) |
 
 ### Circle (testnet Bridge, Gateway)
 

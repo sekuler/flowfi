@@ -6,7 +6,7 @@ Every contract FlowFi uses on **Arc Mainnet** (chain ID `5042`, explorer [arc.et
 
 | Contract | Address | Notes |
 |---|---|---|
-| FlowFiSplitRouter | [`0x053bd67670f6c85facbdff65721ecfb5a3ef50a6`](https://arc.etherscan.io/address/0x053bd67670f6c85facbdff65721ecfb5a3ef50a6) | Split swaps across up to four sources. Holds no user balances, no fee. [How it works](/technical/swap-routing#flowfisplitrouter) |
+| FlowFiSplitRouter | [`0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6`](https://arc.etherscan.io/address/0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6) | Split swaps across up to four sources. Holds no user balances, no fee. [How it works](/technical/swap-routing#flowfisplitrouter) |
 | FlowFiMultiSend | [`0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761`](https://arc.etherscan.io/address/0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761) | Batch payments. No owner, no fee, holds no funds |
 
 Both are verified on the Arc explorer. Source code is in [`contracts/mainnet/`](https://github.com/sekuler/flowfi/tree/main/contracts/mainnet).
@@ -79,7 +79,7 @@ Market parameters were verified onchain with `idToMarketParams`, and each vault'
 | KyberSwap MetaAggregationRouterV2 | [`0x6131b5fae19ea4f9d964eac0408e4408b66337b5`](https://arc.etherscan.io/address/0x6131b5fae19ea4f9d964eac0408e4408b66337b5) |
 | De¹ router | [`0x6352a56caadc4f1e25cd6c75970fa768a3304e64`](https://arc.etherscan.io/address/0x6352a56caadc4f1e25cd6c75970fa768a3304e64) |
 | Uniswap Universal Router 2.1.2 | [`0x8702463e73f74d0b6765abceb314ef07acb92650`](https://arc.etherscan.io/address/0x8702463e73f74d0b6765abceb314ef07acb92650) |
-| LI.FI Diamond (read from LI.FI's API at runtime; this is the fallback) | [`0xa4072583658fae592a3506a42431cb6316a8d40b`](https://arc.etherscan.io/address/0xa4072583658fae592a3506a42431cb6316a8d40b) |
+| LI.FI Diamond (read from LI.FI's API at runtime; this is the fallback) | [`0xA4072583658Fae592A3506A42431cb6316a8d40b`](https://arc.etherscan.io/address/0xA4072583658Fae592A3506A42431cb6316a8d40b) |
 
 ## Other chains
 
@@ -101,7 +101,7 @@ USDC addresses and CCTP domains for every source chain of the native USDC bridge
 | Linea | 11 | `0x176211869cA2b568f2A7D4EE941E073a821EE1ff` |
 | Codex | 12 | `0xd996633a415985DBd7D6D12f4A4343E31f5037cf` |
 | Sonic | 13 | `0x29219dd400f2Bf60E5a23d13Be72B486D4038894` |
-| World Chain | 14 | `0x79A02482A880bCe3F13E09da970dC34dB4cD24D1` |
+| World Chain | 14 | `0x79A02482A880bCE3F13e09Da970dC34db4CD24d1` |
 | Monad | 15 | `0x754704Bc059F8C67012fEd69BC8A327a5aafb603` |
 | Sei | 16 | `0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392` |
 | XDC | 18 | `0xfA2958CB79b0491CC627c1557F441eF849Ca8eb1` |
