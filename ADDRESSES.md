@@ -17,6 +17,7 @@ Most mainnet features run on Circle, Morpho, Aave and LI.FI contracts that were 
 
 | Contract | Address |
 |---|---|
+| FlowFiSplitRouter *(split swaps for the FlowFi route; holds no user funds, no fee; source in `contracts/mainnet/`)* | [`0x053bd67670f6c85facbdff65721ecfb5a3ef50a6`](https://arc.etherscan.io/address/0x053bd67670f6c85facbdff65721ecfb5a3ef50a6) |
 | FlowFiMultiSend *(batch payments; no owner, holds no funds, no fee; source in `contracts/mainnet/`)* | [`0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761`](https://explorer.arc.io/address/0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761) |
 
 ### Tokens

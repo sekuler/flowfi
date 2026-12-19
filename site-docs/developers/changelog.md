@@ -1,0 +1,42 @@
+# Changelog
+
+What changed on FlowFi, newest first.
+
+## December 2026
+
+- **Earn from another chain.** Deposit USDC from Base, Ethereum or another CCTP chain straight into an Arc Morpho vault with one signature, using Circle's CCTP post-mint actions and Circle's own contracts. [Details](/use/earn-from-another-chain)
+- **FlowFi route.** Best price can now split one swap across KyberSwap, De¹, Uniswap and LI.FI in a single transaction through FlowFiSplitRouter, with the total output checked onchain. [Details](/technical/swap-routing)
+- **Agent API `/v1/swap`.** Agents can get a ready-to-sign, dry-run swap for their own wallet, in addition to quotes.
+- **Agent API.** Best swap price on Arc for AI agents at [agent.flowfi.finance](https://agent.flowfi.finance), paid per request with x402 and settled by Circle's Facilitator Service. [Details](/developers/agent-api)
+- **Any token, rebuilt.** Bridge → Any token and FlowFi Swap now compare routes from LI.FI, Relay and Eco in one list.
+- **Multi-chain portfolio.** Net worth on the Dashboard includes assets and DeFi positions on other chains.
+
+## November 2026
+
+- **Payment requests.** Share a link or QR code that opens Send with your address, token and amount filled in.
+- **Uniswap in Best price.** Quotes now come from KyberSwap, De¹, Uniswap and LI.FI.
+- **Trending on Arc.** A token list on Home that opens Swap with one tap.
+- **Batch payments.** Pay up to 200 addresses in one transaction through FlowFiMultiSend. [Details](/use/send#batch-payment)
+
+## October 2026
+
+- **Aave V4 Forex.** Borrow USDC against EURC on Aave V4.
+- **Send.** Send any token on Arc from the Home card.
+- **Gateway for EURC and cirBTC**, plus Avalanche and World Chain, and sending to Solana.
+- **Circle Bridge Kit and Unified Balance Kit.** Native bridging and Gateway now run on Circle's kits.
+- **USDC from Sui.** Native USDC from Sui to Arc over CCTP V2.
+- **Bitwise Premium RWA vault** in Earn, and side-by-side vault comparison with a detail page for each vault and market.
+- **Aave V4 USDC** in Earn.
+- **EIP-7702 check.** A warning when a connected address is delegated to an unknown contract.
+- **Solana and Bitcoin wallets** for bridging.
+- **De¹** added as a Best price source.
+
+## September 2026
+
+- **EURC vaults** in Earn: Steakhouse Prime and Gauntlet EURC Prime.
+- **Earn & Borrow** on Morpho: curated USDC vaults and borrowing against cirBTC with a 70% safety cap.
+- **Gateway** on Arc Mainnet.
+- **EURC and cirBTC bridging** with Circle's CCTP for non-USDC tokens.
+- **Native USDC bridge** to Arc with Circle's Forwarding Service, so no Arc gas is needed.
+- **Copilot** on Arc Mainnet.
+- **FlowFi on Arc Mainnet.** FlowFi went live on Arc Mainnet in the first days after the network launched on September 16, 2026.

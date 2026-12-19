@@ -26,9 +26,13 @@ Every mainnet feature runs on established, already-live protocols:
 | Earn & Borrow | Morpho vaults and Morpho Blue markets, Aave V4 |
 | Agent API payments | x402, settled by Circle's Facilitator Service |
 
-### A minimal FlowFi contract
+### Minimal FlowFi contracts
 
-FlowFi's only mainnet contract is **FlowFiMultiSend** (`0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761`), used for batch payments. It has no owner, no admin functions and no fee, and it never holds funds: tokens move straight from the sender's wallet to each recipient in the same transaction. The source is in [`contracts/mainnet/`](./contracts/mainnet).
+FlowFi has two contracts on Arc Mainnet, both verified on the explorer.
+
+**FlowFiSplitRouter** (`0x053bd67670f6c85facbdff65721ecfb5a3ef50a6`) runs the FlowFi route: one swap split across up to four allowlisted DEX routers in a single transaction. It pulls input only from the caller, approves each DEX router for exactly its leg and clears the approval, and reverts if the total output is below the user's minimum. It holds no user balances between transactions and takes no fee. The owner can pause new swaps and manage the DEX allowlist, and cannot move user funds.
+
+**FlowFiMultiSend** (`0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761`) is used for batch payments. It has no owner, no admin functions and no fee, and it never holds funds: tokens move straight from the sender's wallet to each recipient in the same transaction. The source is in [`contracts/mainnet/`](./contracts/mainnet).
 
 ### Checked before you sign
 

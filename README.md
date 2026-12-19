@@ -8,7 +8,7 @@
 
 FlowFi is a complete DeFi home for Arc, live on **Arc Mainnet**. Bring USDC, EURC and cirBTC onto Arc with Circle's own infrastructure, keep one balance across six chains with Circle Gateway, swap at the best price across leading liquidity sources, and put your assets to work with Earn & Borrow on Morpho and Aave V4. Every step is signed in your own wallet.
 
-**App:** [flowfi.finance](https://flowfi.finance) · **Agent API:** [agent.flowfi.finance](https://agent.flowfi.finance) · **Technical walkthrough:** [youtu.be/ECRQsVKIiNM](https://youtu.be/ECRQsVKIiNM) · **Demo:** [youtu.be/Icu8qTiYMqw](https://youtu.be/Icu8qTiYMqw) · **Contracts:** [all addresses](./ADDRESSES.md) · **Repo:** [github.com/sekuler/flowfi](https://github.com/sekuler/flowfi)
+**App:** [flowfi.finance](https://flowfi.finance) · **Docs:** [docs.flowfi.finance](https://docs.flowfi.finance) · **Agent API:** [agent.flowfi.finance](https://agent.flowfi.finance) · **Technical walkthrough:** [youtu.be/ECRQsVKIiNM](https://youtu.be/ECRQsVKIiNM) · **Demo:** [youtu.be/Icu8qTiYMqw](https://youtu.be/Icu8qTiYMqw) · **Contracts:** [all addresses](./ADDRESSES.md) · **Repo:** [github.com/sekuler/flowfi](https://github.com/sekuler/flowfi)
 
 - **Certified member of the Circle Alliance Program**
 - **Three independent security audits**, including one by open-source security researchers whose work is supported by Anthropic
@@ -38,7 +38,7 @@ Security is part of every FlowFi feature, not an afterthought.
 - **Independently audited.** FlowFi's code has passed three independent security audits, including one by open-source security researchers whose work is supported by Anthropic.
 - **Your keys, your assets.** Every transaction is signed in the user's own wallet. FlowFi never takes custody and has no signing authority over any user wallet.
 - **Proven infrastructure.** Bridge, swap, Gateway and Earn & Borrow run on established, already-live contracts from Circle, Morpho, Aave, KyberSwap, De¹, Uniswap, LI.FI, Relay and Eco.
-- **A minimal FlowFi contract.** Batch payments go through FlowFiMultiSend, FlowFi's own contract. It has no owner, charges no fee and never holds funds: tokens move straight from the sender's wallet to each recipient.
+- **Minimal FlowFi contracts.** FlowFiSplitRouter splits one swap across several sources in a single transaction and checks the total output onchain; FlowFiMultiSend sends batch payments. Neither charges a fee or holds user funds between transactions.
 - **Checked before you sign.** Swap output is verified onchain, batch payments and borrows are simulated before the wallet opens, and new borrows are capped at 70% LTV, well below the 86% liquidation threshold.
 - **Wallet protection.** When a wallet connects, FlowFi warns if the address has an EIP-7702 delegation to an unknown contract.
 - **Hardened backend.** API keys live only on the server, every endpoint is rate-limited, RPC and explorer queries go through strict allowlists, and the site ships with a Content Security Policy and HSTS.
@@ -86,6 +86,7 @@ The net-worth chart and 7-day change are drawn from daily snapshots saved in the
 
 | Contract | Address |
 |---|---|
+| FlowFiSplitRouter *(FlowFi's own; split swaps, no fee, holds no user funds; source in [`contracts/mainnet/`](./contracts/mainnet))* | `0x053bd67670f6c85facbdff65721ecfb5a3ef50a6` |
 | FlowFiMultiSend *(FlowFi's own; no owner, no fee, holds no funds; source in [`contracts/mainnet/`](./contracts/mainnet))* | `0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761` |
 | USDC (ERC-20 interface, 6 decimals) | `0x3600000000000000000000000000000000000000` |
 | EURC *(Circle-official)* | `0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1` |

@@ -14,7 +14,7 @@ import tseslint from "typescript-eslint";
 // cleanup first. Tighten this gradually, file by file, as things get
 // touched — not all at once.
 export default tseslint.config(
-  { ignores: ["dist", "node_modules", "contracts", "test"] },
+  { ignores: ["dist", "node_modules", "contracts", "test", "site-docs"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],
