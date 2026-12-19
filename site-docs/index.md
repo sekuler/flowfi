@@ -1,5 +1,6 @@
 ---
 title: FlowFi Docs
+titleTemplate: false
 layout: doc
 pageClass: ff-home-page
 aside: false
