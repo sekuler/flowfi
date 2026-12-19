@@ -545,7 +545,12 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
   const sumOf = (a: "USDC" | "EURC") => positions.filter((v) => v.asset === a).reduce((t, v) => t + u6(vaults[v.key].assets), 0);
   const yearlyOf = (a: "USDC" | "EURC") => positions.filter((v) => v.asset === a).reduce((t, v) => t + u6(vaults[v.key].assets) * (apy[v.key] ?? 0), 0);
   const both = (fn: (a: "USDC" | "EURC") => number, sign = "") => {
-    const parts = [["USDC", "$"], ["EURC", "€"]].filter(([a]) => positions.some((v) => v.asset === a)).map(([a, c]) => `${sign}${c}${usd(fn(a as "USDC" | "EURC"))}`);
+    // The sign follows the rounded value: a negative APY shows "-$0.05", never "+$-0.05", and a value
+    // that rounds to zero shows "$0.00" with no sign.
+    const parts = [["USDC", "$"], ["EURC", "€"]].filter(([a]) => positions.some((v) => v.asset === a)).map(([a, c]) => {
+      const r = Math.round(fn(a as "USDC" | "EURC") * 100) / 100;
+      return `${r < 0 ? "-" : r > 0 ? sign : ""}${c}${usd(Math.abs(r))}`;
+    });
     return parts.length ? parts.join(" + ") : "$0.00";
   };
   const singleCur = new Set(positions.map((v) => v.asset)).size === 1;

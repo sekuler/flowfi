@@ -30,7 +30,7 @@ FlowFi is a complete DeFi home for Arc, live on **Arc Mainnet**. Bring USDC, EUR
 | **Circle Bridge Kit** | Native USDC, EURC and cirBTC to Arc. With Circle's Forwarding Service, Circle completes the mint on Arc, so no Arc gas is needed |
 | **USDC from Sui** | Native USDC from Sui to Arc over CCTP V2: burned on Sui, minted on Arc with Circle's attestation |
 | **Circle Gateway** | One balance for USDC, EURC and cirBTC across Arc, Base, Ethereum, Arbitrum, Avalanche and World Chain, sendable to any of them (and to Solana) in seconds. Built on Circle's Unified Balance Kit |
-| **Swap** | Best price on Arc across KyberSwap, De¹, Uniswap and LI.FI, with the output checked onchain before you sign. FlowFi Swap takes any token across chains, with routes from LI.FI, Relay and Eco |
+| **Swap** | Best price on Arc across FlowFi's own split router, KyberSwap, De¹, Uniswap and LI.FI, with the output checked onchain before you sign. FlowFi Swap takes any token across chains, with routes from LI.FI, Relay and Eco |
 | **Earn & Borrow** | Curated Morpho vaults and the Aave V4 USDC market, compared side by side; borrow USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 |
 | **Send & batch payments** | Send any token on Arc, or pay many addresses at once in a single transaction |
 | **Multi-chain portfolio** | FlowFi shows your net worth on Arc and other chains, including DeFi positions |
@@ -70,7 +70,7 @@ Full details are in [`SECURITY.md`](./SECURITY.md).
 | **Bridge: EURC & cirBTC** | Circle Bridge Kit: native burn-and-mint, no wrapped tokens. EURC from Ethereum, Base and Avalanche; cirBTC from Ethereum |
 | **Bridge: USDC from Sui** | Native USDC from Sui to Arc over CCTP V2: `deposit_for_burn` on Sui, `receiveMessage` on Arc with Circle's attestation |
 | **Bridge: Any token** | Any asset onto or off Arc, with routes from LI.FI, Relay and Eco compared in one list. Supports EVM wallets plus Solana and Bitcoin wallets (Backpack, Phantom, Xverse) |
-| **Swap** | Best price on Arc: quotes from KyberSwap, De¹, Uniswap and LI.FI are compared and the best output is picked, checked onchain before signing. FlowFi Swap handles any token across chains, with routes from LI.FI, Relay and Eco compared in one list |
+| **Swap** | Best price on Arc: quotes from FlowFi's own split router (FlowFiSplitRouter), KyberSwap, De¹, Uniswap and LI.FI are compared and the best output is picked, checked onchain before signing. FlowFi Swap handles any token across chains, with routes from LI.FI, Relay and Eco compared in one list |
 | **Earn** | USDC: Morpho vaults (Bitwise Premium RWA, Galaxy, Keyrock Prime) and the Aave V4 USDC market. EURC: Morpho vaults (Steakhouse Prime, Gauntlet EURC Prime). Live APY, deposits and withdrawable amount, compared side by side |
 | **Borrow** | Borrow USDC or EURC against cirBTC on Morpho Blue markets on Arc. Markets liquidate at 86% LTV; FlowFi caps new borrows and collateral withdrawals at 70% and shows live LTV, liquidation price and borrow rate. Every call is simulated before the wallet opens. USDC can also be borrowed against EURC on the Aave V4 Forex market, with a live health factor |
 | **Gateway** | One balance for USDC, EURC and cirBTC. Deposit on Arc, Base, Ethereum, Arbitrum, Avalanche or World Chain, then Send or Withdraw to any of them (or to Solana) in seconds with Circle's Forwarding Service, so no gas is needed on the destination. Built on Circle's Unified Balance Kit |
@@ -189,9 +189,9 @@ flowchart TD
 | Screen | Preview |
 |---|---|
 | **Landing**<br>Connect a wallet or explore first | ![Landing](./screenshots/1-Landing.jpg) |
-| **Home**<br>Net worth, assets, Copilot, recent activity | ![Home](./screenshots/2-Home.jpg) |
+| **Home**<br>Net worth, assets, quick actions and recent activity | ![Home](./screenshots/2-Home.jpg) |
 | **Bridge**<br>Native USDC, EURC & cirBTC via Circle Bridge Kit, USDC from Sui, any token with routes from LI.FI, Relay and Eco | ![Bridge](./screenshots/3-Bridge.jpg) |
-| **Swap**<br>Best price across KyberSwap, De¹, Uniswap and LI.FI, plus FlowFi Swap for any token | ![Swap](./screenshots/4-Swap.jpg) |
+| **Swap**<br>Best price across FlowFi's own split router, KyberSwap, De¹, Uniswap and LI.FI, plus FlowFi Swap for any token | ![Swap](./screenshots/4-Swap.jpg) |
 | **Earn & Borrow**<br>Morpho vaults and Aave V4, borrow against cirBTC | ![Earn & Borrow](./screenshots/5-earn-borrow.jpg) |
 | **Gateway**<br>One balance for USDC, EURC and cirBTC across six chains | ![Gateway](./screenshots/7-gateway.jpg) |
 | **Dashboard**<br>Net worth, portfolio split, activity mix | ![Dashboard](./screenshots/8-dashboard.jpg) |

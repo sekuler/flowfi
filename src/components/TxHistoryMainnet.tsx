@@ -143,7 +143,7 @@ export default function TxHistoryMainnet({ address }: { address: string }) {
             const st = status(tx.status);
             return (
               <div key={tx.hash} className="ffh2-row"
-                style={{ display: "grid", gridTemplateColumns: isMobile ? "auto minmax(0, 1fr) auto" : "auto minmax(0, 1fr) 140px 110px 90px auto", alignItems: "center", gap: isMobile ? 12 : 18, padding: isMobile ? "0.9rem 1rem" : "1rem 1.4rem", borderTop: i ? `1px solid ${T.line}` : "none" }}>
+                style={{ display: "grid", gridTemplateColumns: isMobile ? "auto minmax(0, 1fr) auto" : "auto minmax(0, 1fr) minmax(140px, max-content) 110px 90px auto", alignItems: "center", gap: isMobile ? 12 : 18, padding: isMobile ? "0.9rem 1rem" : "1rem 1.4rem", borderTop: i ? `1px solid ${T.line}` : "none" }}>
                 <DirIcon label={meta.label} tone={amt?.tone ?? null} color={meta.color} />
                 <span style={{ minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: isMobile ? 15 : 18, color: T.ink, fontWeight: 500, lineHeight: 1.35 }}>{describeTx(tx, address, "mainnet", diamond)}</span>
