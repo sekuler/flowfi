@@ -53,3 +53,11 @@
 .dark .vp-doc .mermaid svg {
   filter: invert(0.9) hue-rotate(180deg);
 }
+
+/* Home hero visual: on narrow screens keep the partner row clear of the title. */
+@media (max-width: 959px) {
+  .VPHero .image {
+    margin-top: -40px !important;
+    margin-bottom: 16px !important;
+  }
+}
