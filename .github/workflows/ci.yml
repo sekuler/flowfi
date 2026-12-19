@@ -29,6 +29,33 @@ jobs:
       - name: Check contracts compile cleanly
         run: forge build --sizes
 
+  mainnet-contracts:
+    name: Mainnet contract tests (Foundry)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      # Pinned: each mainnet contract is tested with the OpenZeppelin version that matches
+      # its deployed bytecode on Arc Mainnet (see foundry.toml).
+      - name: Install dependencies
+        run: |
+          git clone -q --depth 1 --branch v1.18.0 https://github.com/foundry-rs/forge-std lib/forge-std
+          git clone -q --depth 1 --branch v5.7.0 https://github.com/OpenZeppelin/openzeppelin-contracts lib/oz-5.7.0
+          git clone -q --depth 1 --branch v5.4.0 https://github.com/OpenZeppelin/openzeppelin-contracts lib/oz-5.4.0
+
+      - name: FlowFiSplitRouter tests
+        run: forge test -vv
+        env:
+          FOUNDRY_PROFILE: router
+
+      - name: FlowFiMultiSend tests
+        run: forge test -vv
+        env:
+          FOUNDRY_PROFILE: multisend
+
   frontend:
     name: Frontend type-check
     runs-on: ubuntu-latest
