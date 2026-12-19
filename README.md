@@ -1,21 +1,29 @@
 # FlowFi
 
 <p align="center">
-  <img src="./docs/flowfi-arc.gif" alt="FlowFi on Arc: bridge, swap, earn" width="480" />
+  <img src="./.github/assets/flowfi-arc.gif" alt="FlowFi on Arc: bridge, swap, earn" width="480" />
+</p>
+
+<p align="center">
+  <a href="https://flowfi.finance"><img alt="Live on Arc Mainnet" src="https://img.shields.io/badge/Arc_Mainnet-live-22C55E?style=flat-square" /></a>
+  <a href="https://docs.flowfi.finance"><img alt="Docs" src="https://img.shields.io/badge/docs-docs.flowfi.finance-3D5AF1?style=flat-square" /></a>
+  <a href="https://agent.flowfi.finance"><img alt="Agent API" src="https://img.shields.io/badge/Agent_API-x402-6A85FF?style=flat-square" /></a>
+  <img alt="Circle Alliance member" src="https://img.shields.io/badge/Circle_Alliance-member-0B1437?style=flat-square" />
+  <a href="https://github.com/sekuler/flowfi/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/sekuler/flowfi/actions/workflows/ci.yml/badge.svg" /></a>
+  <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-8A92B4?style=flat-square" /></a>
 </p>
 
 **Your stablecoins and BTC on Arc, all in one flow.**
 
 FlowFi is a complete DeFi home for Arc, live on **Arc Mainnet**. Bring USDC, EURC and cirBTC onto Arc with Circle's own infrastructure, keep one balance across six chains with Circle Gateway, swap at the best price across leading liquidity sources, and put your assets to work with Earn & Borrow on Morpho and Aave V4. Every step is signed in your own wallet.
 
-**App:** [flowfi.finance](https://flowfi.finance) · **Docs:** [docs.flowfi.finance](https://docs.flowfi.finance) · **Agent API:** [agent.flowfi.finance](https://agent.flowfi.finance) · **Technical walkthrough:** [youtu.be/ECRQsVKIiNM](https://youtu.be/ECRQsVKIiNM) · **Demo:** [youtu.be/Icu8qTiYMqw](https://youtu.be/Icu8qTiYMqw) · **Contracts:** [all addresses](./ADDRESSES.md) · **Repo:** [github.com/sekuler/flowfi](https://github.com/sekuler/flowfi)
+**App:** [flowfi.finance](https://flowfi.finance) · **Docs:** [docs.flowfi.finance](https://docs.flowfi.finance) · **Agent API:** [agent.flowfi.finance](https://agent.flowfi.finance) · **Technical walkthrough:** [youtu.be/ECRQsVKIiNM](https://youtu.be/ECRQsVKIiNM) · **Demo:** [youtu.be/Icu8qTiYMqw](https://youtu.be/Icu8qTiYMqw) · **Contracts:** [all addresses](./ADDRESSES.md)
 
 - **Certified member of the Circle Alliance Program**
 - **Three independent security audits**, including one by open-source security researchers whose work is supported by Anthropic
 - **Self-custodial by design:** FlowFi never holds your assets or your keys
 - Built and maintained by the **FlowFi team**
 
-[![CI](https://github.com/sekuler/flowfi/actions/workflows/ci.yml/badge.svg)](https://github.com/sekuler/flowfi/actions/workflows/ci.yml)
 
 | | |
 |---|---|

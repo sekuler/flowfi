@@ -4,7 +4,9 @@ test = "test"
 out = "out"
 libs = ["lib"]
 # contracts/mainnet uses solc 0.8.24 + OpenZeppelin, so it is built outside this suite.
-skip = ["*/mainnet/*"]
+# contracts/tools holds off-chain helpers (RouteSimulator, solc 0.8.28) that the app
+# runs through eth_call state overrides; they are never deployed, so they are built separately too.
+skip = ["*/mainnet/*", "*/tools/*"]
 solc = "0.8.19"
 # Was false — meaning every contract in this repo has only ever been
 # *tested* unoptimized, while (per SECURITY.md) the actually-deployed
