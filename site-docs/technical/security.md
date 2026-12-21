@@ -42,7 +42,7 @@ FlowFi has two contracts on Arc Mainnet. Both are verified on the explorer, and 
 
 ## Continuous checks
 
-- CI runs the contract tests, a type-check, lint and build on every push and pull request.
+- CI runs the contract tests (unit, fuzz and invariant), the FlowFi route's unit tests, a type-check, lint and build on every push and pull request.
 - CodeQL code scanning, secret scanning and Dependabot alerts are enabled on the repository.
 
 ## Reporting a vulnerability

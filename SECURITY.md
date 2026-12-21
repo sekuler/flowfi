@@ -56,7 +56,7 @@ When a wallet connects, FlowFi checks whether the address has an EIP-7702 delega
 
 ### Continuous security checks
 
-- CI ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs the contract tests, a frontend type-check, lint and build on every push and pull request to `main`.
+- CI ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs the contract tests (unit, fuzz and invariant), the FlowFi route's unit tests, a frontend type-check, lint and build on every push and pull request to `main`.
 - CodeQL code scanning, secret scanning and Dependabot alerts are enabled on the repository.
 
 ## Contract ownership

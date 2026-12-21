@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Invariant tests for FlowFiSplitRouter and FlowFiMultiSend: long random sequences of swaps, batches, owner changes, attacker calls and direct transfers, checked after every call.
+- Unit tests for the FlowFi route (Best price): leg calldata checks, the router transaction, the onchain simulation, and that the Agent API runs the same code. CI runs them on every push (`npm test`).
+
 ## [1.1.0] - 2026-12-20
 
 ### Added

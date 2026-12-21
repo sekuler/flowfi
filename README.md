@@ -52,7 +52,7 @@ Security is part of every FlowFi feature, not an afterthought.
 - **Checked before you sign.** Swap output is verified onchain, batch payments and borrows are simulated before the wallet opens, and new borrows are capped at 70% LTV, well below the 86% liquidation threshold.
 - **Wallet protection.** When a wallet connects, FlowFi warns if the address has an EIP-7702 delegation to an unknown contract.
 - **Hardened backend.** API keys live only on the server, every endpoint is rate-limited, RPC and explorer queries go through strict allowlists, and the site ships with a Content Security Policy and HSTS.
-- **Continuous checks.** CI runs the mainnet and testnet contract tests, type-check, lint and build on every push; CodeQL code scanning, secret scanning and Dependabot alerts are enabled on the repository.
+- **Continuous checks.** CI runs the mainnet and testnet contract tests (unit, fuzz and invariant), the FlowFi route's unit tests, type-check, lint and build on every push; CodeQL code scanning, secret scanning and Dependabot alerts are enabled on the repository.
 
 Full details are in [`SECURITY.md`](./SECURITY.md).
 
@@ -277,6 +277,8 @@ FlowFi started on Arc Testnet with its own contracts (Token Launch, Liquidity Po
 CI ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) runs every suite below, plus a frontend type-check, lint and build, on every push and pull request to `main`.
 
 - **Mainnet contracts** (`test/mainnet/`): FlowFiSplitRouter and FlowFiMultiSend, each compiled with the exact compiler, EVM version and OpenZeppelin version of its verified Arc Mainnet deployment. Covers access control, every revert path, Approve and Transfer leg modes, reentrancy, non-standard tokens and fuzzed split swaps and batches.
+- **Invariant tests** (`test/mainnet/**/*.invariant.t.sol`): long random sequences of swaps, batches, owner changes, attacker calls and direct transfers, checked after every call. FlowFiSplitRouter never keeps any part of a swap or leaves an approval behind, pays exactly what it reports and at least the minimum, never takes more than the input, never runs while paused or through a target that isn't allowlisted, and only the owner can administer it. FlowFiMultiSend moves exactly the batched amounts from the caller and keeps nothing.
+- **FlowFi route** (`src/components/flowfiRouteCore.test.ts`): how a Best price quote becomes one router transaction. Each source's calldata is accepted only for its own router with no native value, leg budgets add up to the input, Uniswap legs always sweep unused input back, the minimum is set on what the router receives, and the onchain simulation drops any route that leaves funds behind or pays less than reported. Also checks that the Agent API runs the same code.
 - **Testnet contracts** (`test/`): the original Token Launch, Liquidity Pools and Swap contracts.
 
 ```bash
@@ -286,9 +288,10 @@ git clone --depth 1 --branch v1.18.0 https://github.com/foundry-rs/forge-std lib
 git clone --depth 1 --branch v5.7.0 https://github.com/OpenZeppelin/openzeppelin-contracts lib/oz-5.7.0
 git clone --depth 1 --branch v5.4.0 https://github.com/OpenZeppelin/openzeppelin-contracts lib/oz-5.4.0
 
-FOUNDRY_PROFILE=router forge test      # FlowFiSplitRouter
-FOUNDRY_PROFILE=multisend forge test   # FlowFiMultiSend
+FOUNDRY_PROFILE=router forge test      # FlowFiSplitRouter (unit, fuzz and invariant)
+FOUNDRY_PROFILE=multisend forge test   # FlowFiMultiSend (unit, fuzz and invariant)
 forge test                             # testnet contracts
+npm test                               # FlowFi route
 ```
 
 ---

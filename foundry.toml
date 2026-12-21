@@ -58,6 +58,14 @@ remappings = [
 [profile.router.fuzz]
 runs = 1000
 
+# FlowFiSplitRouter.invariant.t.sol: random sequences of swaps, owner changes, attacker calls and
+# direct transfers to the router, checked after every call. A reverting call is a normal outcome
+# there (the handler records whether it should have reverted), so reverts don't fail the run.
+[profile.router.invariant]
+runs = 256
+depth = 100
+fail_on_revert = false
+
 [profile.multisend]
 src = "contracts/mainnet"
 test = "test/mainnet/multisend"
@@ -77,3 +85,9 @@ remappings = [
 
 [profile.multisend.fuzz]
 runs = 1000
+
+# FlowFiMultiSend.invariant.t.sol: random valid and invalid batches and direct transfers.
+[profile.multisend.invariant]
+runs = 256
+depth = 100
+fail_on_revert = false
