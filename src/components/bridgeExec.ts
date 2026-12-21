@@ -6,18 +6,22 @@ import { BitcoinProvider } from "@lifi/sdk-provider-bitcoin";
 import { getSolanaWallet, bitcoinWalletClient } from "./multiWallets";
 import { trackLifiRoute } from "../txTracking";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
+import { APPROVE_SELECTOR, classifyRelayTx, parseRelayChains, type RelayChainInfo, type RelayRequest } from "./relaySafety";
 
 // Sends the route picked in FlowFi's own bridge list (AnyRouteBridge).
 // Safety: every transaction must go to a contract the source itself publishes for that chain
 // (LI.FI's diamond, Relay's router/approval/depository contracts). Anything else is stopped before the wallet sees it.
+// One exception for Relay: a same-chain wrap/unwrap of the native token goes straight to the wrapped-native contract
+// Relay lists for that chain, and only as an exact deposit()/withdraw(amount) (relaySafety.ts).
 // Token approvals are checked the same way: the token must be the one being sent and the spender a known contract.
 
 export type ChainMeta = { id: number; name: string; chainType?: string; metamask?: { chainId?: string; chainName?: string; nativeCurrency?: { name: string; symbol: string; decimals: number }; rpcUrls?: string[]; blockExplorerUrls?: string[] } };
 export type ExecUpdate = { text: string; hash?: string; explorer?: string };
 
-const APPROVE_SELECTOR = "0x095ea7b3";
 const lc = (s: string) => s.toLowerCase();
-const SAFETY_STOP = "This route didn't pass our safety check. Nothing was sent. Please pick another route.";
+// Routes that fail these checks are already left out of the route list (lifiRouteAllowed, relayQuoteAllowed,
+// ecoQuoteAllowed), so this only shows if a quote changed between listing and sending.
+const SAFETY_STOP = "This route isn't available right now, so nothing was sent. Please pick another route.";
 
 function rpcUrl(chain?: ChainMeta) {
   if (chain?.id === ARC_MAINNET_CHAIN_ID) return `${window.location.origin}/api/rpc-proxy?network=mainnet`;
@@ -38,25 +42,24 @@ function loadLifiDiamonds(): Promise<Set<string>> {
   return lifiDiamonds;
 }
 
-let relayChains: Promise<Map<number, Set<string>>> | null = null;
-function collectAddresses(v: unknown, out: Set<string>) {
-  if (typeof v === "string") { if (/^0x[0-9a-fA-F]{40}$/.test(v)) out.add(lc(v)); return; }
-  if (Array.isArray(v)) { v.forEach((x) => collectAddresses(x, out)); return; }
-  if (v && typeof v === "object") Object.values(v).forEach((x) => collectAddresses(x, out));
+// Route list check (before a LI.FI route is shown): every EVM approval the route will ask for must go to LI.FI's
+// diamond, the same rule runLifi enforces when sending. If LI.FI's chain list can't be loaded right now the route is
+// still shown, and runLifi checks it before anything is sent.
+export async function lifiRouteAllowed(route: { steps?: { estimate?: { approvalAddress?: string } }[] }): Promise<boolean> {
+  const diamonds = await loadLifiDiamonds();
+  if (!diamonds.size) return true;
+  return (route.steps ?? []).every((st) => {
+    const a = st.estimate?.approvalAddress ?? "";
+    return !/^0x[0-9a-fA-F]{40}$/.test(a) || diamonds.has(lc(a));
+  });
 }
-// Relay's own chain list: its contracts (router, approval proxy, receiver, ...), depository and solver addresses per chain.
-function loadRelayContracts(): Promise<Map<number, Set<string>>> {
-  relayChains ??= fetch("/api/relay/chains").then((r) => r.json()).then((d) => {
-    const m = new Map<number, Set<string>>();
-    for (const c of d?.chains ?? []) {
-      const s = new Set<string>();
-      collectAddresses(c?.contracts, s);
-      collectAddresses(c?.protocol, s);
-      collectAddresses(c?.solverAddresses, s);
-      m.set(Number(c?.id), s);
-    }
-    return m;
-  }).catch(() => { relayChains = null; return new Map<number, Set<string>>(); });
+
+let relayChains: Promise<Map<number, RelayChainInfo>> | null = null;
+// Relay's own chain list: its contracts (router, approval proxy, receiver, ...), depository and solver addresses,
+// and the wrapped native token, per chain.
+function loadRelayChains(): Promise<Map<number, RelayChainInfo>> {
+  relayChains ??= fetch("/api/relay/chains").then((r) => r.json()).then(parseRelayChains)
+    .catch(() => { relayChains = null; return new Map<number, RelayChainInfo>(); });
   return relayChains;
 }
 
@@ -171,6 +174,31 @@ export async function runLifi(route: Route, evm: { provider: EIP1193Provider; ad
 type RelayItem = { status?: string; data?: { to?: string; data?: string; value?: string; chainId?: number }; check?: { endpoint?: string } };
 type RelayStep = { id?: string; kind?: string; items?: RelayItem[]; data?: RelayItem["data"]; status?: string; check?: RelayItem["check"] };
 
+// Newer responses put the transaction on the step itself, older ones inside items[].
+function relayItems(step: RelayStep): RelayItem[] {
+  return step.items ?? (step.data ? [{ status: step.status, data: step.data, check: step.check }] : []);
+}
+
+// Route list check (before the Relay route is shown): every transaction in the quote must pass the same check
+// runRelay applies when sending. Routes needing a step FlowFi can't send (e.g. a signature) are left out too.
+// If Relay's chain list can't be loaded right now the route is still shown, and runRelay checks it before sending.
+export async function relayQuoteAllowed(quote: { steps?: RelayStep[] }, req: RelayRequest): Promise<boolean> {
+  const known = await loadRelayChains();
+  if (!known.size) return true;
+  for (const step of quote.steps ?? []) {
+    for (const item of relayItems(step)) {
+      if (item.status === "complete") continue;
+      if (step.kind !== "transaction" || !item.data?.to || !item.data.chainId) return false;
+      const { to, data = "0x", value = "0", chainId } = item.data;
+      if (!classifyRelayTx({ to, data, value, chainId }, known.get(chainId), req)) {
+        console.info("[FlowFi] Relay route left out by the safety check", { chainId, to, selector: data.slice(0, 10) });
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 export async function freshRelayQuote(body: Record<string, unknown>) {
   const r = await fetch("/api/relay/quote/v3", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const d = await r.json().catch(() => null);
@@ -178,51 +206,54 @@ export async function freshRelayQuote(body: Record<string, unknown>) {
   return d as { steps: RelayStep[]; details?: { currencyOut?: { amount?: string } } };
 }
 
-// Returns true once Relay confirms delivery; false when Relay gives no status to follow.
-export async function runRelay(quote: { steps: RelayStep[] }, fromToken: string, provider: EIP1193Provider, address: string, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void): Promise<boolean> {
-  const known = await loadRelayContracts();
+// Returns true once Relay confirms delivery (or a same-chain wrap/unwrap is confirmed onchain); false when there is
+// no status to follow.
+export async function runRelay(quote: { steps: RelayStep[] }, req: RelayRequest, provider: EIP1193Provider, address: string, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void): Promise<boolean> {
+  const known = await loadRelayChains();
   const byId = new Map(chains.map((c) => [c.id, c]));
   let statusEndpoint: string | undefined;
   let lastHash: string | undefined;
   let lastChain: ChainMeta | undefined;
+  let wrapConfirmed = false;
 
   for (const step of quote.steps) {
-    // Newer responses put the transaction on the step itself, older ones inside items[].
-    const items: RelayItem[] = step.items ?? (step.data ? [{ status: step.status, data: step.data, check: step.check }] : []);
-    for (const item of items) {
+    for (const item of relayItems(step)) {
       if (item.status === "complete") continue;
       if (step.kind !== "transaction" || !item.data?.to || !item.data.chainId) throw new Error("This Relay route needs a signature step FlowFi doesn't support yet. Pick another route.");
       const { to, data = "0x", value = "0", chainId } = item.data;
-      const allowed = known.get(chainId);
-      if (!allowed?.size) throw new Error(SAFETY_STOP);
-      const isApprove = data.toLowerCase().startsWith(APPROVE_SELECTOR);
-      if (isApprove) {
-        const spender = `0x${data.toLowerCase().slice(34, 74)}`;
-        if (lc(to) !== lc(fromToken) || !allowed.has(spender)) throw new Error(SAFETY_STOP);
-      } else if (!allowed.has(lc(to))) {
+      const kind = classifyRelayTx({ to, data, value, chainId }, known.get(chainId), req);
+      if (!kind) {
+        // Shown in the browser console so a blocked route can be diagnosed from a screenshot of it.
+        console.warn("[FlowFi] Relay transaction blocked by the safety check", { chainId, to, selector: data.slice(0, 10) });
         throw new Error(SAFETY_STOP);
       }
+      const isApprove = kind === "approve";
+      const isWrap = kind === "wrap" || kind === "unwrap";
 
       const chain = byId.get(chainId);
       if (!chain) throw new Error("Unknown chain in the Relay route.");
       await switchTo(provider, chain);
-      onUpdate({ text: isApprove ? "Approve the token in your wallet..." : "Confirm the transfer in your wallet..." });
+      onUpdate({ text: isApprove ? "Approve the token in your wallet..." : isWrap ? `Confirm the ${kind} in your wallet...` : "Confirm the transfer in your wallet..." });
       const hash = await walletFor(provider, address).sendTransaction({
         chain: null, account: address as `0x${string}`,
         to: to as `0x${string}`, data: data as `0x${string}`, value: BigInt(value),
       });
       lastHash = hash; lastChain = chain;
-      onUpdate({ text: isApprove ? "Approving..." : "Sending...", hash, explorer: explorerTx(chain, hash) });
+      onUpdate({ text: isApprove ? "Approving..." : isWrap ? (kind === "wrap" ? "Wrapping..." : "Unwrapping...") : "Sending...", hash, explorer: explorerTx(chain, hash) });
       // Every RPC LI.FI lists for this chain, with fallback (Arc: FlowFi's own proxy).
       const rpcs = chain.id === ARC_MAINNET_CHAIN_ID ? [rpcUrl(chain)!] : (chain.metamask?.rpcUrls ?? []);
       if (rpcs.length) {
         const r = await createPublicClient({ transport: fallback(rpcs.map((u) => http(u))) }).waitForTransactionReceipt({ hash, timeout: 180_000 }).catch(() => null);
         if (r?.status === "reverted") throw new Error("The transaction reverted. Nothing was sent.");
+        // A wrap/unwrap is done the moment it is mined: there is nothing for Relay to deliver.
+        if (isWrap && r?.status === "success") wrapConfirmed = true;
       }
+      if (isWrap) continue;
       if (item.check?.endpoint) statusEndpoint = item.check.endpoint;
     }
   }
 
+  if (wrapConfirmed && !statusEndpoint) return true;
   // Follow the transfer until Relay says it's delivered (or failed), up to 15 minutes.
   if (!statusEndpoint) return false;
   const done = { text: "Waiting for the funds to arrive...", hash: lastHash, explorer: lastHash ? explorerTx(lastChain, lastHash) : undefined };
@@ -312,18 +343,34 @@ export async function estimateEcoGas(q: EcoQuote, req: EcoRequest, chain: ChainM
   return gas * (await pc.getGasPrice());
 }
 
-// Returns true once Eco reports the intent filled; false when there's no intent to follow.
-export async function runEco(q: EcoQuote, req: EcoRequest, provider: EIP1193Provider, address: string, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void): Promise<boolean> {
+// The quote must be exactly what was asked (chains, tokens, amount, wallets), the transaction must go to Eco's Portal,
+// and the only token it may take is the one being sent.
+function ecoQuoteOk(q: EcoQuote, req: EcoRequest, portal: string | undefined): boolean {
   const tx = q.execution?.transaction;
-  const portal = (await loadEcoPortals()).get(req.fromChainId);
-  // The quote must be exactly what was asked (chains, tokens, amount, wallets) and the transaction must go to Eco's Portal.
   const ok = !!tx && !!portal && tx.type === "evm" && tx.chainId === req.fromChainId && !!tx.to && lc(tx.to) === portal && !!tx.data
     && q.source?.chainId === req.fromChainId && lc(q.source?.token ?? "") === lc(req.fromToken) && q.source?.amount === req.amount
     && lc(q.source?.funder ?? "") === lc(req.funder)
     && q.destination?.chainId === req.toChainId && lc(q.destination?.token ?? "") === lc(req.toToken) && lc(q.destination?.recipient ?? "") === lc(req.recipient);
-  if (!ok || !tx?.to || !tx.data) throw new Error(SAFETY_STOP);
   const rewardTokens = q.execution?.intent?.reward?.tokens ?? [];
-  if (rewardTokens.some((t) => lc(t.token) !== lc(req.fromToken))) throw new Error(SAFETY_STOP);
+  return ok && !rewardTokens.some((t) => lc(t.token) !== lc(req.fromToken));
+}
+
+// Route list check (before the Eco route is shown): the same rule runEco enforces when sending. If Eco's chain list
+// can't be loaded right now the route is still shown, and runEco checks it before anything is sent.
+export async function ecoQuoteAllowed(q: EcoQuote, req: EcoRequest): Promise<boolean> {
+  const portals = await loadEcoPortals();
+  if (!portals.size) return true;
+  const ok = ecoQuoteOk(q, req, portals.get(req.fromChainId));
+  if (!ok) console.info("[FlowFi] Eco route left out by the safety check", { chainId: req.fromChainId, to: q.execution?.transaction?.to });
+  return ok;
+}
+
+// Returns true once Eco reports the intent filled; false when there's no intent to follow.
+export async function runEco(q: EcoQuote, req: EcoRequest, provider: EIP1193Provider, address: string, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void): Promise<boolean> {
+  const tx = q.execution?.transaction;
+  const portal = (await loadEcoPortals()).get(req.fromChainId);
+  if (!ecoQuoteOk(q, req, portal) || !tx?.to || !tx.data) throw new Error(SAFETY_STOP);
+  const rewardTokens = q.execution?.intent?.reward?.tokens ?? [];
 
   const byId = new Map(chains.map((c) => [c.id, c]));
   const chain = byId.get(req.fromChainId);

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Swap / Bridge: routes from LI.FI, Relay and Eco are now checked when the route list is built, with the same rules used before sending. A route that wouldn't pass is simply not shown, instead of stopping after the user picks it. The message for the rare case where a quote changes between listing and sending now reads "This route isn't available right now, so nothing was sent."
+
+### Fixed
+
+- Swap / Bridge: wrapping and unwrapping the native token on the same chain through Relay (for example ETH → WETH on Ethereum) no longer stops at the safety check. Relay sends these straight to the chain's wrapped-native contract; FlowFi now accepts that call only as an exact deposit or withdraw of the amount being sent, on the wrapped-native token Relay itself lists for that chain.
+
 ## [1.1.1] - 2026-12-21
 
 ### Security

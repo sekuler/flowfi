@@ -6,7 +6,7 @@ import { useIsMobile } from "../useIsMobile";
 import { TOKEN_LOGO } from "./TokenIcon";
 import FlowFiMark from "./FlowFiMark";
 import type { Route } from "@lifi/sdk";
-import { runLifi, runRelay, freshRelayQuote, runEco, freshEcoQuote, ecoBody, estimateEcoGas, type ChainMeta, type ExecUpdate, type EcoRequest, type EcoQuote } from "./bridgeExec";
+import { runLifi, runRelay, freshRelayQuote, runEco, freshEcoQuote, ecoBody, estimateEcoGas, lifiRouteAllowed, relayQuoteAllowed, ecoQuoteAllowed, type ChainMeta, type ExecUpdate, type EcoRequest, type EcoQuote } from "./bridgeExec";
 import { useSolanaWallet, useBitcoinWallet, listSolanaWallets, listBitcoinWallets, connectSolana, connectBitcoin, disconnectSolana, disconnectBitcoin, type WalletOption } from "./multiWallets";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 import { flowfiRouteQuote, runFlowfiRoute, type FlowfiRouteQuote } from "./flowfiRoute";
@@ -84,7 +84,7 @@ const num = (v: unknown): number | undefined => {
   return Number.isFinite(n) ? n : undefined;
 };
 
-type LifiStep = { tool?: string; toolDetails?: { key?: string; name?: string; logoURI?: string }; estimate?: { executionDuration?: number; feeCosts?: { amountUSD?: string }[] } };
+type LifiStep = { tool?: string; toolDetails?: { key?: string; name?: string; logoURI?: string }; estimate?: { executionDuration?: number; feeCosts?: { amountUSD?: string }[]; approvalAddress?: string } };
 type LifiRoute = { id: string; toAmount: string; toAmountMin?: string; gasCostUSD?: string; steps: LifiStep[] };
 
 let relayLogo: string | undefined; // taken from LI.FI's own Relay entry, so we never guess an image URL
@@ -113,7 +113,10 @@ async function lifiRoutes(from: BToken, to: BToken, amountIn: bigint, address: s
       }),
     });
     const d = await r.json();
-    const list: LifiRoute[] = Array.isArray(d?.routes) ? d.routes : [];
+    const all: LifiRoute[] = Array.isArray(d?.routes) ? d.routes : [];
+    // Routes that wouldn't pass the check at send time aren't shown at all (bridgeExec.ts).
+    const allowed = await Promise.all(all.map((rt) => lifiRouteAllowed(rt)));
+    const list = all.filter((_, i) => allowed[i]);
     return list.map((rt) => {
       // LI.FI names its Relay tool slightly differently in places, so tool, key and display name are all checked.
       const isRelay = (s: LifiStep) => [s.tool, s.toolDetails?.key, s.toolDetails?.name].some((v) => (v ?? "").toLowerCase().startsWith("relay"));
@@ -152,6 +155,9 @@ async function relayQuote(from: BToken, to: BToken, amountIn: bigint, address: s
     const d = await r.json();
     const amt = d?.details?.currencyOut?.amount;
     if (!r.ok || typeof amt !== "string") return null;
+    // A quote that wouldn't pass the check at send time isn't shown at all (bridgeExec.ts / relaySafety.ts).
+    const req = { fromChainId: from.chainId, toChainId: to.chainId, fromToken: from.address, toToken: to.address, amountIn };
+    if (!(await relayQuoteAllowed(d, req))) return null;
     return {
       id: "relay", source: "relay", name: "Relay", logo: relayLogo,
       out: BigInt(amt),
@@ -180,6 +186,8 @@ async function ecoQuote(req: EcoRequest, priced: BToken[], signal: AbortSignal):
     const d = await r.json();
     const amt = d?.destination?.amountOut;
     if (!r.ok || typeof amt !== "string" || !d?.execution?.transaction) return null;
+    // A quote that wouldn't pass the check at send time isn't shown at all (bridgeExec.ts).
+    if (!(await ecoQuoteAllowed(d, req))) return null;
     return {
       id: "eco", source: "eco", name: "Eco", logo: ECO_LOGO,
       out: BigInt(amt),
@@ -505,7 +513,11 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
         });
         const out = BigInt(q.details?.currencyOut?.amount ?? "0");
         if (out < (sel.out * 995n) / 1000n) { setStep("error"); setStatus({ text: "Relay's price changed. Review the routes again." }); setTick((t) => t + 1); return; }
-        arrived = await runRelay(q, fromToken.address, provider, address, chains, push);
+        arrived = await runRelay(
+          q,
+          { fromChainId: fromToken.chainId, toChainId: toToken.chainId, fromToken: fromToken.address, toToken: toToken.address, amountIn },
+          provider, address, chains, push,
+        );
         setResult({ token: tok, chain: dstChain, amount: out, final: arrived, srcLink, to });
       } else {
         const done = await runLifi(sel.raw as Route, provider && address ? { provider, address } : null, chains, push);
