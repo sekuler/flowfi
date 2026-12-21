@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://flowfi.finance"><img alt="Live on Arc Mainnet" src="https://img.shields.io/badge/Arc_Mainnet-live-22C55E?style=flat-square" /></a>
-  <a href="./CHANGELOG.md"><img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-3D5AF1?style=flat-square" /></a>
+  <a href="./CHANGELOG.md"><img alt="Version 1.1.1" src="https://img.shields.io/badge/version-1.1.1-3D5AF1?style=flat-square" /></a>
   <a href="./SECURITY.md"><img alt="3 security audits" src="https://img.shields.io/badge/security_audits-3-22C55E?style=flat-square" /></a>
   <a href="https://docs.flowfi.finance"><img alt="Docs" src="https://img.shields.io/badge/docs-docs.flowfi.finance-3D5AF1?style=flat-square" /></a>
   <a href="https://agent.flowfi.finance"><img alt="Agent API" src="https://img.shields.io/badge/Agent_API-x402-6A85FF?style=flat-square" /></a>
@@ -19,7 +19,7 @@
 
 FlowFi is a complete DeFi home for Arc, live on **Arc Mainnet**. Bring USDC, EURC and cirBTC onto Arc with Circle's own infrastructure, keep one balance across six chains with Circle Gateway, swap at the best price across leading liquidity sources, and put your assets to work with Earn & Borrow on Morpho and Aave V4. Every step is signed in your own wallet.
 
-**App:** [flowfi.finance](https://flowfi.finance) · **Docs:** [docs.flowfi.finance](https://docs.flowfi.finance) · **Agent API:** [agent.flowfi.finance](https://agent.flowfi.finance) · **Technical walkthrough:** [youtu.be/ECRQsVKIiNM](https://youtu.be/ECRQsVKIiNM) · **Demo:** [youtu.be/Icu8qTiYMqw](https://youtu.be/Icu8qTiYMqw) · **Contracts:** [all addresses](./ADDRESSES.md) · **Changelog:** [v1.1.0](./CHANGELOG.md)
+**App:** [flowfi.finance](https://flowfi.finance) · **Docs:** [docs.flowfi.finance](https://docs.flowfi.finance) · **Agent API:** [agent.flowfi.finance](https://agent.flowfi.finance) · **Technical walkthrough:** [youtu.be/ECRQsVKIiNM](https://youtu.be/ECRQsVKIiNM) · **Demo:** [youtu.be/Icu8qTiYMqw](https://youtu.be/Icu8qTiYMqw) · **Contracts:** [all addresses](./ADDRESSES.md) · **Changelog:** [v1.1.1](./CHANGELOG.md)
 
 - **Certified member of the Circle Alliance Program**
 - **Three independent security audits**

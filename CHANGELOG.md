@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-21
+
 ### Security
 
 - FlowFiSplitRouter is now owned by FlowFi's 2-of-3 Safe multisig ([`0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0`](https://arc.etherscan.io/address/0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0)) instead of a single wallet: pausing it, changing its allowlist or transferring ownership needs two of three signers ([transfer](https://arc.etherscan.io/tx/0x417eacf7c9f9a295c492a6177e7e2eeb8cfeed24f772b18b5800cd76ee010aa4), [acceptance](https://arc.etherscan.io/tx/0x4a7329e2082d0797c901227af7afa553ba10ec59238aaeef489043be04adbac0)).
@@ -76,7 +78,8 @@ Both are verified on the Arc explorer. All other addresses are in [`ADDRESSES.md
 
 First tagged release, on Arc Testnet. FlowFi's testnet contracts remain deployed and verified; see [`contracts/testnet/README.md`](./contracts/testnet/README.md).
 
-[Unreleased]: https://github.com/sekuler/flowfi/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/sekuler/flowfi/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/sekuler/flowfi/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/sekuler/flowfi/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/sekuler/flowfi/releases/tag/v1.0.0
 [0.1.0-arc-testnet]: https://github.com/sekuler/flowfi/releases/tag/v0.1.0-arc-testnet
