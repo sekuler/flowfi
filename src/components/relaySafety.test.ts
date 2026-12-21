@@ -152,20 +152,30 @@ describe("classifyRelayTx", () => {
   });
 
   describe("same-chain wrap (ETH → WETH)", () => {
-    // The exact transaction Relay returned for 0.001597 ETH → WETH on Ethereum.
+    // The transaction Relay returned for 0.000285 ETH → WETH on Ethereum (Dec 2026): deposit() followed by
+    // Relay's 28-byte tag.
+    const TAG = "3f2e24c6531d8ae2f6c09d8e7a6ad7f7e87a81cb75dfda61c9d83286";
     const relayWrap = {
       to: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
-      data: "0xd0e30db0",
+      data: `0xd0e30db0${TAG}`,
       value: "1597000000000000",
       chainId: 1,
     };
 
-    it("accepts Relay's deposit() on the chain's WETH with exactly the amount sent", () => {
+    it("accepts Relay's deposit() on the chain's WETH with exactly the amount sent, with or without its tag", () => {
       expect(classifyRelayTx(relayWrap, chains.get(1), wrapReq)).toBe("wrap");
+      expect(classifyRelayTx({ ...relayWrap, data: "0xd0e30db0" }, chains.get(1), wrapReq)).toBe(
+        "wrap",
+      );
     });
     it.each([
       ["a different amount", { ...relayWrap, value: String(AMOUNT + 1n) }, wrapReq],
-      ["extra calldata", { ...relayWrap, data: "0xd0e30db000" }, wrapReq],
+      [
+        "a trailing part that isn't whole bytes",
+        { ...relayWrap, data: `0xd0e30db0${TAG}0` },
+        wrapReq,
+      ],
+      ["non-hex trailing data", { ...relayWrap, data: `0xd0e30db0${"zz".repeat(28)}` }, wrapReq],
       ["another function on WETH", { ...relayWrap, data: "0xa9059cbb" }, wrapReq],
       [
         "a look-alike token Relay doesn't list as wrapped native",
@@ -186,8 +196,15 @@ describe("classifyRelayTx", () => {
     // The exact shape Relay returns for WETH → ETH on Base.
     const relayUnwrap = { to: BASE_WETH, data: withdraw(AMOUNT), value: "0", chainId: 8453 };
 
-    it("accepts Relay's withdraw(amount) on the chain's WETH with no value", () => {
+    it("accepts Relay's withdraw(amount) on the chain's WETH with no value, with or without a tag", () => {
       expect(classifyRelayTx(relayUnwrap, chains.get(8453), unwrapReq)).toBe("unwrap");
+      expect(
+        classifyRelayTx(
+          { ...relayUnwrap, data: `${withdraw(AMOUNT)}${"ab".repeat(32)}` },
+          chains.get(8453),
+          unwrapReq,
+        ),
+      ).toBe("unwrap");
     });
     it.each([
       ["a different amount", { ...relayUnwrap, data: withdraw(AMOUNT + 1n) }, unwrapReq],

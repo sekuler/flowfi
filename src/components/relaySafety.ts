@@ -4,8 +4,10 @@
 //   - a call to a contract Relay publishes for that chain (router, approval proxy, receiver, depository, solver);
 //   - a same-chain wrap or unwrap of the chain's native token: Relay answers those with a direct call to the
 //     wrapped-native contract (WETH and the like) instead of one of its own contracts. That call is accepted only
-//     when it is exactly deposit() with the amount being sent, or withdraw(amount) with no value, on the
-//     wrapped-native token Relay itself lists for that chain, and the tokens on both sides match.
+//     when it is deposit() with exactly the amount being sent, or withdraw(amount) for exactly that amount with no
+//     value, on the wrapped-native token Relay itself lists for that chain, and the tokens on both sides match.
+//     Relay appends a short tag to the wrap calldata (28 bytes after deposit(), seen Dec 2026). Bytes after the
+//     arguments are ignored by deposit() and withdraw(uint256), so a tag can't change what the call does.
 
 export const APPROVE_SELECTOR = "0x095ea7b3";
 const WRAP_DATA = "0xd0e30db0"; // deposit()
@@ -80,6 +82,9 @@ export type RelayTxKind = "approve" | "relay" | "wrap" | "unwrap";
 
 const withdrawData = (amount: bigint) =>
   `${UNWRAP_SELECTOR}${amount.toString(16).padStart(64, "0")}`;
+// `head` followed by nothing or by whole bytes of hex (Relay's tag).
+const callIs = (data: string, head: string) =>
+  data.startsWith(head) && /^([0-9a-f]{2})*$/.test(data.slice(head.length));
 
 /** Which allowed kind of transaction this is, or null if it must not be sent. */
 export function classifyRelayTx(
@@ -109,14 +114,14 @@ export function classifyRelayTx(
   if (
     isNative(req.fromToken) &&
     lc(req.toToken) === to &&
-    data === WRAP_DATA &&
+    callIs(data, WRAP_DATA) &&
     value === req.amountIn
   )
     return "wrap";
   if (
     isNative(req.toToken) &&
     lc(req.fromToken) === to &&
-    data === withdrawData(req.amountIn) &&
+    callIs(data, withdrawData(req.amountIn)) &&
     value === 0n
   )
     return "unwrap";

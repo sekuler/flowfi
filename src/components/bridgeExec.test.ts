@@ -116,7 +116,12 @@ describe("relayQuoteAllowed", () => {
         items: [
           {
             status: "incomplete",
-            data: { to: WETH, data: "0xd0e30db0", value: "1597000000000000", chainId: 1 },
+            data: {
+              to: WETH,
+              data: "0xd0e30db03f2e24c6531d8ae2f6c09d8e7a6ad7f7e87a81cb75dfda61c9d83286",
+              value: "1597000000000000",
+              chainId: 1,
+            },
           },
         ],
       },
