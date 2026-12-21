@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+
+- FlowFiSplitRouter is now owned by FlowFi's 2-of-3 Safe multisig ([`0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0`](https://arc.etherscan.io/address/0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0)) instead of a single wallet: pausing it, changing its allowlist or transferring ownership needs two of three signers ([transfer](https://arc.etherscan.io/tx/0x417eacf7c9f9a295c492a6177e7e2eeb8cfeed24f772b18b5800cd76ee010aa4), [acceptance](https://arc.etherscan.io/tx/0x4a7329e2082d0797c901227af7afa553ba10ec59238aaeef489043be04adbac0)).
+
 ### Added
 
 - Invariant tests for FlowFiSplitRouter and FlowFiMultiSend: long random sequences of swaps, batches, owner changes, attacker calls and direct transfers, checked after every call.

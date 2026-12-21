@@ -6,8 +6,9 @@ Every contract FlowFi uses on **Arc Mainnet** (chain ID `5042`, explorer [arc.et
 
 | Contract | Address | Notes |
 |---|---|---|
-| FlowFiSplitRouter | [`0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6`](https://arc.etherscan.io/address/0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6) | Split swaps across up to four sources. Holds no user balances, no fee. [How it works](/technical/swap-routing#flowfisplitrouter) |
+| FlowFiSplitRouter | [`0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6`](https://arc.etherscan.io/address/0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6) | Split swaps across up to four sources. Holds no user balances, no fee. Owned by FlowFi's 2-of-3 Safe. [How it works](/technical/swap-routing#flowfisplitrouter) |
 | FlowFiMultiSend | [`0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761`](https://arc.etherscan.io/address/0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761) | Batch payments. No owner, no fee, holds no funds |
+| FlowFi Owner Safe | [`0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0`](https://arc.etherscan.io/address/0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0) | 2-of-3 Safe multisig, owner of FlowFiSplitRouter |
 
 Both are verified on the Arc explorer. Source code is in [`contracts/mainnet/`](https://github.com/sekuler/flowfi/tree/main/contracts/mainnet).
 

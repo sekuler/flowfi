@@ -61,9 +61,11 @@ When a wallet connects, FlowFi checks whether the address has an EIP-7702 delega
 
 ## Contract ownership
 
+FlowFiSplitRouter on Arc Mainnet is owned by FlowFi's **2-of-3 Safe multisig** (`0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0`), not a single wallet. Pausing it, changing its allowlist or transferring ownership needs two of the three signers, so no single key can do any of these.
+
 FlowFiMultiSend on Arc Mainnet has no owner at all.
 
-FlowFi's earlier Arc Testnet contracts are owned by a **2-of-3 Safe multisig** (`0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0`), not a single wallet, so no single key can change them. Their addresses are listed in [`ADDRESSES.md`](./ADDRESSES.md).
+FlowFi's earlier Arc Testnet contracts are owned by the same 2-of-3 Safe (same address on Arc Testnet), so no single key can change them either. Their addresses are listed in [`ADDRESSES.md`](./ADDRESSES.md).
 
 ## Retired testnet contracts
 

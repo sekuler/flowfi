@@ -65,7 +65,7 @@ The router holds no user balances between transactions. It has no function to mo
 
 ### What the owner can do
 
-The owner can **pause** new swaps and **manage the allowlist** of DEX routers the split router may call. The owner cannot move user funds, change a swap in progress or take a fee. Renouncing ownership is disabled so the allowlist can always be maintained, and ownership transfers use a two-step process (`Ownable2Step`).
+The router is owned by FlowFi's **2-of-3 Safe multisig** ([`0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0`](https://arc.etherscan.io/address/0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0)), so every owner action needs two of the three signers. The owner can **pause** new swaps and **manage the allowlist** of DEX routers the split router may call. The owner cannot move user funds, change a swap in progress or take a fee. Renouncing ownership is disabled so the allowlist can always be maintained, and ownership transfers use a two-step process (`Ownable2Step`).
 
 ### How legs are executed
 

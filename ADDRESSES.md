@@ -17,8 +17,9 @@ Most mainnet features run on Circle, Morpho, Aave and LI.FI contracts that were 
 
 | Contract | Address |
 |---|---|
-| FlowFiSplitRouter *(split swaps for the FlowFi route; holds no user funds, no fee; source in `contracts/mainnet/`)* | [`0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6`](https://arc.etherscan.io/address/0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6) |
+| FlowFiSplitRouter *(split swaps for the FlowFi route; holds no user funds, no fee, owned by the 2-of-3 Safe below; source in `contracts/mainnet/`)* | [`0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6`](https://arc.etherscan.io/address/0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6) |
 | FlowFiMultiSend *(batch payments; no owner, holds no funds, no fee; source in `contracts/mainnet/`)* | [`0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761`](https://arc.etherscan.io/address/0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761) |
+| FlowFi Owner Safe *(2-of-3 multisig, owner of FlowFiSplitRouter; same address on Arc Testnet)* | [`0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0`](https://arc.etherscan.io/address/0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0) |
 
 ### Tokens
 

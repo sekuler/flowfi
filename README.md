@@ -102,7 +102,8 @@ The net-worth chart and 7-day change are drawn from daily snapshots saved in the
 
 | Contract | Address / market ID |
 |---|---|
-| FlowFiSplitRouter *(FlowFi's own; split swaps, no fee, holds no user funds; source in [`contracts/mainnet/`](./contracts/mainnet))* | [`0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6`](https://arc.etherscan.io/address/0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6) |
+| FlowFiSplitRouter *(FlowFi's own; split swaps, no fee, holds no user funds, owned by a 2-of-3 Safe; source in [`contracts/mainnet/`](./contracts/mainnet))* | [`0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6`](https://arc.etherscan.io/address/0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6) |
+| FlowFi Owner Safe *(2-of-3 multisig, owner of FlowFiSplitRouter)* | [`0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0`](https://arc.etherscan.io/address/0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0) |
 | FlowFiMultiSend *(FlowFi's own; no owner, no fee, holds no funds; source in [`contracts/mainnet/`](./contracts/mainnet))* | [`0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761`](https://arc.etherscan.io/address/0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761) |
 | USDC *(Circle-official; ERC-20 interface, 6 decimals)* | [`0x3600000000000000000000000000000000000000`](https://arc.etherscan.io/address/0x3600000000000000000000000000000000000000) |
 | EURC *(Circle-official)* | [`0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1`](https://arc.etherscan.io/address/0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1) |

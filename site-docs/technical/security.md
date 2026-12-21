@@ -31,7 +31,7 @@ FlowFi has two contracts on Arc Mainnet. Both are verified on the explorer, and 
 
 **FlowFiMultiSend** has no owner, no admin functions, no upgrades and no fee. It never holds funds: tokens move straight from the sender to each recipient in the same transaction.
 
-**FlowFiSplitRouter** holds no user balances between transactions and takes no fee. It only pulls tokens from the caller, grants each DEX router an allowance for exactly its leg and clears it after the call, and reverts if the total output is below your minimum. The owner can pause new swaps and manage the list of DEX routers the split router may call. The owner cannot move user funds. See [Swap routing and the split router](/technical/swap-routing#flowfisplitrouter).
+**FlowFiSplitRouter** holds no user balances between transactions and takes no fee. It only pulls tokens from the caller, grants each DEX router an allowance for exactly its leg and clears it after the call, and reverts if the total output is below your minimum. The owner, FlowFi's 2-of-3 Safe multisig, can pause new swaps and manage the list of DEX routers the split router may call; each change needs two of the three signers. The owner cannot move user funds. See [Swap routing and the split router](/technical/swap-routing#flowfisplitrouter).
 
 ## Backend
 
