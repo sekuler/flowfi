@@ -29,14 +29,15 @@ let tokenIn = USDC, tokenOut = EURC;
 const kyberData = () => encodeFunctionData({ abi: KYBER_ABI, functionName: "swap", args: [{ callTarget: Z, approveTarget: Z, targetData: "0x", clientData: "0x", desc: { srcToken: tokenIn.address, dstToken: tokenOut.address, srcReceivers: [], srcAmounts: [], feeReceivers: [], feeAmounts: [], dstReceiver: w.receiver, amount: IN, minReturnAmount: w.min, flags: 512n, permit: "0x" } }] } as never);
 const lifiData = () => encodeFunctionData({ abi: LIFI_ABI, functionName: "swapTokensMultipleV3ERC20ToERC20", args: [`0x${"00".repeat(32)}`, "flowfi", "", w.receiver, w.min, [{ callTo: Z, approveTo: Z, sendingAssetId: tokenIn.address, receivingAssetId: tokenOut.address, fromAmount: IN, callData: "0x", requiresDeposit: true }]] } as never);
 const uniData = () => encodeFunctionData({ abi: parseAbi(["function execute(bytes commands, bytes[] inputs, uint256 deadline) payable"]), functionName: "execute", args: ["0x08", [encodeAbiParameters([{ type: "address" }, { type: "uint256" }, { type: "uint256" }, { type: "address[]" }, { type: "bool" }, { type: "uint256[]" }], [w.receiver, IN, w.min, [tokenIn.address, tokenOut.address], true, []])], 9999999999n] });
+const host = (u: string) => new URL(u, "http://localhost").hostname; // the app also asks its own server with a relative address
 const reply = (o: unknown, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => o });
 
 beforeEach(() => {
   start(); tokenIn = USDC; tokenOut = EURC;
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.includes("/route/build")) return reply({ data: { routerAddress: KYBER, data: kyberData(), amountOut: String(w.out), transactionValue: "0", ...w.tx } });
-    if (url.includes("kyberswap.com")) return reply({ data: { routerAddress: KYBER, routeSummary: { amountOut: String((BigInt(new URL(url).searchParams.get("amountIn")!) * 93n) / 100n) } } });
-    if (url.includes("de1.exchange")) return reply({ code: 200, data: { to: DE1, data: "0xde10", outAmount: String(w.out), value: "0", ...w.tx } });
+    if (host(url) === "aggregator-api.kyberswap.com") return reply({ data: { routerAddress: KYBER, routeSummary: { amountOut: String((BigInt(new URL(url).searchParams.get("amountIn")!) * 93n) / 100n) } } });
+    if (host(url) === "open-api.de1.exchange") return reply({ code: 200, data: { to: DE1, data: "0xde10", outAmount: String(w.out), value: "0", ...w.tx } });
     if (url.includes("/api/lifi-proxy")) return reply({ estimate: { toAmount: String(w.out), toAmountMin: String((w.out * 995n) / 1000n), approvalAddress: DIAMOND, ...(w.tx.estimate as object) }, transactionRequest: { to: DIAMOND, data: lifiData(), value: "0x0", ...w.tx } });
     if (url === "/api/uniswap/quote") return reply({ routing: "CLASSIC", quote: { output: { amount: String(w.out) } }, permitData: w.permit });
     if (url === "/api/uniswap/swap") return reply({ swap: { to: UNI, data: uniData(), value: `0x${w.uniValue.toString(16)}`, ...w.tx } });
@@ -128,7 +129,7 @@ describe("quotes", () => {
   it("the loss warning keeps its yardstick when KyberSwap is down, then when Uniswap is too", async () => {
     const down = new Set(["kyberswap"]), asked: string[] = [];
     vi.stubGlobal("fetch", async (u: string, init?: { body?: string }) => {
-      const src = u.includes("kyberswap") ? "kyberswap" : u.includes("/api/uniswap") ? "uniswap" : "lifi"; asked.push(src);
+      const src = host(u) === "aggregator-api.kyberswap.com" ? "kyberswap" : u.includes("/api/uniswap") ? "uniswap" : "lifi"; asked.push(src);
       if (down.has(src)) return { ok: false, json: async () => ({}) };
       if (src === "uniswap") { expect(JSON.parse(init!.body!).amount).toBe("10000000"); return reply({ routing: "CLASSIC", quote: { output: { amount: "9300000" } } }); }
       return reply({ estimate: { toAmount: "9200000" }, transactionRequest: {} });
