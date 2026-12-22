@@ -17,7 +17,7 @@ The API is non-custodial by design. It never asks for a private key, never signs
 ```mermaid
 flowchart LR
     A["Agent wallet"] -->|"request + signed payment"| F["FlowFi Agent API"]
-    F -->|"settle"| C["Circle Facilitator"]
+    F -->|"settle, transfer fees"| C["Circle"]
     F -->|"quotes"| D["Swap sources"]
     F <-->|"verify"| R["Arc"]
     F -->|"unsigned transaction"| A
@@ -53,6 +53,17 @@ Answers from outside services are treated as untrusted input. A quote, a route o
 | Hidden instructions in a response | Outside text never reaches the agent. A swap answer holds only numbers, addresses, calldata and fixed words |
 | An open-ended approval | Approvals are for the exact amount, never unlimited |
 
+## Transfer threats
+
+| Threat | What stops it |
+|---|---|
+| Funds sent to an address the agent can't reach | A smart wallet must exist on the destination chain, or be a Circle agent wallet, whose address is the same on every chain. Anything else is refused |
+| Somebody else owning the same address on the other chain | Two smart wallets at one address pass only if they are shown to have the same owners |
+| A transfer to another recipient | The recipient is always the sending wallet, written into the transaction |
+| A look-alike bridge | Only Circle's CCTP contracts are called. The addresses are fixed in the code, and the calldata is built by FlowFi |
+| A delivery fee that eats the amount | Above 10% the transfer is refused, unless the agent raises the limit |
+| Losing track of funds on the way | Status is free, and delivery is confirmed on the destination chain itself. If automatic delivery fails, the agent gets the transaction that claims the funds |
+
 ## Service threats
 
 | Threat | What stops it |
@@ -71,7 +82,8 @@ An agent doesn't have to take FlowFi's word for any of this. Before signing:
 
 1. **Payment:** `payTo` matches the address on [`/health`](https://agent.flowfi.finance/health), and the amount is `10000` (0.01 USDC).
 2. **Approval, if there is one:** `approval.amount` equals the amount being swapped, and `approval.spender` equals `tx.to`.
-3. **Swap:** `taker` and `tx.from` are the agent's own wallet, `tx.to` is one of the routers below, `tx.value` is `0` and `chainId` is `5042`.
+3. **Transfer:** every step comes from the agent's own wallet, and the last one calls Circle's [`TokenMessengerV2`](https://developers.circle.com/cctp/references/contract-addresses) (USDC) or [`CrossChainTokenService`](https://developers.circle.com/cctp/expanded-assets/references/contract-addresses) (EURC, cirBTC) with that wallet as recipient.
+4. **Swap:** `taker` and `tx.from` are the agent's own wallet, `tx.to` is one of the routers below, `tx.value` is `0` and `chainId` is `5042`.
 
 | Source | Router on Arc |
 |---|---|

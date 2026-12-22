@@ -4,6 +4,7 @@
 import { readFileSync, appendFileSync } from "node:fs";
 import { decodeFunctionData, encodeFunctionData, encodeFunctionResult, encodeAbiParameters, encodeEventTopics, erc20Abi, parseAbi, parseAbiItem, numberToHex } from "viem";
 import { SIM_ABI } from "../flowfiRoute.mjs";
+import { bridgeRpc, irisAnswer } from "./mock-bridge.mjs";
 
 const cfg = () => JSON.parse(readFileSync(process.env.MOCK_FILE, "utf8"));
 const log = (type, data = {}) => appendFileSync(process.env.MOCK_LOG, JSON.stringify({ type, ...data }) + "\n");
@@ -79,6 +80,9 @@ const byIdentifier = new Map(); // Circle: a repeat with the same payment-identi
 globalThis.fetch = async (input, init = {}) => {
   const url = String(input?.url || input), c = cfg(), { hostname: host, pathname: path } = new URL(url);
   const body = init.body ? JSON.parse(init.body) : null;
+  if (host === "iris-api.circle.com") return irisAnswer(path, body, c, log);
+  const chain = { "rpc.mainnet.arc.io": "arc", "mainnet.base.org": "base", "ethereum-rpc.publicnode.com": "ethereum", "arb1.arbitrum.io": "arbitrum" }[host];
+  if (c.bridge && chain && !Array.isArray(body)) { const r = c.rpcDown ? null : bridgeRpc(chain, body, c, settled); if (r) return json({ jsonrpc: "2.0", id: body.id, ...r }); }
   if (["rpc.mainnet.arc.io", "rpc.testnet.arc.io", "mainnet.base.org"].includes(host)) return json(Array.isArray(body) ? body.map((m) => rpcOne(m, c)) : rpcOne(body, c));
   if (host === "api.circle.com" && path.endsWith("/settle")) {
     const auth = body.paymentPayload.payload.authorization, id = body.paymentPayload.extensions?.["payment-identifier"]?.info?.id;

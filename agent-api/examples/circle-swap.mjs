@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 
-const API = process.env.FLOWFI_API || "https://agent.flowfi.finance";
+export const API = process.env.FLOWFI_API || "https://agent.flowfi.finance";
 const TOKENS = {
   USDC: { address: "0x3600000000000000000000000000000000000000", decimals: 6 },
   EURC: { address: "0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1", decimals: 6 },
@@ -14,8 +14,8 @@ const TOKENS = {
 };
 // The only contracts this agent will ever call: docs.flowfi.finance/technical/agent-api-security
 const ROUTERS = ["0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6", "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5", "0xA4072583658Fae592A3506A42431cb6316a8d40b"];
-const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
-const units = (amount, decimals) => { const [i, f = ""] = amount.split("."); return BigInt(i + f.padEnd(decimals, "0")); };
+export const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+export const units = (amount, decimals) => { const [i, f = ""] = amount.split("."); return BigInt(i + f.padEnd(decimals, "0")); };
 
 // Never sign what an API returned without looking at it. Returns a reason to refuse, or null.
 export function refuse(r, { wallet, from, amount }) {
@@ -30,39 +30,50 @@ export function refuse(r, { wallet, from, amount }) {
 }
 
 // Arguments go to the CLI as a list, not through a shell.
-const circle = (args) => {
+export const circle = (args) => {
   const r = spawnSync("circle", args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
   if (r.error) throw new Error(`Could not run the Circle CLI: ${r.error.message}`);
   return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr.trim() };
 };
-const fail = (text) => { console.error(text); process.exit(1); };
+export const fail = (text) => { console.error(text); process.exit(1); };
+
+export function needCli() {
+  const v = circle(["--version"]).out.match(/(\d+)\.(\d+)\.(\d+)/);
+  if (!v || v.slice(1).map(Number).reduce((a, n) => a * 1000 + n, 0) < 1002003) fail(`Circle CLI 1.2.3 or newer is needed (found ${v?.[0] ?? "none"}). Update: npm install -g @circle-fin/cli@latest`);
+}
+// Asks the API and pays its 0.01 USDC from the wallet on `payOn`.
+export function paidRequest(path, wallet, payOn = "ARC") {
+  const paid = circle(["services", "pay", `${API}${path}`, "-X", "GET", "--address", wallet, "--chain", payOn, "--max-amount", "0.01", "--timeout", "60", "-q"]);
+  if (!paid.ok) fail(`The API request failed:\n${paid.out}\n${paid.err}`);
+  try { return JSON.parse(paid.out); } catch { return fail(`Unexpected answer:\n${paid.out}`); }
+}
+export async function confirm() {
+  if (process.argv.includes("--yes")) return;
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question("Send it? (y/n) "); rl.close();
+  if (!/^y/i.test(answer)) fail("Nothing was sent.");
+}
+// Sends one transaction and waits for it. value: native coin in whole units, or null. Returns its hash.
+export function send(name, tx, wallet, chain = "ARC", value = null) {
+  const args = tx.args.map((a) => (typeof a === "string" ? a : JSON.stringify(a)));
+  const s = circle(["wallet", "execute", tx.function, ...args, "--contract", tx.to, "--address", wallet, "--chain", chain, ...(value ? ["--amount", value] : []), "--output", "json"]);
+  if (!s.ok) fail(`${name} failed:\n${s.out}\n${s.err}`);
+  let d; try { d = JSON.parse(s.out); d = d.data ?? d; } catch { d = {}; }
+  console.log(`${name}: ${d.state ?? "sent"} ${d.txHash ?? s.out}`);
+  return d.txHash;
+}
 
 async function main() {
   const [wallet, from, to, amount] = process.argv.slice(2);
   if (!/^0x[0-9a-fA-F]{40}$/.test(wallet || "") || !TOKENS[from?.toUpperCase()] || !TOKENS[to?.toUpperCase()] || !/^\d+(\.\d+)?$/.test(amount || "")) fail("Usage: node circle-swap.mjs <wallet> <from> <to> <amount> [--yes]");
-  const v = circle(["--version"]).out.match(/(\d+)\.(\d+)\.(\d+)/);
-  if (!v || v.slice(1).map(Number).reduce((a, n) => a * 1000 + n, 0) < 1002003) fail(`Circle CLI 1.2.3 or newer is needed (found ${v?.[0] ?? "none"}). Update: npm install -g @circle-fin/cli@latest`);
-
-  const url = `${API}/v1/swap?${new URLSearchParams({ from, to, amount, taker: wallet })}`;
-  const paid = circle(["services", "pay", url, "-X", "GET", "--address", wallet, "--chain", "ARC", "--max-amount", "0.01", "--timeout", "60", "-q"]);
-  if (!paid.ok) fail(`The API request failed:\n${paid.out}\n${paid.err}`);
-  let r; try { r = JSON.parse(paid.out); } catch { fail(`Unexpected answer:\n${paid.out}`); }
+  needCli();
+  const r = paidRequest(`/v1/swap?${new URLSearchParams({ from, to, amount, taker: wallet })}`, wallet);
   const no = refuse(r, { wallet, from, amount });
   if (no) fail(`Refused: ${no}.`);
   console.log(`${amount} ${r.from} -> about ${r.expectedOut} ${r.to} (at least ${r.minOut}) via ${r.source}, price impact ${r.priceImpactBps === null ? "unknown" : `${r.priceImpactBps / 100}%`}`);
 
-  if (!process.argv.includes("--yes")) {
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
-    const answer = await rl.question("Send it? (y/n) "); rl.close();
-    if (!/^y/i.test(answer)) fail("Nothing was sent.");
-  }
-  for (const [name, tx] of [["approve", r.approval?.tx], ["swap", r.tx]]) {
-    if (!tx) continue;
-    const args = tx.args.map((a) => (typeof a === "string" ? a : JSON.stringify(a)));
-    const s = circle(["wallet", "execute", tx.function, ...args, "--contract", tx.to, "--address", wallet, "--chain", "ARC", "--output", "json"]);
-    if (!s.ok) fail(`${name} failed:\n${s.out}\n${s.err}`);
-    let d; try { d = JSON.parse(s.out); d = d.data ?? d; } catch { d = {}; }
-    console.log(`${name}: ${d.state ?? "sent"} ${d.txHash ?? s.out}`);
-  }
+  await confirm();
+  if (r.approval) send("approve", r.approval.tx, wallet);
+  send("swap", r.tx, wallet);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

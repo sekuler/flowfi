@@ -55,6 +55,7 @@ Ready-to-sign swap on Arc for the agent's wallet. Paid: 0.01 USDC via x402.
 | `taker` | Yes | The agent's wallet address on Arc. It signs the transaction and receives the output. Must be the wallet that signs the payment |
 | `maxImpactBps` | No | Largest accepted price impact in basis points, up to `3000`. Default `300` (3%). A swap above it is refused and not charged |
 | `allowOtherTaker` | No | `true` only if `taker` is a different wallet of your own than the one paying |
+| `bridgeTo` | No | `base`, `ethereum` or `arbitrum`: also return the next request, moving the received token there |
 
 ### Response `200`
 
@@ -82,6 +83,59 @@ node circle-swap.mjs 0xYourAgentWallet USDC EURC 10
 ```
 
 For an agent that runs unattended, set limits on the wallet itself: a transfer limit, and a contract allowlist with the token and the [routers](/technical/agent-api-security#check-it-yourself).
+
+## `GET /v1/bridge`
+
+Moves a token between Arc and another chain, from the agent's wallet to the same wallet. Paid: 0.01 USDC via x402.
+
+| Token | Between Arc and |
+|---|---|
+| USDC | Base, Ethereum, Arbitrum |
+| EURC | Base, Ethereum |
+| cirBTC | Ethereum |
+
+### Query parameters
+
+| Name | Required | Description |
+|---|---|---|
+| `token` | Yes | `USDC`, `EURC` or `cirBTC` |
+| `from`, `to` | Yes | `arc`, `base`, `ethereum` or `arbitrum`. One of them must be `arc` |
+| `amount` | Yes | Amount in normal units |
+| `taker` | Yes | The agent's wallet: it signs on the source chain and receives on the other. Must be the wallet that signs the payment |
+| `maxFeeBps` | No | Largest accepted delivery fee as a share of the amount, up to `5000`. Default `1000` (10%) |
+| `swapTo` | No | Moving to Arc only: also return the next request, a swap on Arc into this token |
+| `allowOtherTaker` | No | `true` only if `taker` is a different wallet of your own than the one paying |
+
+### Response `200`
+
+| Field | Description |
+|---|---|
+| `steps` | Transactions to send in order from the wallet, on the source chain. Wait for each to confirm before the next |
+| `receiveAtLeast` | Amount that arrives |
+| `fee`, `feeBps` | Circle's delivery fee, and its share of the amount. For USDC it comes out of the amount. For EURC and cirBTC it is paid on top: in USDC on Arc, in ETH on other chains |
+| `estimatedSeconds` | Expected delivery time |
+| `circleCli` | The same steps as commands for a Circle agent wallet |
+| `status.request` | Where to follow the transfer. Add the hash of the `transfer` transaction |
+| `next` | With `swapTo`: the swap to request once the funds are delivered |
+| `expiresAt` | EURC and cirBTC: send the transfer before this time. Later it reverts and nothing moves |
+
+A complete agent is in the repository: [`circle-bridge.mjs`](https://github.com/sekuler/flowfi/blob/main/agent-api/examples/circle-bridge.mjs).
+
+```bash
+node circle-bridge.mjs 0xYourAgentWallet USDC base arc 10
+```
+
+## `GET /v1/bridge/status`
+
+Free. Parameters: `from`, the source chain, and `tx`, the hash of the transfer transaction.
+
+| `state` | Meaning |
+|---|---|
+| `waiting` | Not picked up by Circle yet |
+| `moving` | On its way |
+| `delivered` | Confirmed on the destination chain |
+| `claim` | Automatic delivery failed. The funds are safe: send the `claim` transaction on the destination chain to receive them |
+| `failed` | The source transaction reverted. Nothing moved |
 
 ## `GET /health`
 

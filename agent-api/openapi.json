@@ -3,7 +3,7 @@
   "info": {
     "title": "FlowFi Agent API",
     "version": "1.0.0",
-    "description": "Best swap price on Arc and ready-to-sign swaps for AI agents, paid per request with x402. Each quote costs 0.01 USDC on Arc or Base, settled by Circle's Facilitator Service. Quotes are compared live across the FlowFi route (FlowFi's own split router on Arc, which can split one swap across KyberSwap, Uniswap and LI.FI in a single transaction), KyberSwap, Uniswap and LI.FI. If no route exists, the agent is not charged.",
+    "description": "Best swap price on Arc, ready-to-sign swaps, and transfers of USDC, EURC and cirBTC to and from Arc for AI agents, paid per request with x402. Each quote costs 0.01 USDC on Arc or Base, settled by Circle's Facilitator Service. Quotes are compared live across the FlowFi route (FlowFi's own split router on Arc, which can split one swap across KyberSwap, Uniswap and LI.FI in a single transaction), KyberSwap, Uniswap and LI.FI. If no route exists, the agent is not charged.",
     "contact": {
       "name": "FlowFi",
       "url": "https://flowfi.finance",
@@ -277,6 +277,20 @@
             }
           },
           {
+            "name": "bridgeTo",
+            "in": "query",
+            "required": false,
+            "description": "Also return the next request: moving the received token from Arc to this chain.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "base",
+                "ethereum",
+                "arbitrum"
+              ]
+            }
+          },
+          {
             "name": "PAYMENT-SIGNATURE",
             "in": "header",
             "required": false,
@@ -390,6 +404,321 @@
             }
           }
         }
+      }
+    },
+    "/v1/bridge": {
+      "get": {
+        "summary": "Move USDC, EURC or cirBTC to or from Arc",
+        "description": "Same x402 flow as /v1/quote. Returns the transactions that move the token between Arc and another chain over Circle's CCTP, for the agent's wallet to sign and send itself. FlowFi never holds funds or keys. Safety: only Circle's contracts are called, the recipient is always the sending wallet, a smart wallet that can't be reached on the other chain is refused, approvals are for the exact amount, and the transfer is dry-run on the source chain first. Circle delivers on the other chain; nothing has to be signed there.",
+        "operationId": "bridge",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "USDC on every chain, EURC on Base and Ethereum, cirBTC on Ethereum.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "USDC",
+                "EURC",
+                "cirBTC"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "Source chain. Either from or to must be arc.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "arc",
+                "base",
+                "ethereum",
+                "arbitrum"
+              ]
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "Destination chain.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "arc",
+                "base",
+                "ethereum",
+                "arbitrum"
+              ]
+            }
+          },
+          {
+            "name": "amount",
+            "in": "query",
+            "required": true,
+            "description": "Amount in normal units, e.g. 100",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taker",
+            "in": "query",
+            "required": true,
+            "description": "The agent's wallet. It signs on the source chain and receives on the other. Must be the wallet that signs the payment, unless allowOtherTaker=true.",
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            }
+          },
+          {
+            "name": "maxFeeBps",
+            "in": "query",
+            "required": false,
+            "description": "Largest accepted delivery fee as a share of the amount, in basis points. Default 1000 (10%).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5000,
+              "default": 1000
+            }
+          },
+          {
+            "name": "swapTo",
+            "in": "query",
+            "required": false,
+            "description": "Moving to Arc: also return the next request, a swap on Arc into this token.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "USDC",
+                "EURC",
+                "cirBTC"
+              ]
+            }
+          },
+          {
+            "name": "allowOtherTaker",
+            "in": "query",
+            "required": false,
+            "description": "Set to true only if the taker is a different wallet of your own than the one paying.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "PAYMENT-SIGNATURE",
+            "in": "header",
+            "required": false,
+            "description": "Base64 JSON x402 v2 payment payload (EIP-3009 authorization signed by the payer)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paid. Transactions to send from the wallet, in order.",
+            "headers": {
+              "PAYMENT-RESPONSE": {
+                "description": "Base64 JSON: success, transaction, network, payer",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bridge"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment required: 0.01 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64 JSON x402 v2 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRequired"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters, not enough balance or gas, taker is not the paying wallet, or the wallet can't safely receive on the other chain. Not charged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The transfer failed its onchain dry run, or the fee is above maxFeeBps. Not charged. Or: the same payment is already being processed. Retry shortly with the same PAYMENT-SIGNATURE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit reached, too many requests at once, or too many unpaid attempts from one wallet. Not charged. Wait for Retry-After seconds, or a minute if it isn't set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Circle's fee or one of the chains could not be read (not charged), or the payment is still settling. Retry the same request with the SAME PAYMENT-SIGNATURE. Do not sign a new payment.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "bridge",
+          "cctp",
+          "arc",
+          "usdc"
+        ]
+      }
+    },
+    "/v1/bridge/status": {
+      "get": {
+        "summary": "Where is a transfer?",
+        "description": "Free. Confirmed against the destination chain.",
+        "operationId": "bridgeStatus",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "The chain the transfer was sent on.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "arc",
+                "base",
+                "ethereum",
+                "arbitrum"
+              ]
+            }
+          },
+          {
+            "name": "tx",
+            "in": "query",
+            "required": true,
+            "description": "Hash of the transfer transaction.",
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "State of the transfer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit reached, too many requests at once, or too many unpaid attempts from one wallet. Not charged. Wait for Retry-After seconds, or a minute if it isn't set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Could not be looked up right now. Try again shortly.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "bridge",
+          "cctp",
+          "arc",
+          "usdc"
+        ]
       }
     },
     "/health": {
@@ -667,6 +996,174 @@
           },
           "note": {
             "type": "string"
+          },
+          "next": {
+            "$ref": "#/components/schemas/Next"
+          }
+        }
+      },
+      "Next": {
+        "type": "object",
+        "description": "The request to make once this step is done.",
+        "properties": {
+          "when": {
+            "type": "string",
+            "enum": [
+              "delivered",
+              "confirmed"
+            ]
+          },
+          "request": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "Bridge": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "Base"
+          },
+          "to": {
+            "type": "string",
+            "example": "Arc"
+          },
+          "token": {
+            "type": "string",
+            "example": "USDC"
+          },
+          "amountIn": {
+            "type": "string"
+          },
+          "wallet": {
+            "type": "string",
+            "description": "Sender and recipient."
+          },
+          "receiveAtLeast": {
+            "type": "string"
+          },
+          "fee": {
+            "type": "object",
+            "description": "Circle's delivery fee.",
+            "properties": {
+              "amount": {
+                "type": "string"
+              },
+              "token": {
+                "type": "string"
+              },
+              "paid": {
+                "type": "string"
+              }
+            }
+          },
+          "feeBps": {
+            "type": "integer",
+            "description": "The fee as a share of the amount (100 = 1%)."
+          },
+          "estimatedSeconds": {
+            "type": "integer"
+          },
+          "steps": {
+            "type": "array",
+            "description": "Transactions to send in order from the wallet, on the source chain. Wait for each to confirm before the next.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "enum": [
+                    "approve",
+                    "transfer"
+                  ]
+                },
+                "token": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "string"
+                },
+                "tx": {
+                  "$ref": "#/components/schemas/Tx"
+                }
+              }
+            }
+          },
+          "circleCli": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The same steps as Circle CLI commands (1.2.3 or newer) for a Circle agent wallet, in order. Wait for each to complete before the next."
+          },
+          "status": {
+            "type": "object",
+            "properties": {
+              "request": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            }
+          },
+          "next": {
+            "$ref": "#/components/schemas/Next"
+          },
+          "simulated": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "EURC and cirBTC: unix time until which the transfer must be sent. After that it reverts and nothing moves; ask again."
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "BridgeStatus": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "tx": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "moving",
+              "delivered",
+              "claim",
+              "failed"
+            ],
+            "description": "waiting: not picked up by Circle yet. moving: on its way. delivered: confirmed on the destination chain. claim: automatic delivery failed, send the claim transaction. failed: the source transaction reverted, nothing moved."
+          },
+          "detail": {
+            "type": "string"
+          },
+          "deliveryTx": {
+            "type": "string"
+          },
+          "explorer": {
+            "type": "string"
+          },
+          "claim": {
+            "$ref": "#/components/schemas/Tx"
           }
         }
       }

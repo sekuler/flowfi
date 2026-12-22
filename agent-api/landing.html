@@ -53,6 +53,16 @@ button{background:#3D5AF1;color:#fff;border:0;font-weight:600;cursor:pointer}but
 <li>Approval for the exact amount only, never unlimited</li>
 <li>Not enough balance or no safe route? Not charged.</li></ol></div>
 
+<div class="card"><h2>Move funds to and from Arc: <code>/v1/bridge</code></h2>
+<p class="muted" style="margin-top:0">USDC, EURC and cirBTC between Arc and Base, Ethereum or Arbitrum, over Circle's CCTP. Same x402 payment. Your agent signs on the source chain only, and Circle delivers on the other side.</p>
+<pre>GET /v1/bridge?token=USDC&amp;from=base&amp;to=arc&amp;amount=100&amp;taker=0xYourAgentWallet</pre>
+<ol style="margin-top:12px">
+<li>Only Circle's own contracts are called, and funds go only to the same wallet</li>
+<li>Stopped before signing if the wallet can't be reached on the other chain</li>
+<li>Onchain dry run, exact approvals, and a limit on the delivery fee</li>
+<li>Free tracking: <code>/v1/bridge/status</code></li>
+<li>Add <code>swapTo=EURC</code> to get the next step, a swap on Arc, along with the transfer</li></ol></div>
+
 <div class="card"><h2>Try it live: step 1 (the 402 an agent receives)</h2>
 <div class="row"><select id="f"><option>USDC</option><option>EURC</option><option>cirBTC</option><option>USYC</option></select>
 <span>→</span><select id="t"><option>EURC</option><option>USDC</option><option>cirBTC</option><option>USYC</option></select>

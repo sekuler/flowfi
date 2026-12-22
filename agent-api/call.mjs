@@ -22,6 +22,12 @@ function plain(param, value) {
   return value;
 }
 
+// The "function" and "args" fields for a call built here.
+export function plainArgs(abi, functionName, args) {
+  const fn = abi.find((x) => x.type === "function" && x.name === functionName);
+  return { function: toFunctionSignature(fn), args: fn.inputs.map((p, i) => plain(p, args[i])) };
+}
+
 // Returns { data, function, args } or null if the calldata isn't a known call.
 export function toCall(source, data) {
   try {
@@ -35,5 +41,6 @@ export function toCall(source, data) {
 // `circle wallet execute` commands. Every argument is quoted, and none can contain a quote (see plain()).
 // --address is the taker: a transaction built for somebody else's address can't be sent from the agent's wallet.
 const quoted = (a) => `'${typeof a === "string" ? a : JSON.stringify(a)}'`;
-export const circleCommand = (contract, fn, args, taker) =>
-  `circle wallet execute ${[fn, ...args].map(quoted).join(" ")} --contract ${contract} --address ${taker} --chain ARC`;
+// value: native coin sent along, in whole units ("0.05"), or null.
+export const circleCommand = (contract, fn, args, taker, chain = "ARC", value = null) =>
+  `circle wallet execute ${[fn, ...args].map(quoted).join(" ")} --contract ${contract} --address ${taker} --chain ${chain}${value ? ` --amount ${value}` : ""}`;

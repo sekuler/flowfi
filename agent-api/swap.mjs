@@ -66,7 +66,9 @@ export function parseTaker(url) {
   if (!isAddress(t) || /^0x0{40}$/i.test(t)) return { error: "taker must be the agent's wallet address on Arc (0x...)" };
   const m = url.searchParams.get("maxImpactBps");
   if (m !== null && (!/^\d{1,4}$/.test(m) || Number(m) > MAX_IMPACT_BPS)) return { error: `maxImpactBps must be a whole number from 0 to ${MAX_IMPACT_BPS} (100 = 1%)` };
-  return { taker: getAddress(t), maxImpactBps: m === null ? DEFAULT_IMPACT_BPS : Number(m), otherTaker: url.searchParams.get("allowOtherTaker") === "true" };
+  const b = (url.searchParams.get("bridgeTo") || "").toLowerCase();
+  if (b && !/^[a-z]{1,20}$/.test(b)) return { error: "bridgeTo is not a known chain" };
+  return { taker: getAddress(t), bridgeTo: b || null, maxImpactBps: m === null ? DEFAULT_IMPACT_BPS : Number(m), otherTaker: url.searchParams.get("allowOtherTaker") === "true" };
 }
 
 // ---------- price impact ----------
@@ -85,6 +87,12 @@ async function goingRate(f, t, TOKENS) {
   const rate = { at: Date.now(), in: SMALL[f], out };
   rates.set(key, rate);
   return rate;
+}
+// What an amount is worth in USDC (base units) at the going rate, or null.
+export async function usdcValue(f, amt, TOKENS) {
+  if (f === "USDC") return amt;
+  const rate = await goingRate(f, "USDC", TOKENS);
+  return rate ? (amt * rate.out) / rate.in : null;
 }
 // Returns the impact in basis points (0 or more), or null if it couldn't be measured.
 export async function priceImpactBps(f, t, amt, out, TOKENS) {
