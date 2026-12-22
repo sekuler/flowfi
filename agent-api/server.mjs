@@ -278,7 +278,7 @@ let statusCalls = [];
 async function status(res, url) {
   const q = parseStatus(url);
   if (q.error) return send(res, 400, { error: q.error });
-  const key = `${q.from}:${q.tx}`, now = Date.now(), hit = statuses.get(key);
+  const key = `${q.from}:${q.tx}:${q.wallet}`, now = Date.now(), hit = statuses.get(key);
   if (hit && now - hit.at < (hit.body.state === "delivered" ? 600000 : STATUS_TTL)) return send(res, 200, hit.body);
   statusCalls = statusCalls.filter((t) => now - t < 60000);
   if (statusCalls.length >= STATUS_PER_MINUTE) return send(res, 429, { error: "Too many status requests right now. Try again shortly." }, { "Retry-After": "15" });

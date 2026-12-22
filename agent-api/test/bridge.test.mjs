@@ -136,4 +136,15 @@ test("status: bad input refused, answers cached", async () => {
   for (const u of ["from=base&tx=0x12", "from=base", "from=moon&tx=" + TX(1), "from=base&tx=" + TX(1) + "/../../x"]) assert.equal((await get(`/v1/bridge/status?${u}`)).status, 400);
   h.clearCalls(); await Promise.all([state(8), state(8)]); await state(8); assert.ok(calls("iris").length <= 2);
 });
+test("status: one transaction with several people's transfers", async () => { // seen live Dec 22, 2026
+  const me = `0x${"3a".repeat(20)}`, other = `0x${"4b".repeat(20)}`, at = async (n, w) => (await get(`/v1/bridge/status?from=base&tx=${TX(n)}${w ? `&wallet=${w}` : ""}`)).body;
+  const both = (o = {}, p = {}) => set({ message: [{ nonce: "a1", wallet: other, ...o }, { nonce: "b2", wallet: me, to: "arc", ...p }], used: ["a1"] });
+  both(); assert.equal((await at(501, other)).state, "delivered"); assert.equal((await at(502, me)).state, "moving", "somebody else's delivery is not mine");
+  let r = await at(503); assert.equal(r.state, "moving"); assert.equal(r.transfers, 2); assert.match(r.note, /wallet=/);
+  assert.equal((await at(501, me)).state, "moving", "the answer kept for another wallet is not used");
+  both({}, { state: "FAILED" }); assert.equal((await at(504, other)).claim, undefined); r = await at(505, me.toUpperCase().replace("0X", "0x")); assert.equal(r.state, "claim"); assert.equal(r.transfers, undefined);
+  both(); assert.match((await at(506, SOMEONE)).detail, /no transfer to this wallet/);
+  both({}, { unsigned: true }); assert.equal((await at(507, me)).state, "moving", "Circle has not read it yet");
+  assert.equal((await get(`/v1/bridge/status?from=base&tx=${TX(508)}&wallet=0x12`)).status, 400);
+});
 test("status: limited for everybody together", async () => { let n = 0; for (let i = 100; i < 380; i++) if ((await state(i)).status === 429) n++; assert.ok(n >= 25, `${n} refused`); });

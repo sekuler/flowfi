@@ -127,7 +127,9 @@ node circle-bridge.mjs 0xYourAgentWallet USDC base arc 10
 
 ## `GET /v1/bridge/status`
 
-Free. Parameters: `from`, the source chain, and `tx`, the hash of the transfer transaction.
+Free. Parameters: `from`, the source chain, `tx`, the hash of the transfer transaction, and optionally `wallet`, the address that receives it.
+
+Give `wallet` whenever you can. One transaction can hold the transfers of several people, because smart wallets are often sent together. With `wallet`, only that wallet's transfer is reported. Without it, the answer is about the least advanced transfer in the transaction, and `transfers` says how many there are.
 
 | `state` | Meaning |
 |---|---|

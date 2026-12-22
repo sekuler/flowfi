@@ -98,15 +98,16 @@ export function registerTools(server, { free, api, usdcFee, ip, count }) {
       if (fee.limited) return problem(LIMIT);
       if (fee.failed || fee.value === null) return problem("The fee could not be looked up right now. Try again shortly.");
       if (fee.value >= amt) return problem(`The delivery fee, about ${show(fee.value, 6)} USDC, is more than the amount. Move a larger amount.`);
-      const percent = Number((fee.value * 10000n) / amt) / 100;
+      const percent = Number((fee.value * 1000000n) / amt) / 10000; // four decimals: a small fee must not read as zero
       return answer({ token: "USDC", from, to, amount: a, estimatedFee: show(fee.value, 6), feePercent: percent, estimatedReceive: show(amt - fee.value, 6),
         ...(percent > 10 ? { warning: "The fee is more than 10% of the amount. prepare_transfer would refuse it. Move a larger amount." } : {}),
         note: "Estimate. The fee follows gas prices; prepare_transfer returns the exact one. Gas for the transaction on the sending chain is separate and paid by the wallet." });
     });
 
   tool("track_transfer", "Track a transfer", "Free. Tells where a transfer is: waiting, moving, delivered, failed, or claim (funds safe, one more transaction needed).",
-    { from: chain.describe("Chain the transfer was sent from"), tx: z.string().regex(/^0x[0-9a-fA-F]{64}$/, "a transaction hash: 0x and 64 characters").describe("Hash of the transfer transaction on that chain") }, LOOKUP, async ({ from, tx }) => {
-      const r = await api("/v1/bridge/status", { from, tx }, { ip });
+    { from: chain.describe("Chain the transfer was sent from"), tx: z.string().regex(/^0x[0-9a-fA-F]{64}$/, "a transaction hash: 0x and 64 characters").describe("Hash of the transfer transaction on that chain"),
+      wallet: z.string().regex(/^0x[0-9a-fA-F]{40}$/, "an address: 0x and 40 characters").optional().describe("The wallet that receives the transfer. Give it if you know it: one transaction can hold the transfers of several people") }, LOOKUP, async ({ from, tx, wallet: w }) => {
+      const r = await api("/v1/bridge/status", { from, tx, ...(w ? { wallet: w } : {}) }, { ip });
       return r.status === 200 ? answer(r.body) : problem(r.error);
     });
 
@@ -140,6 +141,6 @@ export function withTools(body) {
     const [path, q] = p(next.request), { taker, bridgeTo, ...a } = q;
     out.next = { when: next.when, tool: path === "/v1/swap" ? "prepare_swap" : "prepare_transfer", arguments: { ...a, wallet: taker, ...(bridgeTo ? { moveTo: bridgeTo } : {}) }, note: next.note };
   }
-  if (status?.request) out.track = { tool: "track_transfer", arguments: { from: p(status.request)[1].from }, note: "Free. Add tx: the hash of the transfer transaction." };
+  if (status?.request) out.track = { tool: "track_transfer", arguments: { from: p(status.request)[1].from, wallet: p(status.request)[1].wallet }, note: "Free. Add tx: the hash of the transfer transaction." };
   return out;
 }

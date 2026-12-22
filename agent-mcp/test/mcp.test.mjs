@@ -60,7 +60,7 @@ test("the tool texts change only on purpose", async () => {
   // Assistants trust these texts, so a silent change is what an attacker would want. Update the hash together with the texts.
   const { tools } = (await rpc("tools/list", {})).result;
   const init = (await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } })).result;
-  assert.equal(createHash("sha256").update(JSON.stringify([tools.map((t) => [t.name, t.title, t.description, t.annotations]), init.instructions])).digest("hex").slice(0, 16), "99a7c4f3881ac8a0");
+  assert.equal(createHash("sha256").update(JSON.stringify([tools.map((t) => [t.name, t.title, t.description, t.inputSchema, t.annotations]), init.instructions])).digest("hex").slice(0, 16), "d83f6ba3c8eb77a1");
 });
 test("tokens and chains are the same as in the Agent API", () => {
   for (const [k, t] of Object.entries(TOKENS)) { const a = bridge.ASSETS[k.toUpperCase()]; assert.equal(a.symbol, k); assert.equal(a.on.arc, t.address); assert.equal(a.decimals, t.decimals); }
@@ -98,6 +98,7 @@ test("an unknown price impact is said to be unknown", async () => { // seen live
 test("estimate_transfer", async () => {
   const r = await call("estimate_transfer", { from: "base", to: "arc", amount: "100" });
   assert.deepEqual([r.structuredContent.estimatedFee, r.structuredContent.estimatedReceive], ["0.022", "99.978"]);
+  assert.equal(r.structuredContent.feePercent, 0.022); assert.equal((await call("estimate_transfer", { from: "base", to: "arc", amount: "500" })).structuredContent.feePercent, 0.0044);
   assert.match(r.structuredContent.note, /Gas .* is separate/);
   assert.match((await call("estimate_transfer", { from: "base", to: "arc", amount: "0.1" })).structuredContent.warning, /more than 10%/);
   assert.equal((await call("estimate_transfer", { from: "base", to: "arc", amount: "0.01" })).isError, true);
@@ -165,7 +166,7 @@ test("two-step requests name the next tool", async () => {
   assert.equal(r.next.tool, "prepare_transfer"); assert.deepEqual(r.next.arguments, { token: "EURC", from: "arc", to: "base", amount: r.minOut, wallet: a.address });
   const next = await call(r.next.tool, r.next.arguments); assert.equal(next.structuredContent.x402Version, 2, "the named step is a valid call");
   api.set({ bridge: {} }); const b = newWallet(), t = (await call("prepare_transfer", { token: "USDC", from: "base", to: "arc", amount: "100", wallet: b.address, swapTo: "EURC" }, { meta: await pay(b) })).structuredContent;
-  assert.equal(t.next.tool, "prepare_swap"); assert.equal(t.next.arguments.wallet, b.address); assert.deepEqual(t.track, { tool: "track_transfer", arguments: { from: "base" }, note: "Free. Add tx: the hash of the transfer transaction." });
+  assert.equal(t.next.tool, "prepare_swap"); assert.equal(t.next.arguments.wallet, b.address); assert.deepEqual(t.track, { tool: "track_transfer", arguments: { from: "base", wallet: b.address }, note: "Free. Add tx: the hash of the transfer transaction." });
   assert.equal((await call(t.next.tool, t.next.arguments)).structuredContent.x402Version, 2);
 });
 test("with the Agent API down, nothing is charged and free prices go on", async () => {

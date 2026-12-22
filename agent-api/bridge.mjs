@@ -252,7 +252,7 @@ export async function buildBridge(q, usdOf, feeDue = 0n) {
     receiveAtLeast: show(received), fee, feeBps, estimatedSeconds: seconds,
     steps, // send in order from this wallet, on the source chain; wait for each to confirm before the next
     circleCli: steps.map((s) => circleCommand(s.tx.to, s.tx.function, s.tx.args, wallet, src.cli, s.tx.value === "0" ? null : formatUnits(BigInt(s.tx.value), 18))),
-    status: { request: `/v1/bridge/status?from=${from}&tx=`, note: "Free. Add the hash of the transfer transaction." },
+    status: { request: `/v1/bridge/status?from=${from}&wallet=${wallet}&tx=`, note: "Free. Add the hash of the transfer transaction." },
     ...(q.swapTo ? { next: { when: "delivered", request: `/v1/swap?from=${asset.symbol}&to=${ASSETS[q.swapTo].symbol}&amount=${show(received)}&taker=${wallet}`, note: "The swap is priced when the funds are on Arc, not now." } } : {}),
     simulated: true, ...(expiresAt ? { expiresAt } : {}), timestamp: new Date().toISOString(),
     note: "Send from this wallet only: it is also the recipient. Circle delivers on the other chain; nothing has to be signed there.",
@@ -264,21 +264,35 @@ export function parseStatus(url) {
   const from = (url.searchParams.get("from") || "").toLowerCase(), tx = url.searchParams.get("tx") || "";
   if (!Object.hasOwn(CHAINS, from)) return { error: `from must be the chain the transfer was sent on: ${Object.keys(CHAINS).join(", ")}` };
   if (!/^0x[0-9a-fA-F]{64}$/.test(tx)) return { error: "tx must be the hash of the transfer transaction (0x + 64 characters)" };
-  return { from, tx: tx.toLowerCase() };
+  const wallet = url.searchParams.get("wallet");
+  if (wallet !== null && !/^0x[0-9a-fA-F]{40}$/.test(wallet)) return { error: "wallet must be the address that receives the transfer (0x + 40 characters)" };
+  return { from, tx: tx.toLowerCase(), wallet: wallet?.toLowerCase() ?? null };
 }
 // Only fixed words, hashes and calldata are returned, never text from outside.
-export async function bridgeStatus({ from, tx }) {
+// One transaction can carry several transfers: a smart wallet can batch its own, and its transactions are often sent
+// together with other people's (ERC-4337). With `wallet`, only that wallet's transfers count.
+export async function bridgeStatus({ from, tx, wallet = null }) {
   const base = { from: CHAINS[from].name, tx };
   const { status, json } = await iris(`/v2/messages/${CHAINS[from].domain}?transactionHash=${tx}`);
   if (status !== 200 && status !== 404) return null;
-  const m = json?.messages?.[0];
-  if (!m) {
+  const all = Array.isArray(json?.messages) ? json.messages.slice(0, 20) : [];
+  if (!all.length) {
     const r = await client(from).getTransactionReceipt({ hash: tx }).catch(() => null);
     if (r?.status === "reverted") return { ...base, state: "failed", detail: "The transaction failed on the source chain. Nothing was moved." };
     return { ...base, state: "waiting", detail: r ? "Confirmed on the source chain. Circle has not picked it up yet." : "Not seen yet. Check the hash, or ask again in a moment." };
   }
-  const hex = (v, max) => typeof v === "string" && v.length <= max && /^0x([0-9a-f]{2})+$/i.test(v);
-  const message = hex(m.message, 20000) ? m.message : null, attestation = hex(m.attestation, 2000) ? m.attestation : null;
+  // The recipient is written into the message, so a transfer can be recognised as soon as Circle has read it.
+  const unread = (m) => !isHex(m?.message, 20000);
+  const mine = wallet ? all.filter((m) => !unread(m) && m.message.toLowerCase().includes(wallet.slice(2).toLowerCase())) : all;
+  if (!mine.length) return all.some(unread) ? { ...base, state: "moving", detail: "Sent. Circle is confirming it." } : { ...base, state: "waiting", detail: "This transaction holds no transfer to this wallet. Check the hash and the wallet." };
+  const states = await Promise.all(mine.map((m) => messageState(base, m)));
+  // Several: the one that needs something comes first, then the one still on its way.
+  const first = ["claim", "moving", "delivered"].map((x) => states.find((r) => r.state === x)).find(Boolean);
+  return states.length === 1 ? first : { ...first, transfers: states.length, note: wallet ? "The least advanced of this wallet's transfers in the transaction." : "This transaction holds several transfers, and this is the least advanced one. Add wallet=0x... to follow yours." };
+}
+const isHex = (v, max) => typeof v === "string" && v.length <= max && /^0x([0-9a-f]{2})+$/i.test(v);
+async function messageState(base, m) {
+  const message = isHex(m.message, 20000) ? m.message : null, attestation = isHex(m.attestation, 2000) ? m.attestation : null;
   // CCTP V2 message: version(4) source(4) destination(4) nonce(32) ...
   const domain = message ? parseInt(message.slice(18, 26), 16) : Number(m.decodedMessage?.destinationDomain);
   const to = Object.keys(CHAINS).find((k) => CHAINS[k].domain === domain);
@@ -287,7 +301,7 @@ export async function bridgeStatus({ from, tx }) {
   if (message && attestation) {
     // The destination chain has the last word: a used nonce means the funds were delivered.
     const used = await client(to).readContract({ address: MESSAGE_TRANSMITTER, abi: NONCE_ABI, functionName: "usedNonces", args: [`0x${message.slice(26, 90)}`] }).catch(() => null);
-    const hash = hex(m.forwardTxHash, 66) && m.forwardTxHash.length === 66 ? m.forwardTxHash : null;
+    const hash = isHex(m.forwardTxHash, 66) && m.forwardTxHash.length === 66 ? m.forwardTxHash : null;
     if (used !== null && used > 0n) return { ...out, state: "delivered", ...(hash ? { deliveryTx: hash, explorer: CHAINS[to].explorer + hash } : {}) };
     if (String(m.forwardState).toUpperCase() === "FAILED") {
       // Circle's relayer gave up. The transfer is still valid: anybody can deliver it, and the funds go only to the recipient.

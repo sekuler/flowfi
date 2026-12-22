@@ -38,11 +38,11 @@ async function main() {
   for (const s of r.steps) hash = send(s.step === "approve" ? `approve ${s.token}` : "transfer", s.tx, wallet, CHAINS[from].cli, s.tx.value === "0" ? null : `${BigInt(s.tx.value) / 10n ** 18n}.${(BigInt(s.tx.value) % 10n ** 18n).toString().padStart(18, "0")}`);
   if (!/^0x[0-9a-fA-F]{64}$/.test(hash || "")) fail("The transfer was sent, but its hash could not be read. Do not send it again; look it up in the wallet's history.");
   for (let i = 0, shown = ""; i < 180; i++) {
-    const s = await fetch(`${API}/v1/bridge/status?from=${from}&tx=${hash}`).then((x) => x.json()).catch(() => null);
+    const s = await fetch(`${API}/v1/bridge/status?from=${from}&wallet=${wallet}&tx=${hash}`).then((x) => x.json()).catch(() => null);
     if (s?.state && s.state !== shown) console.log(`status: ${(shown = s.state)}${s.deliveryTx ? ` ${s.deliveryTx}` : ""}`);
     if (["delivered", "failed", "claim"].includes(shown)) return;
     await new Promise((x) => setTimeout(x, 10000));
   }
-  console.log(`Still on its way. Check again: ${API}/v1/bridge/status?from=${from}&tx=${hash}`);
+  console.log(`Still on its way. Check again: ${API}/v1/bridge/status?from=${from}&wallet=${wallet}&tx=${hash}`);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

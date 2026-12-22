@@ -653,6 +653,16 @@
               "type": "string",
               "pattern": "^0x[0-9a-fA-F]{64}$"
             }
+          },
+          {
+            "name": "wallet",
+            "in": "query",
+            "required": false,
+            "description": "The wallet that receives the transfer. Give it whenever you can: one transaction can hold the transfers of several people, and only this wallet's are then reported.",
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            }
           }
         ],
         "responses": {
@@ -1164,6 +1174,13 @@
           },
           "claim": {
             "$ref": "#/components/schemas/Tx"
+          },
+          "transfers": {
+            "type": "integer",
+            "description": "Only when the transaction holds several transfers: how many were counted."
+          },
+          "note": {
+            "type": "string"
           }
         }
       }
