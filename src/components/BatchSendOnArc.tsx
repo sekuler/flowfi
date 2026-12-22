@@ -1,114 +1,25 @@
 import { useState, useEffect, useRef } from "react";
 import { useTxFeature } from "../txTracking";
-import { createPublicClient, createWalletClient, custom, http, erc20Abi, formatUnits, parseUnits, isAddress, getAddress } from "viem";
+import { createPublicClient, http, erc20Abi, formatUnits } from "viem";
 import type { EIP1193Provider } from "viem";
 import { Check, AlertTriangle, Upload } from "lucide-react";
-import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
+import { arcMainnet } from "../chains";
 import { TokenIcon } from "./TokenIcon";
-import { friendlyTxError } from "./UnconfirmedTx";
+import { friendlyTxError, TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice } from "./UnconfirmedTx";
+import { MAX_RECIPIENTS, MULTISEND, TOKENS, parse, parseAmount, parseEqual, hasAmounts, runBatch, type Row, type Tok } from "./batchPayment";
 
 // Batch payment on Arc Mainnet: send USDC, EURC or cirBTC to up to 200 addresses in one transaction.
 // Uses FlowFiMultiSend (contracts/mainnet/FlowFiMultiSend.sol): tokens move straight from the user's wallet
 // to each recipient, the contract never holds funds, has no owner and charges no fee. The user approves
 // exactly the batch total, so no allowance is left behind.
 
-export const MULTISEND = "0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761" as const;
-const MAX_RECIPIENTS = 200;
 const USDC_GAS_BUFFER = 0.05; // USDC also pays gas on Arc; a large batch costs more gas than a single transfer
 const LINE = "#E7E4DD";
 const MUTED = "#6B7280";
 const INK = "#111827";
 const BLUE = "#3D5AF1";
 
-type Tok = { symbol: "USDC" | "EURC" | "cirBTC"; address: `0x${string}`; decimals: number };
-const TOKENS: Tok[] = [
-  { symbol: "USDC", address: "0x3600000000000000000000000000000000000000", decimals: 6 },
-  { symbol: "EURC", address: "0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1", decimals: 6 },
-  { symbol: "cirBTC", address: "0x171A4217b86A807A64eB94757Db6849fb4bDbAA0", decimals: 8 },
-];
-
-const multiSendAbi = [
-  {
-    type: "function", name: "multiSend", stateMutability: "nonpayable",
-    inputs: [{ name: "token", type: "address" }, { name: "recipients", type: "address[]" }, { name: "amounts", type: "uint256[]" }],
-    outputs: [],
-  },
-] as const;
-
 const pc = createPublicClient({ chain: arcMainnet, transport: http() });
-
-async function switchToArc(provider: EIP1193Provider) {
-  const cur = (await provider.request({ method: "eth_chainId" })) as string;
-  if (cur.toLowerCase() === ARC_MAINNET_CHAIN_ID_HEX.toLowerCase()) return;
-  try {
-    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: ARC_MAINNET_CHAIN_ID_HEX }] });
-  } catch (e: unknown) {
-    if ((e as { code?: number }).code !== 4902) throw e;
-    await provider.request({
-      method: "wallet_addEthereumChain",
-      params: [{ chainId: ARC_MAINNET_CHAIN_ID_HEX, chainName: "Arc", nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 }, rpcUrls: ["https://rpc.mainnet.arc.io"], blockExplorerUrls: ["https://arc.etherscan.io"] }],
-    });
-  }
-}
-
-type Row = { line: number; address?: `0x${string}`; amount?: bigint; error?: string };
-
-function parseAmount(v: string, decimals: number): bigint | null {
-  const t = v.trim().replace(",", ".");
-  if (!t) return null;
-  try { return parseUnits(t, decimals); } catch { return null; }
-}
-
-function checkAddr(a: string, self: string): { addr?: `0x${string}`; error?: string } {
-  if (!isAddress(a)) return { error: "Not a valid address" };
-  const addr = getAddress(a);
-  if (addr.toLowerCase() === self.toLowerCase()) return { error: "This is your own address" };
-  if (TOKENS.some((t) => t.address.toLowerCase() === addr.toLowerCase())) return { error: "This is a token contract, not a wallet" };
-  return { addr };
-}
-
-// Same amount for everyone: paste addresses in any layout (one per line, or separated by commas/spaces).
-function parseEqual(text: string, amount: bigint | null, self: string): Row[] {
-  const rows: Row[] = [];
-  text.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean).forEach((a, i) => {
-    const row: Row = { line: i + 1 };
-    const { addr, error } = checkAddr(a, self);
-    if (error) { row.error = `"${a.length > 14 ? a.slice(0, 12) + "…" : a}": ${error}`; rows.push(row); return; }
-    row.address = addr;
-    if (amount !== null && amount > 0n) row.amount = amount;
-    rows.push(row);
-  });
-  return rows;
-}
-
-// True when the list looks like "address, amount" lines (e.g. a CSV), so it belongs in Custom amounts.
-function hasAmounts(text: string): boolean {
-  return text.split(/\r?\n/).some((raw) => {
-    const parts = raw.trim().split(/[\s,;]+/).filter(Boolean);
-    return parts.length === 2 && isAddress(parts[0]) && /^\d+([.,]\d+)?$/.test(parts[1]);
-  });
-}
-
-// Custom amounts: one recipient per line, "address, amount". Comma, semicolon, tab or spaces all work.
-function parse(text: string, token: Tok, self: string): Row[] {
-  const rows: Row[] = [];
-  text.split(/\r?\n/).forEach((raw, i) => {
-    const line = raw.trim();
-    if (!line) return;
-    const parts = line.split(/[\s,;]+/).filter(Boolean);
-    const row: Row = { line: i + 1 };
-    if (parts.length !== 2) { row.error = "Use the format: address, amount"; rows.push(row); return; }
-    const [a, amt] = parts;
-    const { addr, error } = checkAddr(a, self);
-    if (error || !addr) { row.error = error; rows.push(row); return; }
-    let v: bigint;
-    try { v = parseUnits(amt.replace(",", "."), token.decimals); } catch { row.error = "Not a valid amount"; rows.push(row); return; }
-    if (v <= 0n) { row.error = "Amount must be more than 0"; rows.push(row); return; }
-    row.address = addr; row.amount = v;
-    rows.push(row);
-  });
-  return rows;
-}
 
 type Step = "idle" | "confirm" | "approving" | "sending" | "done" | "error";
 
@@ -123,6 +34,7 @@ export default function BatchSendOnArc({ address, provider }: { address: string;
   const [error, setError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const unconfirmed = useUnconfirmedTx(address ? `batch-${address}` : null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -155,7 +67,7 @@ export default function BatchSendOnArc({ address, provider }: { address: string;
   else if (bad.length) problem = `Fix ${bad.length} ${mode === "equal" ? "address" : "line"}${bad.length > 1 ? (mode === "equal" ? "es" : "s") : ""} below before sending.`;
   else if (tooMany) problem = `Up to ${MAX_RECIPIENTS} recipients per batch. You have ${good.length}.`;
   else if (tooMuch) problem = `Not enough ${token.symbol}. You need ${fmt(total)}, you have ${fmt(balance!)}.`;
-  const ready = good.length > 0 && !bad.length && !tooMany && !tooMuch;
+  const ready = good.length > 0 && !bad.length && !tooMany && !tooMuch && !unconfirmed.hash;
   const busy = step === "approving" || step === "sending";
 
   function downloadSample() {
@@ -175,36 +87,24 @@ export default function BatchSendOnArc({ address, provider }: { address: string;
     if (!provider || !ready) return;
     setError(null); setTxHash(null);
     try {
-      await switchToArc(provider);
-      const account = address as `0x${string}`;
-      const wc = createWalletClient({ account, chain: arcMainnet, transport: custom(provider) });
-      const recipients = good.map((r) => r.address);
-      const amounts = good.map((r) => r.amount);
-
-      // 1) Approve exactly the batch total (skip if an allowance already covers it).
-      const allowance = await pc.readContract({ address: token.address, abi: erc20Abi, functionName: "allowance", args: [account, MULTISEND] });
-      if (allowance < total) {
-        setStep("approving");
-        const ah = await wc.writeContract({ address: token.address, abi: erc20Abi, functionName: "approve", args: [MULTISEND, total] });
-        const ar = await pc.waitForTransactionReceipt({ hash: ah });
-        if (ar.status === "reverted") throw new Error("The approval failed. Nothing was sent.");
-      }
-
-      // 2) Simulate, then send the batch.
-      setStep("sending");
-      const { request } = await pc.simulateContract({ account, address: MULTISEND, abi: multiSendAbi, functionName: "multiSend", args: [token.address, recipients, amounts] });
-      const h = await wc.writeContract(request);
-      setTxHash(h);
-      const r = await pc.waitForTransactionReceipt({ hash: h });
-      if (r.status === "reverted") throw new Error("The batch reverted onchain. Nothing was sent.");
+      await runBatch({ provider, me: address as `0x${string}`, token, rows: good, onStep: setStep, onSent: setTxHash });
       setStep("done");
       setRefresh((n) => n + 1);
     } catch (e: unknown) {
+      if (e instanceof TxOutcomeUnknown) { unconfirmed.set(e.hash); setStep("idle"); return; }
       const raw = `${(e as { shortMessage?: string; message?: string })?.shortMessage ?? ""} ${(e as { message?: string })?.message ?? ""}`;
       const msg = friendlyTxError(e, "Something went wrong.");
       setError(/blacklist|blocked/i.test(raw) ? "One of the recipients can't receive this token. Remove it and try again. Nothing was sent." : msg);
       setStep("error");
     }
+  }
+
+  function onUnconfirmedResolved(status: string) {
+    unconfirmed.set(null);
+    setRefresh((n) => n + 1);
+    if (status === "reverted") { setError("The batch reverted onchain. Nothing was sent."); setStep("error"); }
+    else if (good.length > 0) setStep("done");
+    else reset();
   }
 
   function reset() { setStep("idle"); setText(""); setEach(""); setTxHash(null); setError(null); }
@@ -314,6 +214,7 @@ export default function BatchSendOnArc({ address, provider }: { address: string;
       )}
 
       {step === "error" && error && <Notice tone="error">{error}</Notice>}
+      {unconfirmed.hash && <div style={{ marginBottom: 10 }}><UnconfirmedTxNotice client={pc} hash={unconfirmed.hash} explorer="https://arc.etherscan.io" onResolved={onUnconfirmedResolved} onDismiss={() => unconfirmed.set(null)} /></div>}
 
       {step === "confirm" ? (
         <div style={{ display: "flex", gap: 8 }}>

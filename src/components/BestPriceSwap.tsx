@@ -1,21 +1,22 @@
 import { useState, useEffect } from "react";
 import { takeCopilotPrefill, clearCopilotPrefill, COPILOT_PREFILL_EVENT, type CopilotPrefill } from "../copilotPrefill";
-import { createPublicClient, createWalletClient, custom, http, erc20Abi, formatUnits, parseUnits, toHex, encodeFunctionData } from "viem";
+import { createPublicClient, http, erc20Abi, formatUnits, parseUnits } from "viem";
 import type { EIP1193Provider } from "viem";
 import { ArrowDown, Check, ChevronRight, Search, X } from "lucide-react";
 import FlowFiMark from "./FlowFiMark";
-import { receiptOrUnknown, TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice, friendlyTxError } from "./UnconfirmedTx";
-import { arcMainnet, ARC_MAINNET_CHAIN_ID, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
+import { TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice, friendlyTxError } from "./UnconfirmedTx";
+import { arcMainnet } from "../chains";
 import { TokenIcon } from "./TokenIcon";
 import { useIsMobile } from "../useIsMobile";
-import { loadLifiDiamond } from "./txUtils";
-import { flowfiRouteQuote, buildFlowfiTx, FLOWFI_ROUTER, type FlowfiRouteQuote, type KnownQuote, type LegSource } from "./flowfiRoute";
+import { flowfiRouteQuote, type FlowfiRouteQuote, type KnownQuote, type LegSource } from "./flowfiRoute";
+import { kyberQuote, de1Quote, lifiQuote, uniQuote, fairOut, byOut, runBestPriceSwap, PriceChanged, SourceDropped, SLIPPAGE_BPS, QUOTE_ADDRESS, type Quote, type Source } from "./bestPriceExec";
+import { priceImpact, IMPACT_WARN, IMPACT_STOP } from "./swapSafety";
 
 // Same-chain swaps on Arc Mainnet, routed to whichever source gives the most output.
 // Each source is asked for a quote in parallel (KyberSwap, De¹, Uniswap and LI.FI); the best one is
 // shown and used. FlowFi (the source) is FlowFi's own onchain router: it can split one swap across several
 // sources in a single transaction. The swap is signed by the user's own connected wallet; FlowFi holds nothing.
-// Safety: the transaction target must be the known router of the chosen source, or nothing is sent.
+// Quotes, safety checks and sending are in bestPriceExec.ts and swapSafety.ts; this file is the screen.
 
 const TOKENS = [
   { symbol: "USDC", address: "0x3600000000000000000000000000000000000000", decimals: 6 },
@@ -31,110 +32,12 @@ const TOKENS = [
 ] as const;
 type Tok = (typeof TOKENS)[number];
 
-// KyberSwap MetaAggregationRouterV2 on Arc, from docs.kyberswap.com (Contracts & Addresses).
-const KYBER_ROUTER = "0x6131b5fae19ea4f9d964eac0408e4408b66337b5";
-const KYBER_API = "https://aggregator-api.kyberswap.com/arc/api/v1";
-// De¹ Exchange router on Arc (returned by its own /quote as "exchange"), from docs.de1.exchange.
-const DE1_ROUTER = "0x6352a56caadc4f1e25cd6c75970fa768a3304e64";
-const DE1_API = "https://open-api.de1.exchange/v4/arc";
-// Uniswap Trading API, reached through FlowFi's server (/api/uniswap -> api/lifi-proxy.js), which adds the API key.
-// Universal Router 2.1.2 and Permit2 on Arc: from Uniswap's supported-chains docs, both verified contracts on explorer.arc.io.
-const UNI_ROUTER = "0x8702463e73f74d0b6765abceb314ef07acb92650";
-const PERMIT2 = "0x000000000022d473030f116ddee9f6b43ac78ba3";
-const SLIPPAGE_BPS = 50; // 0.5%
-const QUOTE_ADDRESS = "0x000000000000000000000000000000000000dEaD"; // quotes before a wallet is connected
-
-type Source = "FlowFi" | "KyberSwap" | "De¹" | "Uniswap" | "LI.FI";
-interface Quote { source: Source; out: bigint; raw: unknown }
-
 const BLUE = "#3D5AF1";
 const INK = "#16151C";
 const MUTED = "#5E5B6B";
 const LINE = "#E7E4DD";
 
 const pc = createPublicClient({ chain: arcMainnet, transport: http() });
-
-async function kyberQuote(from: Tok, to: Tok, amountIn: bigint): Promise<Quote | null> {
-  try {
-    const r = await fetch(`${KYBER_API}/routes?tokenIn=${from.address}&tokenOut=${to.address}&amountIn=${amountIn}&gasInclude=true&excludeRFQSources=true`, { headers: { "x-client-id": "flowfi" } });
-    const d = await r.json();
-    const rs = d?.data?.routeSummary;
-    if (!r.ok || !rs?.amountOut) return null;
-    if (String(d.data.routerAddress).toLowerCase() !== KYBER_ROUTER) return null;
-    return { source: "KyberSwap", out: BigInt(rs.amountOut), raw: rs };
-  } catch { return null; }
-}
-
-function de1Params(from: Tok, to: Tok, amountIn: bigint, gasPrice: bigint) {
-  return new URLSearchParams({
-    inTokenAddress: from.address, outTokenAddress: to.address,
-    amountDecimals: amountIn.toString(), gasPriceDecimals: gasPrice.toString(),
-    slippage: String(SLIPPAGE_BPS / 100),
-  });
-}
-
-// Gas price only tunes De¹'s route estimate; if the RPC call fails, fall back so De¹ is still asked.
-const de1Gas = () => pc.getGasPrice().catch(() => 160000000000n);
-
-async function de1Quote(from: Tok, to: Tok, amountIn: bigint): Promise<Quote | null> {
-  try {
-    const gp = await de1Gas();
-    const r = await fetch(`${DE1_API}/quote?${de1Params(from, to, amountIn, gp)}`);
-    const d = await r.json();
-    if (!r.ok || d?.code !== 200 || !d?.data?.outAmount) return null;
-    if (String(d.data.exchange).toLowerCase() !== DE1_ROUTER) return null;
-    return { source: "De¹", out: BigInt(d.data.outAmount), raw: d.data };
-  } catch { return null; }
-}
-
-async function lifiQuote(from: Tok, to: Tok, amountIn: bigint, fromAddress: string, toAddress?: string): Promise<Quote | null> {
-  try {
-    const q = new URLSearchParams({
-      fromChain: String(ARC_MAINNET_CHAIN_ID), toChain: String(ARC_MAINNET_CHAIN_ID),
-      fromToken: from.address, toToken: to.address, fromAmount: amountIn.toString(),
-      fromAddress, integrator: "flowfi", slippage: String(SLIPPAGE_BPS / 10000),
-    });
-    if (toAddress) q.set("toAddress", toAddress);
-    // Through FlowFi's server, which adds the LI.FI API key.
-    const r = await fetch(`/api/lifi-proxy/quote?${q}`, { headers: { "x-lifi-integrator": "flowfi" } });
-    const d = await r.json();
-    if (!r.ok || !d?.estimate?.toAmount || !d?.transactionRequest) return null;
-    return { source: "LI.FI", out: BigInt(d.estimate.toAmount), raw: d };
-  } catch { return null; }
-}
-
-// Classic (onchain pool) routes only: the V2/V3/V4 protocol list keeps UniswapX orders out, so the result is
-// a normal transaction to the Universal Router that can be dry-run like the other sources.
-async function uniQuote(from: Tok, to: Tok, amountIn: bigint, swapper: string): Promise<Quote | null> {
-  try {
-    const r = await fetch("/api/uniswap/quote", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "EXACT_INPUT", amount: amountIn.toString(),
-        tokenIn: from.address, tokenOut: to.address,
-        tokenInChainId: String(ARC_MAINNET_CHAIN_ID), tokenOutChainId: String(ARC_MAINNET_CHAIN_ID),
-        swapper, slippageTolerance: SLIPPAGE_BPS / 100, routingPreference: "BEST_PRICE", protocols: ["V2", "V3", "V4"],
-      }),
-    });
-    const d = await r.json();
-    if (!r.ok || d?.routing !== "CLASSIC" || !d?.quote?.output?.amount) return null;
-    return { source: "Uniswap", out: BigInt(d.quote.output.amount), raw: d };
-  } catch { return null; }
-}
-
-// Highest output first; on a tie FlowFi is listed first (same amount for the user).
-const byOut = (a: Quote, b: Quote) => (b.out > a.out ? 1 : b.out < a.out ? -1 : a.source === "FlowFi" ? -1 : b.source === "FlowFi" ? 1 : 0);
-
-async function switchToArc(provider: EIP1193Provider) {
-  const cur = (await provider.request({ method: "eth_chainId" })) as string;
-  if (cur.toLowerCase() === ARC_MAINNET_CHAIN_ID_HEX.toLowerCase()) return;
-  try {
-    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: ARC_MAINNET_CHAIN_ID_HEX }] });
-  } catch (e: unknown) {
-    if ((e as { code?: number }).code !== 4902) throw e;
-    await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: ARC_MAINNET_CHAIN_ID_HEX, chainName: "Arc", nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 }, rpcUrls: ["https://rpc.mainnet.arc.io"], blockExplorerUrls: ["https://arc.etherscan.io"] }] });
-  }
-}
 
 // FlowFi shows the FlowFi mark instead of an image file.
 const LOGOS: Record<Exclude<Source, "FlowFi">, string> = { "KyberSwap": "/logos/kyberswap.svg", "De¹": "/logos/de1.png", "Uniswap": "/logos/uniswap.svg", "LI.FI": "/logos/lifi.svg" };
@@ -150,6 +53,8 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
   const [quotes, setQuotes] = useState<Quote[]>([]);
   // The source the user picked in the Quotes list (null = the best price). If it drops out, the best one is used.
   const [picked, setPicked] = useState<string | null>(null);
+  // What this amount would bring without price impact, asked together with the quotes (null = unknown).
+  const [fair, setFair] = useState<bigint | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [step, setStep] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [msg, setMsg] = useState<string | null>(null);
@@ -227,16 +132,17 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
 
   // Quotes from every source, in parallel, shortly after typing stops.
   useEffect(() => {
-    setQuotes([]);
+    setQuotes([]); setFair(null);
     if (amountIn <= 0n || fromIdx === toIdx || step === "busy") return;
     let cancelled = false;
     setQuoting(true);
     const t = setTimeout(async () => {
+      const fairP = fairOut(from, to, amountIn, dexPx[from.address.toLowerCase()]);
       const res = await Promise.all([
         off.includes("KyberSwap") ? Promise.resolve(null) : kyberQuote(from, to, amountIn),
         off.includes("De¹") ? Promise.resolve(null) : de1Quote(from, to, amountIn),
         off.includes("Uniswap") ? Promise.resolve(null) : uniQuote(from, to, amountIn, address ?? QUOTE_ADDRESS),
-        lifiQuote(from, to, amountIn, address ?? QUOTE_ADDRESS),
+        off.includes("LI.FI") ? Promise.resolve(null) : lifiQuote(from, to, amountIn, address ?? QUOTE_ADDRESS),
       ]);
       if (cancelled) return;
       const singles = res.filter((q): q is Quote => !!q).sort(byOut);
@@ -271,6 +177,9 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
       } else {
         setQuotes(singles);
       }
+      const f = await fairP;
+      if (cancelled) return;
+      setFair(f && f !== "small" ? f.out : null);
       setQuoting(false);
     }, 600);
     return () => { cancelled = true; clearTimeout(t); setQuoting(false); };
@@ -292,6 +201,12 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
   };
   const usdOf = (v: bigint, t: Tok) => { const p = pxFor(t); return p && Number.isFinite(p) ? `≈ $${(Number(formatUnits(v, t.decimals)) * p).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : null; };
   const usd = (v: bigint) => usdOf(v, to);
+  // What the swap loses because of its size (a thin pool, or an extra zero in the amount). From IMPACT_STOP on, the
+  // user has to say yes to that loss first; the yes only counts for this pair and amount.
+  const impact = sel && !quoting ? priceImpact(sel.out, fair) : null;
+  const lossKey = `${from.symbol}>${to.symbol}:${amount}`;
+  const [lossOk, setLossOk] = useState<string | null>(null);
+  const bigLoss = impact !== null && impact >= IMPACT_STOP;
   const insufficient = balance !== null && amountIn > balance;
   const minOut = sel ? (sel.out * BigInt(10000 - SLIPPAGE_BPS)) / 10000n : 0n;
 
@@ -301,182 +216,24 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
     if (!provider || !address || !sel) return;
     setStep("busy"); setHash(null);
     try {
-      await switchToArc(provider);
-      const wc = createWalletClient({ account: address as `0x${string}`, chain: arcMainnet, transport: custom(provider) });
-      const me = address as `0x${string}`;
-
-      // Build the exact transaction for the chosen source, and check it goes to that source's router.
-      let txTo: string; let data: `0x${string}`; let value = 0n; let spender: string;
-      if (sel.source === "FlowFi") {
-        setMsg("Preparing the FlowFi route...");
-        // One transaction to FlowFi's router: it pulls the input once, runs each leg, and reverts unless the total
-        // output reaches the shown amount minus 0.5%. Output goes straight to the user.
-        const tx = await buildFlowfiTx(sel.raw as FlowfiRouteQuote, from, to, amountIn, me).catch((e: Error) => { setTick((t) => t + 1); throw e; });
-        txTo = tx.to;
-        data = tx.data;
-        spender = FLOWFI_ROUTER;
-      } else if (sel.source === "KyberSwap") {
-        setMsg("Preparing the KyberSwap route...");
-        const r = await fetch(`${KYBER_API}/route/build`, {
-          method: "POST", headers: { "Content-Type": "application/json", "x-client-id": "flowfi" },
-          body: JSON.stringify({ routeSummary: sel.raw, sender: me, recipient: me, slippageTolerance: SLIPPAGE_BPS }),
-        });
-        const d = await r.json();
-        if (!r.ok || !d?.data?.data) throw new Error("KyberSwap couldn't build this route. Please try again.");
-        txTo = String(d.data.routerAddress).toLowerCase();
-        data = d.data.data;
-        value = BigInt(d.data.transactionValue || 0);
-        spender = txTo;
-        if (txTo !== KYBER_ROUTER) throw new Error("Unexpected KyberSwap router address. Nothing was sent.");
-        // The built route must still be as good as the price we showed (within slippage). If KyberSwap
-        // re-priced it lower, stop before the wallet opens and refresh the quotes instead.
-        const builtOut = BigInt(d.data.amountOut ?? 0);
-        if (builtOut < (sel.out * BigInt(10000 - SLIPPAGE_BPS)) / 10000n) {
-          setTick((t) => t + 1);
-          throw new Error(`KyberSwap's price changed to ${fmt(builtOut, to)} ${to.symbol}. Nothing was sent. Prices are refreshed, please check them and try again.`);
-        }
-      } else if (sel.source === "De¹") {
-        setMsg("Preparing the De¹ route...");
-        const q = de1Params(from, to, amountIn, await de1Gas());
-        q.set("account", me);
-        const r = await fetch(`${DE1_API}/swap?${q}`);
-        const d = await r.json();
-        if (!r.ok || d?.code !== 200 || !d?.data?.data) throw new Error("De¹ couldn't build this route. Please try again.");
-        txTo = String(d.data.to).toLowerCase();
-        data = d.data.data;
-        value = BigInt(d.data.value || 0);
-        spender = txTo;
-        if (txTo !== DE1_ROUTER) throw new Error("Unexpected De¹ router address. Nothing was sent.");
-        const builtOut = BigInt(d.data.outAmount ?? 0);
-        if (builtOut < (sel.out * BigInt(10000 - SLIPPAGE_BPS)) / 10000n) {
-          setTick((t) => t + 1);
-          throw new Error(`De¹'s price changed to ${fmt(builtOut, to)} ${to.symbol}. Nothing was sent. Prices are refreshed, please check them and try again.`);
-        }
-      } else if (sel.source === "Uniswap") {
-        setMsg("Getting a fresh Uniswap quote...");
-        const q = await uniQuote(from, to, amountIn, me);
-        const d = q?.raw as { quote?: { output?: { amount?: string } }; permitData?: { domain: Record<string, unknown>; types: Record<string, { name: string; type: string }[]>; values: Record<string, unknown> } | null; permitTransaction?: unknown } | undefined;
-        if (!q || !d) throw new Error("Uniswap couldn't quote this route right now. Please try again.");
-        if (q.out < (sel.out * BigInt(10000 - SLIPPAGE_BPS)) / 10000n) {
-          setTick((t) => t + 1);
-          throw new Error(`Uniswap's price changed to ${fmt(q.out, to)} ${to.symbol}. Nothing was sent. Prices are refreshed, please check them and try again.`);
-        }
-        // Uniswap spends tokens through Permit2: when the quote asks for it, the user signs a permit (a signature,
-        // not a transaction) that lets the Universal Router take exactly this swap's tokens from Permit2.
-        const { permitData, permitTransaction: _pt, ...quoteBody } = d;
-        void _pt;
-        let signature: string | undefined;
-        if (permitData) {
-          const v = permitData.values as { details?: { token?: string }; spender?: string };
-          if (String(permitData.domain.verifyingContract ?? "").toLowerCase() !== PERMIT2
-            || String(v.spender ?? "").toLowerCase() !== UNI_ROUTER
-            || String(v.details?.token ?? "").toLowerCase() !== from.address.toLowerCase()) {
-            throw new Error("Unexpected Uniswap permit. Nothing was signed.");
-          }
-          const domainTypes = ([["name", "string"], ["version", "string"], ["chainId", "uint256"], ["verifyingContract", "address"], ["salt", "bytes32"]] as const)
-            .filter(([k]) => permitData.domain[k] !== undefined).map(([name, type]) => ({ name, type }));
-          const primaryType = Object.keys(permitData.types).find((k) => k.startsWith("Permit") && !k.endsWith("Details")) ?? "PermitSingle";
-          setMsg("Sign the Uniswap permit in your wallet (no gas)...");
-          signature = await provider.request({
-            method: "eth_signTypedData_v4",
-            params: [me, JSON.stringify({ types: { EIP712Domain: domainTypes, ...permitData.types }, domain: permitData.domain, primaryType, message: permitData.values })],
-          } as never) as string;
-        }
-        setMsg("Preparing the Uniswap route...");
-        const r = await fetch("/api/uniswap/swap", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(permitData && signature ? { ...quoteBody, signature, permitData } : quoteBody),
-        });
-        const s = await r.json();
-        if (!r.ok || !s?.swap?.data || s.swap.data === "0x") throw new Error("Uniswap couldn't build this route. Please try again.");
-        txTo = String(s.swap.to).toLowerCase();
-        data = s.swap.data;
-        value = BigInt(s.swap.value || 0);
-        spender = PERMIT2;
-        if (txTo !== UNI_ROUTER) throw new Error("Unexpected Uniswap router address. Nothing was sent.");
-      } else {
-        setMsg("Getting a fresh LI.FI quote...");
-        const q = await lifiQuote(from, to, amountIn, me);
-        const tr = (q?.raw as { transactionRequest?: { to: string; data: `0x${string}`; value?: string }; estimate?: { approvalAddress?: string; toAmount?: string; toAmountMin?: string } } | undefined);
-        if (!tr?.transactionRequest) throw new Error("LI.FI couldn't quote this route right now. Please try again.");
-        const diamond = (await loadLifiDiamond())?.toLowerCase();
-        txTo = tr.transactionRequest.to.toLowerCase();
-        data = tr.transactionRequest.data;
-        value = BigInt(tr.transactionRequest.value || 0);
-        spender = String(tr.estimate?.approvalAddress ?? txTo).toLowerCase();
-        if (!diamond || txTo !== diamond || spender !== diamond) throw new Error("Unexpected LI.FI router address. Nothing was sent.");
-        // The fresh quote's guaranteed minimum must still meet the minimum we showed. If LI.FI
-        // re-priced it lower, stop before the wallet opens and refresh the quotes instead.
-        const freshMin = BigInt(tr.estimate?.toAmountMin ?? 0);
-        if (freshMin < (sel.out * BigInt(10000 - SLIPPAGE_BPS)) / 10000n) {
-          setTick((t) => t + 1);
-          throw new Error(`LI.FI's price changed to ${fmt(BigInt(tr.estimate?.toAmount ?? 0), to)} ${to.symbol}. Nothing was sent. Prices are refreshed, please check them and try again.`);
-        }
-      }
-
-      // Approve exactly the amount being swapped, only if needed.
-      const allowance = await pc.readContract({ address: from.address, abi: erc20Abi, functionName: "allowance", args: [me, spender as `0x${string}`] });
-      if (allowance < amountIn) {
-        setMsg(`Approve ${from.symbol} in your wallet...`);
-        const a = await wc.writeContract({ address: from.address, abi: erc20Abi, functionName: "approve", args: [spender as `0x${string}`, amountIn] });
-        if ((await pc.waitForTransactionReceipt({ hash: a })).status === "reverted") throw new Error("The approval reverted. Nothing was swapped.");
-      }
-
-      // Aggregator numbers on Arc (even a router's return value) can be higher than what really arrives.
-      // So dry-run the exact transaction and measure the user's real balance change of the token they receive.
-      // If it is worse than the shown price (or can't be checked), stop, drop that source and use the next best one.
-      if (sel.source !== "LI.FI") {
-        setMsg("Checking the real output on-chain...");
-        let realOut: bigint | null = null;
-        try {
-          const bal = { from: me, to: to.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "balanceOf", args: [me] }) };
-          const res = await pc.request({
-            method: "eth_simulateV1" as never,
-            params: [{ blockStateCalls: [{ calls: [bal, { from: me, to: txTo, data, value: toHex(value) }, bal] }] }, "latest"] as never,
-          }) as { calls: { status: string; returnData: `0x${string}` }[] }[];
-          const c = res?.[0]?.calls;
-          if (c && c.length === 3 && c.every((x) => x.status === "0x1")) realOut = BigInt(c[2].returnData) - BigInt(c[0].returnData);
-        } catch { realOut = null; }
-        // Arc's RPC may not support eth_simulateV1. Fall back to a plain dry run of the same transaction and
-        // read the router's own return value (first word = amount received). A revert here means a bad route.
-        if (realOut === null) {
-          try {
-            const sim = await pc.call({ account: me, to: txTo as `0x${string}`, data, value });
-            // Uniswap's Universal Router returns nothing, but its calldata carries the minimum output (0.5% slippage)
-            // and the router reverts below it, so a dry run that doesn't revert already proves that minimum.
-            if (sel.source === "Uniswap") realOut = (sel.out * BigInt(10000 - SLIPPAGE_BPS)) / 10000n;
-            else if (sim.data && sim.data.length >= 66) realOut = BigInt(sim.data.slice(0, 66));
-          } catch { realOut = null; }
-        }
-        if (realOut === null || realOut < (sel.out * BigInt(10000 - SLIPPAGE_BPS)) / 10000n) {
-          const src = sel.source;
-          setOff((o) => [...o, src]);
-          setPicked(null);
-          setTick((t) => t + 1);
-          throw new Error(realOut === null
-            ? `${src}'s route couldn't be verified on-chain, so we switched to the next best price. Nothing was sent. Check the new price and press Swap again.`
-            : `${src} would really give ${fmt(realOut, to)} ${to.symbol}, less than shown, so we switched to the next best price. Nothing was sent. Check the new price and press Swap again.`);
-        }
-      }
-
-      setMsg(`Confirm the swap in your wallet (via ${sel.source})...`);
-      const h = await wc.sendTransaction({ to: txTo as `0x${string}`, data, value });
-      setHash(h);
-      if ((await receiptOrUnknown(pc, h)).status === "reverted") throw new Error("The swap reverted (price moved more than 0.5%). Nothing was swapped.");
+      await runBestPriceSwap({ sel, from, to, amountIn, me: address as `0x${string}`, provider, onStatus: setMsg, onSent: setHash });
       setStep("done"); setMsg(`Swapped ${amount} ${from.symbol} for ${to.symbol} via ${sel.source}.`); setAmount(""); setTick((t) => t + 1);
     } catch (e: unknown) {
       if (e instanceof TxOutcomeUnknown) { unconfirmed.set(e.hash); setStep("idle"); setMsg(null); return; }
-      setStep("error"); setMsg(friendlyTxError(e, "Swap failed."));
+      if (e instanceof SourceDropped) { const src = e.source; setOff((o) => [...o, src]); setPicked(null); }
+      if (e instanceof SourceDropped || e instanceof PriceChanged) setTick((t) => t + 1);
+      setStep("error"); setMsg(e instanceof SourceDropped || e instanceof PriceChanged ? e.message : friendlyTxError(e, "Swap failed."));
     }
   }
 
-  const can = !!provider && !!address && !!sel && amountIn > 0n && !insufficient && step !== "busy" && !unconfirmed.hash;
+  const can = !!provider && !!address && !!sel && amountIn > 0n && !insufficient && step !== "busy" && !unconfirmed.hash && (!bigLoss || lossOk === lossKey);
   const cta = !provider || !address ? "Connect wallet"
     : step === "busy" ? "Confirm in your wallet..."
     : !amount ? "Enter an amount"
     : insufficient ? `Not enough ${from.symbol}`
     : quoting ? "Finding the best price..."
     : !sel ? "No route for this pair right now"
+    : bigLoss && lossOk !== lossKey ? "Confirm the loss to continue"
     : `Swap via ${sel.source}`;
 
   // Choosing the token already on the other side swaps the two sides, like most swap apps.
@@ -678,6 +435,18 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
       {panel("to")}
 
       {isMobile && quotesBox}
+
+      {impact !== null && impact >= IMPACT_WARN && step !== "done" && (
+        <div role="alert" style={{ padding: "10px 12px", borderRadius: 12, fontSize: 12.5, lineHeight: 1.5, background: bigLoss ? "#FDECEC" : "#FFF8EC", color: bigLoss ? "#B91C1C" : "#6A4308" }}>
+          <strong>You would lose about {impact >= 10 ? Math.round(impact) : Number(impact.toFixed(1))}% on this swap.</strong> There isn't enough liquidity for this amount. Try a smaller one.
+          {bigLoss && (
+            <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, fontWeight: 600, cursor: "pointer" }}>
+              <input type="checkbox" checked={lossOk === lossKey} disabled={step === "busy"} onChange={(e) => setLossOk(e.target.checked ? lossKey : null)} style={{ width: 16, height: 16, accentColor: "#B91C1C" }} />
+              I understand and want to swap anyway
+            </label>
+          )}
+        </div>
+      )}
 
       {msg && (
         <div style={{ padding: "10px 12px", borderRadius: 12, fontSize: 12.5, lineHeight: 1.5, background: step === "done" ? "#E7F7EF" : step === "error" ? "#FDECEC" : "#FFF8EC", color: step === "done" ? "#0B7A53" : step === "error" ? "#B91C1C" : "#6A4308", display: "flex", gap: 8 }}>

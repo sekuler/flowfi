@@ -68,7 +68,8 @@ export async function runFlowfiRoute(
   onStatus("Confirm the swap in your wallet...");
   const hash = await wc.sendTransaction({ to: tx.to, data: tx.data });
   onStatus("Swap sent", txLink(hash));
-  const receipt = await pc.waitForTransactionReceipt({ hash });
+  // Sent, but the result can't be read: that isn't a failure, and sending again could swap twice.
+  const receipt = await pc.waitForTransactionReceipt({ hash }).catch(() => { throw new Error("Your swap was sent, but it isn't confirmed yet. Don't send it again. Check it with the link above."); });
   if (receipt.status === "reverted") throw new Error("The swap reverted (price moved more than 0.5%). Nothing was swapped.");
 
   // What really arrived: the router's transfer of the output token to the user.
