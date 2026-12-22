@@ -34,6 +34,30 @@ const text = (t) => ({ type: "text", text: t });
 const answer = (o) => ({ content: [text(JSON.stringify(o))], structuredContent: o });
 const problem = (t) => ({ content: [text(t)], isError: true });
 
+// What `amt` of f pays in t: an amount, or null if there is no route. Throws when nobody could tell, which is not the same.
+// KyberSwap first, once more after a moment, then LI.FI (its free quota is small, so only as the spare).
+const NO_ROUTE = new Set([4008, 4009, 4010, 4011]); // KyberSwap: no route, amount too large, no eligible pool, token not found
+const amountOf = (v) => (/^\d{1,30}$/.test(String(v)) && BigInt(v) > 0n ? BigInt(v) : null);
+let lastNote = 0;
+function note(source, why) { if (Date.now() - lastNote > 60000) { lastNote = Date.now(); console.error(`price source failed: ${source} ${why}`); } }
+export async function outsidePrice(f, t, amt) {
+  const from = TOKENS[f].address, to = TOKENS[t].address;
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 600));
+    try {
+      const r = await fetch(`${KYBER}?tokenIn=${from}&tokenOut=${to}&amountIn=${amt}&gasInclude=true&excludeRFQSources=true`, { headers: { "x-client-id": "flowfi" }, signal: AbortSignal.timeout(6000) });
+      const d = await r.json().catch(() => null), out = r.ok ? amountOf(d?.data?.routeSummary?.amountOut) : null;
+      if (out) return out;
+      if (NO_ROUTE.has(d?.code)) return null;
+      note("KyberSwap", r.status);
+    } catch (e) { note("KyberSwap", e?.name === "TimeoutError" ? "timeout" : "unreachable"); }
+  }
+  const q = new URLSearchParams({ fromChain: "5042", toChain: "5042", fromToken: from, toToken: to, fromAmount: String(amt), fromAddress: "0x000000000000000000000000000000000000dEaD", integrator: "flowfi" });
+  const r = await fetch(`https://li.quest/v1/quote?${q}`, { signal: AbortSignal.timeout(8000) }), out = r.ok ? amountOf((await r.json())?.estimate?.toAmount) : null;
+  if (!out) { note("LI.FI", r.status); throw new Error("no price"); }
+  return out;
+}
+
 const LIMIT = "Free prices are busy right now. Try again in a minute. prepare_swap and prepare_transfer still work.";
 const DOWN = "The price could not be looked up right now. Try again shortly.";
 
@@ -44,28 +68,24 @@ export function registerTools(server, { free, api, usdcFee, ip, count }) {
   const LOOKUP = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
   const PAID = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
 
-  // KyberSwap's quote for Arc: one call. The paid swap compares more sources and dry-runs them, so it is never built from this.
-  const kyber = (f, t, amt) => free(`${f}>${t}:${amt}`, amt === TOKENS[f].small ? 60000 : 15000, ip, async () => {
-    const r = await fetch(`${KYBER}?tokenIn=${TOKENS[f].address}&tokenOut=${TOKENS[t].address}&amountIn=${amt}&gasInclude=true&excludeRFQSources=true`,
-      { headers: { "x-client-id": "flowfi" }, signal: AbortSignal.timeout(8000) });
-    const out = String((await r.json())?.data?.routeSummary?.amountOut);
-    return r.ok && /^\d{1,30}$/.test(out) && BigInt(out) > 0n ? BigInt(out) : null;
-  });
+  // The paid swap compares more sources and dry-runs them, so it is never built from this.
+  const price = (f, t, amt) => free(`${f}>${t}:${amt}`, amt === TOKENS[f].small ? 60000 : 15000, ip, () => outsidePrice(f, t, amt));
 
   tool("estimate_swap", "Estimate a swap", "Free. Estimates what a swap on Arc pays right now and how much is lost to price impact. An estimate only: prepare_swap returns the real transaction with a guaranteed minimum.",
     { from: token.describe("Token to sell"), to: token.describe("Token to buy"), amount }, LOOKUP, async ({ from, to, amount: a }) => {
       if (from === to) return problem("from and to must be different tokens.");
       const amt = units(a, TOKENS[from].decimals);
       if (!amt) return problem(amt === null ? `${from} has ${TOKENS[from].decimals} decimals.` : "The amount must be more than zero.");
-      const out = await kyber(from, to, amt);
+      const out = await price(from, to, amt);
       if (out.limited) return problem(LIMIT);
       if (out.failed) return problem(DOWN);
       if (out.value === null) return problem("No route found for this pair and amount.");
-      const small = amt > TOKENS[from].small ? await kyber(from, to, TOKENS[from].small) : null;
-      let impact = null; // compared with what a small swap of the same pair gets
+      const small = amt > TOKENS[from].small ? await price(from, to, TOKENS[from].small) : null;
+      let impact = small ? null : 0; // compared with what a small swap of the same pair gets
       if (small?.value) { const fair = (small.value * amt) / TOKENS[from].small; impact = fair > out.value ? Number(((fair - out.value) * 10000n) / fair) / 100 : 0; }
-      return answer({ chain: "Arc", from, to, amountIn: a, estimatedOut: show(out.value, TOKENS[to].decimals), ...(impact === null ? {} : { priceImpactPercent: impact }),
+      return answer({ chain: "Arc", from, to, amountIn: a, estimatedOut: show(out.value, TOKENS[to].decimals), priceImpactPercent: impact, // always there: null means unknown, not zero
         ...(impact > 3 ? { warning: "This amount moves the price by more than 3%. prepare_swap would refuse it. Use a smaller amount." } : {}),
+        ...(impact === null ? { warning: "The price impact could not be checked right now." } : {}),
         note: "Estimate. prepare_swap compares more sources and returns a guaranteed minimum." });
     });
 
@@ -81,7 +101,7 @@ export function registerTools(server, { free, api, usdcFee, ip, count }) {
       const percent = Number((fee.value * 10000n) / amt) / 100;
       return answer({ token: "USDC", from, to, amount: a, estimatedFee: show(fee.value, 6), feePercent: percent, estimatedReceive: show(amt - fee.value, 6),
         ...(percent > 10 ? { warning: "The fee is more than 10% of the amount. prepare_transfer would refuse it. Move a larger amount." } : {}),
-        note: "Estimate. The fee follows gas prices; prepare_transfer returns the exact one." });
+        note: "Estimate. The fee follows gas prices; prepare_transfer returns the exact one. Gas for the transaction on the sending chain is separate and paid by the wallet." });
     });
 
   tool("track_transfer", "Track a transfer", "Free. Tells where a transfer is: waiting, moving, delivered, failed, or claim (funds safe, one more transaction needed).",

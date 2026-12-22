@@ -143,6 +143,11 @@ test("swap: an amount that would crash into a thin pool is refused and not charg
   assert.equal((await swap("&maxImpactBps=2500")).status, 200);
   assert.equal((await swap("&maxImpactBps=9999")).status, 400); assert.equal((await swap("&maxImpactBps=-1")).status, 400);
 });
+test("price impact is still checked when KyberSwap refuses: a second try, then LI.FI", async () => {
+  const a = privateKeyToAccount(generatePrivateKey()), ask = async (from) => get(`/v1/swap?from=${from}&to=EURC&amount=100&taker=${a.address}`, await sign({ account: a }));
+  set({ goingRate: "refused", lifiSmall: "9300000", kyberOut: "46500000", lifiOut: "46000000" }); const bad = await ask("USYC"); assert.equal(bad.status, 409); assert.match(bad.body.error, /price impact/);
+  set({ goingRate: "refused", lifiSmall: "9300000" }); const good = await ask("USYC"); assert.equal(good.status, 200); assert.equal(good.body.priceImpactBps, 0);
+});
 test("swap: a large amount whose price impact can't be measured is refused", async () => {
   set({ rate: null }); const account = privateKeyToAccount(generatePrivateKey());
   const url = (n) => `/v1/swap?from=USYC&to=EURC&amount=${n}&taker=${account.address}`; set({ rate: null, balance: "999000000000" });

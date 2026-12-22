@@ -76,13 +76,23 @@ export function parseTaker(url) {
 // An extra zero in the amount, or a pool that is too thin, shows up here and nowhere else: the minimum output only
 // protects against the price moving after the quote.
 const SMALL = { USDC: 10_000000n, EURC: 10_000000n, CIRBTC: 10000n, USYC: 10_000000n };
+const amountOf = (v) => (/^\d{1,30}$/.test(String(v)) ? BigInt(v) : 0n);
+// KyberSwap, tried twice; if it can't be reached, LI.FI. An answer without a route is an answer (0).
+async function smallOut(from, to, amt) {
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 600));
+    const r = await fetch(`${KYBER_API}/routes?tokenIn=${from}&tokenOut=${to}&amountIn=${amt}&gasInclude=true&excludeRFQSources=true`, { headers: { "x-client-id": "flowfi" }, signal: timeout(6000) }).catch(() => null);
+    if (r && r.status !== 429 && r.status < 500) return amountOf((await r.json().catch(() => null))?.data?.routeSummary?.amountOut);
+  }
+  const q = new URLSearchParams({ fromChain: "5042", toChain: "5042", fromToken: from, toToken: to, fromAmount: String(amt), fromAddress: "0x000000000000000000000000000000000000dEaD", integrator: "flowfi" });
+  const r = await fetch(`https://li.quest/v1/quote?${q}`, { headers: process.env.LIFI_API_KEY ? { "x-lifi-api-key": process.env.LIFI_API_KEY } : {}, signal: timeout(8000) }).catch(() => null);
+  return r?.ok ? amountOf((await r.json().catch(() => null))?.estimate?.toAmount) : 0n;
+}
 const rates = new Map(); // pair -> { at, in, out }
 async function goingRate(f, t, TOKENS) {
   const key = `${f}>${t}`, hit = rates.get(key);
   if (hit && Date.now() - hit.at < 30000) return hit;
-  const r = await fetch(`${KYBER_API}/routes?tokenIn=${TOKENS[f].address}&tokenOut=${TOKENS[t].address}&amountIn=${SMALL[f]}&gasInclude=true&excludeRFQSources=true`,
-    { headers: { "x-client-id": "flowfi" }, signal: timeout(8000) }).then((x) => x.json()).catch(() => null);
-  const out = /^\d+$/.test(String(r?.data?.routeSummary?.amountOut)) ? BigInt(r.data.routeSummary.amountOut) : 0n;
+  const out = await smallOut(TOKENS[f].address, TOKENS[t].address, SMALL[f]);
   if (out <= 0n) return null;
   const rate = { at: Date.now(), in: SMALL[f], out };
   rates.set(key, rate);

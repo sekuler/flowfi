@@ -102,6 +102,7 @@ globalThis.fetch = async (input, init = {}) => {
   if (host === "api.circle.com" && path.includes("/status/")) return json({ status: "pending" });
   if (host === "aggregator-api.kyberswap.com" && path.endsWith("/routes")) {
     const q = new URL(url).searchParams, amountIn = BigInt(q.get("amountIn"));
+    if (amountIn === 10000000n && !c.swapTen && c.goingRate) { log("going"); if (c.goingRate === "refused") return json({ message: "Forbidden" }, 429); }
     if (amountIn === 10000000n && !c.swapTen) return json({ data: { routerAddress: KYBER_ROUTER, routeSummary: c.rate === null ? {} : { amountOut: c.rate || "9300000" } } }); // going rate
     log("work");
     if (c.workMs) await new Promise((r) => setTimeout(r, c.workMs));
@@ -115,6 +116,7 @@ globalThis.fetch = async (input, init = {}) => {
     return json({ data: { routerAddress: KYBER_ROUTER, transactionValue: "0", amountOut: c.kyberOut, data: k.raw || data } });
   }
   if (host === "li.quest") {
+    if (c.lifiSmall && new URL(url).searchParams.get("fromAmount") === "10000000") return json({ estimate: { toAmount: c.lifiSmall } });
     const q = new URL(url).searchParams, l = c.lifiData || {}, min = (BigInt(c.lifiOut) * 9950n) / 10000n;
     const leg = { callTo: A1, approveTo: A1, sendingAssetId: q.get("fromToken"), receivingAssetId: q.get("toToken"), fromAmount: BigInt(q.get("fromAmount")), callData: "0x01", requiresDeposit: true };
     const data = encodeFunctionData({ abi: LIFI, functionName: "swapTokensMultipleV3ERC20ToERC20", args: [TX, l.integrator ?? "flowfi", "0x", l.receiver || q.get("toAddress"), BigInt(l.min ?? min), [leg]] });
