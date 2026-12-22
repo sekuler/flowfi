@@ -139,8 +139,44 @@
               }
             }
           },
+          "409": {
+            "description": "The same payment is already being processed. Retry shortly with the same PAYMENT-SIGNATURE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "429": {
-            "description": "Rate limit reached, retry in a minute",
+            "description": "Rate limit reached, too many requests at once, or too many unpaid attempts from one wallet. Not charged. Wait for Retry-After seconds, or a minute if it isn't set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The payment is still settling or could not be checked right now. Retry the same request with the SAME PAYMENT-SIGNATURE. Do not sign a new payment.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -286,7 +322,7 @@
             }
           },
           "409": {
-            "description": "Routes failed the onchain dry run (price moved). Not charged.",
+            "description": "Routes failed the onchain dry run (price moved). Not charged. Or: the same payment is already being processed. Retry shortly with the same PAYMENT-SIGNATURE.",
             "content": {
               "application/json": {
                 "schema": {
@@ -296,7 +332,33 @@
             }
           },
           "429": {
-            "description": "Rate limit reached, retry in a minute",
+            "description": "Rate limit reached, too many requests at once, or too many unpaid attempts from one wallet. Not charged. Wait for Retry-After seconds, or a minute if it isn't set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The payment is still settling or could not be checked right now. Retry the same request with the SAME PAYMENT-SIGNATURE. Do not sign a new payment.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
