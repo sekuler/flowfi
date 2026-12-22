@@ -1,0 +1,41 @@
+[Unit]
+Description=FlowFi Agent API monitor
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=flowfi-monitor
+Group=flowfi-monitor
+SupplementaryGroups=systemd-journal
+EnvironmentFile=/etc/flowfi-monitor/monitor.env
+Environment=LEDGER_COPY=/run/flowfi-monitor/payments.log
+StateDirectory=flowfi-monitor
+StateDirectoryMode=0700
+RuntimeDirectory=flowfi-monitor
+RuntimeDirectoryMode=0750
+# The monitor's user has no access to the API's files. It gets a fresh read-only copy of the ledger each round.
+# nofollow: a link planted in place of the ledger is not followed.
+ExecStartPre=-+/bin/sh -c 'umask 027 && dd if=/var/lib/flowfi-agent/payments.log of=/run/flowfi-monitor/payments.log iflag=nofollow bs=1M status=none && chgrp flowfi-monitor /run/flowfi-monitor/payments.log'
+ExecStart=/usr/bin/node /usr/local/lib/flowfi-monitor/monitor.mjs
+TimeoutStartSec=120
+MemoryMax=256M
+TasksMax=64
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native

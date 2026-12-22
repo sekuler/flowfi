@@ -1,0 +1,36 @@
+name: Agent API uptime
+
+# Checks agent.flowfi.finance from outside its own server, which can't report itself when it is down.
+# When a check fails, GitHub emails the repository owner. No secrets are used.
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: agent-uptime
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Health, payment terms and revenue address
+        env:
+          URL: https://agent.flowfi.finance
+          PAY_TO: "0xb7d7db9712e575b5e1b6b5c8687986ffa329b6c7"
+        run: |
+          check() {
+            curl -sf -m 20 "$URL/health" | jq -e '.ok == true' >/dev/null || { echo "health check failed"; return 1; }
+            code=$(curl -s -m 20 -o terms.json -w '%{http_code}' "$URL/v1/quote?from=USDC&to=EURC&amount=1")
+            [ "$code" = 402 ] || { echo "expected 402, got $code"; return 1; }
+            jq -e --arg p "$PAY_TO" '(.accepts | length) > 0 and all(.accepts[]; (.payTo | ascii_downcase) == $p)' terms.json >/dev/null || { echo "unexpected payment address"; return 1; }
+          }
+          for try in 1 2 3; do
+            if check; then echo "Agent API is up."; exit 0; fi
+            [ "$try" = 3 ] || sleep 60
+          done
+          echo "::error::agent.flowfi.finance failed three checks in a row"
+          exit 1
