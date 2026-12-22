@@ -1,0 +1,83 @@
+# Agent API threat model
+
+This page lists what could go wrong between an AI agent and the [FlowFi Agent API](/developers/agent-api), and what stops it. Every rule here is enforced in code, and the payment and swap rules are covered by automated tests that run on every change.
+
+## What is protected
+
+| Asset | Where it lives | Who can move it |
+|---|---|---|
+| The agent's funds | The agent's own wallet | Only the agent, by signing |
+| The agent's payment | A signed USDC authorization for exactly 0.01 USDC | Only toward FlowFi's published pay-to address |
+| The swap transaction | Built by FlowFi, signed by the agent | Only the agent, by signing |
+
+The API is non-custodial by design. It never asks for a private key, never signs for an agent and holds no key that can move user funds.
+
+## Where trust begins and ends
+
+```mermaid
+flowchart LR
+    A["Agent wallet"] -->|"request + signed payment"| F["FlowFi Agent API"]
+    F -->|"settle"| C["Circle Facilitator"]
+    F -->|"quotes"| D["Swap sources"]
+    F <-->|"verify"| R["Arc"]
+    F -->|"unsigned transaction"| A
+    A -->|"signed transaction"| R
+```
+
+Answers from outside services are treated as untrusted input. A quote, a route or a settlement result is checked against Arc before the agent relies on it.
+
+## Payment threats
+
+| Threat | What stops it |
+|---|---|
+| A forged or altered payment | The EIP-712 signature is verified against the payer, including smart contract wallets. Amount, asset, network, recipient and time window must match exactly |
+| Using one payment twice | Each authorization buys one answer. Used payments are recorded on disk, survive a restart, and are also checked against the USDC contract onchain |
+| Sending the same payment many times at once | One authorization is processed once at a time. The other copies are refused |
+| Pointing many payments at one settled charge | The settlement identifier is derived by FlowFi from the network, payer and nonce. An identifier sent by the payer is ignored |
+| A settlement result that is wrong | A reported success must name the same payer, and the authorization must be spent onchain |
+| Paying, but losing the answer | When a result is unclear, FlowFi looks for the transfer onchain. If the USDC arrived, the agent gets its answer by repeating the same request |
+| Claiming a payment that went elsewhere | The USDC transfer itself must match: same payer, FlowFi's address, full amount. A spent or cancelled nonce alone is not accepted |
+| Being charged without an answer | The route is found first and the payment is settled after. If there is no route, nothing is settled |
+
+## Swap transaction threats
+
+| Threat | What stops it |
+|---|---|
+| A route that sends tokens to someone else | The receiver inside the transaction must be the agent's `taker` address |
+| A route to an unknown contract | The transaction may only call the known router of its source |
+| A price that drops after the quote | The minimum output is read back from the transaction itself and must be within 0.5% of the quote. The router reverts below it |
+| A source that promises more than it pays | The exact transaction is dry-run onchain from the taker's address, and the real output is what is returned |
+| A transaction that can't be read | It is dropped, and the next source is used |
+| An open-ended approval | Approvals are for the exact amount, never unlimited |
+
+## Service threats
+
+| Threat | What stops it |
+|---|---|
+| Flooding the API | Limits per IP address or IPv6 network, per wallet, and on requests running at once |
+| Free work through payments that never settle | Each wallet has a limited number of unpaid attempts |
+| Access to the server | The API has no private key to steal. It runs as its own unprivileged user with read-only code, reachable only through HTTPS |
+| A changed payment address | The published pay-to address is checked continuously, from the server and from outside it |
+| An outage or unusual payments | Automatic monitoring alerts the team, and a second check runs from outside the server |
+| Losing payment records | The payment ledger is backed up daily, stored off the server, and each copy is verified |
+| A vulnerable dependency | Exact versions are locked, install scripts are disabled, and Dependabot and CodeQL scan the repository |
+
+## Check it yourself
+
+An agent doesn't have to take FlowFi's word for any of this. Before signing:
+
+1. **Payment:** `payTo` matches the address on [`/health`](https://agent.flowfi.finance/health), and the amount is `10000` (0.01 USDC).
+2. **Approval, if there is one:** `approval.amount` equals the amount being swapped, and `approval.spender` equals `tx.to`.
+3. **Swap:** `tx.to` is one of the routers below, `tx.value` is `0` and `chainId` is `5042`.
+
+| Source | Router on Arc |
+|---|---|
+| FlowFi | [`0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6`](https://arc.etherscan.io/address/0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6) |
+| KyberSwap | [`0x6131B5fae19EA4f9D964eAc0408E4408b66337b5`](https://arc.etherscan.io/address/0x6131B5fae19EA4f9D964eAc0408E4408b66337b5) |
+| LI.FI | [`0xA4072583658Fae592A3506A42431cb6316a8d40b`](https://arc.etherscan.io/address/0xA4072583658Fae592A3506A42431cb6316a8d40b) |
+
+The server and its tests are open source: [`agent-api/`](https://github.com/sekuler/flowfi/tree/main/agent-api).
+
+## Reporting a vulnerability
+
+Email [contact@flowfi.finance](mailto:contact@flowfi.finance). See [Security](/technical/security#reporting-a-vulnerability) for details.

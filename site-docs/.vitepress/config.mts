@@ -53,6 +53,7 @@ export const sidebar = [
       { text: "Circle integrations", link: "/technical/circle" },
       { text: "Contract addresses", link: "/technical/contract-addresses" },
       { text: "Security", link: "/technical/security" },
+      { text: "Agent API threat model", link: "/technical/agent-api-security" },
     ],
   },
   {

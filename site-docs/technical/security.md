@@ -18,7 +18,7 @@ Every transaction is signed in your own wallet. FlowFi never takes custody of yo
 | Earn | Each vault's underlying asset is verified onchain (`asset()`) before every deposit. Morpho market parameters were verified onchain (`idToMarketParams`) |
 | Earn from another chain | The deposit is simulated against the real vault on Arc before any USDC is burned on the source chain |
 | Bridge | An interrupted transfer resumes safely. `MessageTransmitterV2.usedNonces` is checked before any manual mint, so a transfer can't be minted twice |
-| Agent API | Every swap is dry-run onchain before it is returned |
+| Agent API | Every swap is dry-run onchain before it is returned. See the [Agent API threat model](/technical/agent-api-security) |
 | Approvals | FlowFi asks for exact-amount approvals, never unlimited ones |
 
 ## Wallet protection
@@ -42,7 +42,7 @@ FlowFi has two contracts on Arc Mainnet. Both are verified on the explorer, and 
 
 ## Continuous checks
 
-- CI runs the contract tests (unit, fuzz and invariant), the FlowFi route's unit tests, a type-check, lint and build on every push and pull request.
+- CI runs the contract tests (unit, fuzz and invariant), the FlowFi route's unit tests, the Agent API's payment and swap safety tests, a type-check, lint and build on every push and pull request.
 - CodeQL code scanning, secret scanning and Dependabot alerts are enabled on the repository.
 
 ## Reporting a vulnerability

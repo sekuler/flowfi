@@ -8,7 +8,7 @@ Every error has a JSON body: `{ "error": "message" }`.
 | `402` | Payment required, or the payment was refused (already used, belongs to another request, invalid) | No | Sign a payment from the `PAYMENT-REQUIRED` header and retry |
 | `404` | No route for this pair and amount | No | Try another amount or pair |
 | `409` | `/v1/swap`: no route passed the onchain dry run (price moved). Or the same payment is already being processed | No | Retry shortly. For a payment in progress, use the same `PAYMENT-SIGNATURE` |
-| `429` | Rate limit reached | No | Wait a minute |
+| `429` | Rate limit reached, too many requests at once, or too many unpaid attempts from one wallet | No | Wait for `Retry-After` seconds, or a minute if it isn't set |
 | `503` | Payment is still settling, or the payment couldn't be checked right now | Not yet | Retry the same request with the **same** `PAYMENT-SIGNATURE` after `Retry-After` seconds |
 | `500` | Internal error | No | Retry later |
 
@@ -16,7 +16,9 @@ Every error has a JSON body: `{ "error": "message" }`.
 
 | Limit | Value |
 |---|---|
-| Requests per IP | 30 per minute |
+| Requests per IP | 30 per minute (an IPv6 `/64` network counts as one) |
+| Requests at once per wallet | 6 |
+| Unpaid attempts per wallet | 20 in 10 minutes |
 | Price | 0.01 USDC per paid request |
 | Payment networks | Arc (`eip155:5042`), Base (`eip155:8453`) |
 | Payment validity | `maxTimeoutSeconds: 60` from the 402 response |

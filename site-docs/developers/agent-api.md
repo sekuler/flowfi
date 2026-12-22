@@ -69,3 +69,4 @@ FlowFi never holds the agent's funds or keys. The agent signs and sends the tran
 - [API reference](/developers/api-reference): parameters and response fields
 - [Code example](/developers/example): a complete paid request in TypeScript
 - [Errors and limits](/developers/errors-and-limits)
+- [Threat model](/technical/agent-api-security): what could go wrong and what stops it
