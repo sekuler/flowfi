@@ -27,8 +27,8 @@ test("USDC in: burn on Circle's contract, to the wallet itself, exact approval, 
   assert.equal(transfer.tx.to, TOKEN_MESSENGER); assert.equal(transfer.tx.chainId, 8453); assert.equal(approve.amount, "100000000");
   const { args } = decodeFunctionData({ abi: [BURN], data: transfer.tx.data });
   assert.equal(args[0], 100000000n); assert.equal(args[1], 26); assert.equal(`0x${args[2].slice(26)}`, r.account.address.toLowerCase()); assert.equal(args[3], ASSETS.USDC.on.base);
-  assert.equal(args[5], 27251n); // 0.325 bps of 100 USDC, rounded up, plus the delivery fee and its margin
-  assert.equal(r.body.receiveAtLeast, "99.972749");
+  assert.equal(args[5], 25250n); // 0.325 bps of 100 USDC, plus the delivery fee and 10%
+  assert.equal(r.body.receiveAtLeast, "99.97475");
 });
 for (const [token, from, to, chainId] of [["USDC", "arc", "base", 5042], ["EURC", "arc", "ethereum", 5042], ["EURC", "base", "arc", 8453], ["cirBTC", "ethereum", "arc", 1], ["cirBTC", "arc", "ethereum", 5042], ["USDC", "arbitrum", "arc", 42161]])
   test(`${token} ${from} to ${to}: only Circle's contracts, both call forms equal, from the wallet`, async () => {
@@ -49,7 +49,7 @@ test("example agent: accepts the real answer, refuses a tampered one", async () 
   }
 });
 test("the two-step answers point at the next request", async () => {
-  const r = await ask({ swapTo: "EURC" }); assert.match(r.body.next.request, /^\/v1\/swap\?from=USDC&to=EURC&amount=99\.972749&taker=0x/);
+  const r = await ask({ swapTo: "EURC" }); assert.match(r.body.next.request, /^\/v1\/swap\?from=USDC&to=EURC&amount=99\.97475&taker=0x/);
   h.set({}); const account = privateKeyToAccount(generatePrivateKey()), s = await get(`/v1/swap?from=EURC&to=USDC&amount=100&taker=${account.address}&bridgeTo=base&maxImpactBps=3000`, await sign({ account }));
   assert.equal(s.status, 200, JSON.stringify(s.body)); assert.match(s.body.next.request, /^\/v1\/bridge\?token=USDC&from=arc&to=base&amount=92\.535&taker=0x/);
 });
@@ -65,12 +65,21 @@ test("two Safes at one address pass only with the same owners", async () => {
   set({ code, owners: { base: [SOMEONE], arc: [SOMEONE] } }); assert.equal((await ask({})).status, 200);
   set({ code: { base: "0x6005", arc: "0x6006" }, owners: { base: [SOMEONE], arc: [SOMEONE] } }); assert.equal((await ask({})).status, 400);
 });
-test("a contract waiting at a normal wallet's address on the other chain is stopped", async () => { set({ code: { arc: "0x6005" } }); assert.equal((await ask({})).status, 400); unpaid(); });
+test("a contract waiting at a normal wallet's address on the other chain is stopped", async () => { set({ code: { arc: "0x6005" } }); const r = await ask({}); assert.equal(r.status, 400); assert.match(r.body.error, /contract on Arc but not on Base/); unpaid(); });
+test("Circle's high fee tier is used when it is above the middle one plus 10%", async () => { set({ feeHigh: 30000 }); assert.equal((await ask({})).body.receiveAtLeast, "99.96675"); });
 test("a wallet with an EIP-7702 delegation is a normal wallet", async () => { set({ code: { base: `0xef0100${"11".repeat(20)}` } }); assert.equal((await ask({})).status, 200); });
 test("a Circle agent wallet can receive where it isn't opened yet; a look-alike can't", async () => {
   set({ code: { base: CIRCLE_PROXY } }); assert.equal((await ask({})).status, 200); // same address on every chain, proven by replaying the factory
   set({ code: { base: CIRCLE_PROXY }, impl: SOMEONE }); assert.equal((await ask({})).status, 400);
   set({ code: { base: `${CIRCLE_PROXY}00` } }); assert.equal((await ask({})).status, 400);
+});
+test("a Circle agent wallet can send from a chain where it has never sent before, without ETH", async () => {
+  const native = { base: "0" };
+  set({ code: { arc: CIRCLE_PROXY }, native }); assert.equal((await ask({})).status, 200); // seen live Dec 22, 2026: funds on Base, wallet open only on Arc
+  set({ code: { arc: CIRCLE_PROXY }, impl: SOMEONE, native }); assert.equal((await ask({})).status, 400);
+  set({ code: { ethereum: CIRCLE_PROXY }, native }); assert.equal((await ask({})).status, 200); // open on neither side, known from a third chain
+  set({ code: { ethereum: "0x6005" } }); assert.equal((await ask({})).status, 400);
+  set({ native }); assert.match((await ask({})).body.error, /gas/);
 });
 test("a wallet the token refuses is stopped", async () => { set({ blocked: ["arc"] }); assert.equal((await ask({})).status, 400); unpaid(); });
 test("a taker that isn't the payer is refused, unless asked for", async () => {
@@ -80,7 +89,7 @@ test("a taker that isn't the payer is refused, unless asked for", async () => {
 
 // ---------- fees and Circle's answers ----------
 test("a fee that eats the amount is refused, and the agent can raise the limit", async () => {
-  set({ fee: 900000 }); const r = await ask({ from: "arc", to: "ethereum", amount: "5" }); assert.equal(r.status, 409); assert.match(r.body.error, /21\.\d%/); unpaid();
+  set({ fee: 900000 }); const r = await ask({ from: "arc", to: "ethereum", amount: "5" }); assert.equal(r.status, 409); assert.match(r.body.error, /19\.8%/); unpaid();
   assert.equal((await ask({ from: "arc", to: "ethereum", amount: "5", maxFeeBps: "2500" })).status, 200);
   assert.equal((await ask({ from: "arc", to: "ethereum", amount: "0.5" })).status, 400);
 });

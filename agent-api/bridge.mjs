@@ -79,14 +79,25 @@ async function recipientProblem({ from, to, asset, wallet }) {
     ...[[src, from], [dst, to]].map(([c, k]) => c.readContract({ address: asset.on[k], abi: BLOCKED_ABI, functionName: "isBlacklisted", args: [wallet] }).catch(() => false)),
   ]);
   if (blockedHere || blockedThere) return { plain: isPlain(here), problem: `${asset.symbol} can't be moved from or to this wallet` };
-  if (isPlain(here)) {
-    // Somebody else's contract at a normal wallet's address can't happen by chance; stop if it is ever seen.
-    return { plain: true, problem: isPlain(there) ? null : `the address is a contract on ${CHAINS[to].name} but not on ${CHAINS[from].name}` };
+  // A Circle agent wallet is opened on each chain by its first transaction there, so it can hold funds on a chain where it
+  // has no code yet. One look at any chain where it is open settles who it is: the address belongs to one owner everywhere.
+  const isCircle = async (key, code) => {
+    if (isPlain(code) || keccak256(code) !== CIRCLE_WALLET.proxyHash) return false;
+    const [impl, ...factories] = await Promise.all([client(key).getStorageAt({ address: wallet, slot: IMPLEMENTATION_SLOT }), ...[key, from, to].map((k) => client(k).getCode({ address: CIRCLE_WALLET.factory }))]);
+    return same(`0x${String(impl).slice(26)}`, CIRCLE_WALLET.implementation) && !!factories[0] && factories.every((f) => f === factories[0]);
+  };
+  if (isPlain(here) && isPlain(there)) {
+    if (here || there) return { plain: true, problem: null }; // EIP-7702: a normal wallet
+    // No code on either side: a normal wallet, unless the address is a smart wallet on one of the other chains.
+    for (const key of Object.keys(CHAINS).filter((k) => k !== from && k !== to)) {
+      const code = await client(key).getCode({ address: wallet }).catch(() => null);
+      if (isPlain(code)) continue;
+      return (await isCircle(key, code)) ? { plain: false, problem: null } : { plain: false, problem: `this is a smart wallet that doesn't exist on ${CHAINS[to].name} yet. Open it there first, or the funds may be out of reach` };
+    }
+    return { plain: true, problem: null };
   }
-  if (keccak256(here) === CIRCLE_WALLET.proxyHash) {
-    const [impl, f1, f2] = await Promise.all([src.getStorageAt({ address: wallet, slot: IMPLEMENTATION_SLOT }), src.getCode({ address: CIRCLE_WALLET.factory }), dst.getCode({ address: CIRCLE_WALLET.factory })]);
-    if (same(`0x${String(impl).slice(26)}`, CIRCLE_WALLET.implementation) && f1 && f1 === f2 && (isPlain(there) || there === here)) return { plain: false, problem: null };
-  }
+  if ((isPlain(there) || isPlain(here) || here === there) && await isCircle(isPlain(here) ? to : from, isPlain(here) ? there : here)) return { plain: false, problem: null };
+  if (isPlain(here)) return { plain: true, problem: `the address is a contract on ${CHAINS[to].name} but not on ${CHAINS[from].name}` };
   if (!isPlain(there)) {
     // The same code at the same address doesn't mean the same owner: every Safe has the same code, and somebody else may
     // have opened the one on the other chain (how 20M OP were lost in 2022). A Safe passes only with the same owners.
@@ -110,7 +121,7 @@ function rateFee(amt, bps) {
   const [i, f = ""] = String(bps).split("."), scaled = BigInt(i + f.padEnd(6, "0"));
   return (amt * scaled + 10n ** 10n - 1n) / 10n ** 10n;
 }
-// USDC: the fee comes out of the amount, up to maxFee. Returns { maxFee, finality } or null.
+// USDC: the fee comes out of the amount. Returns { maxFee, finality } or null.
 async function usdcFee({ from, to, amt }) {
   const [fees, allowance] = await Promise.all([
     iris(`/v2/burn/USDC/fees/${CHAINS[from].domain}/${CHAINS[to].domain}?forward=true`),
@@ -120,9 +131,12 @@ async function usdcFee({ from, to, amt }) {
   const left = Number(allowance?.json?.allowance);
   const fast = from === "arc" || (Number.isFinite(left) && Number(amt) / 1e6 < left * 0.8);
   for (const finality of fast ? [FAST, STANDARD] : [STANDARD]) {
-    const f = fees.json.find((x) => x?.finalityThreshold === finality), forward = uint(f?.forwardFee?.high), rate = f ? rateFee(amt, f.minimumFee) : null;
-    if (forward === null || rate === null) continue;
-    return { maxFee: rate + (forward * 12n) / 10n + 1n, finality }; // room for the fee to move before the transfer is sent
+    const f = fees.json.find((x) => x?.finalityThreshold === finality), med = uint(f?.forwardFee?.med), high = uint(f?.forwardFee?.high), rate = f ? rateFee(amt, f.minimumFee) : null;
+    if (med === null || high === null || rate === null) continue;
+    // Circle spends all of maxFee, so a big margin is the user's loss; too little and the delivery slows down. The fee moves by
+    // more than 10% within a minute, so: Circle's high tier, or 10% over its middle one, whichever is larger.
+    const padded = (med * 11n + 9n) / 10n;
+    return { maxFee: rate + (high > padded ? high : padded), finality };
   }
   return null;
 }
@@ -185,9 +199,9 @@ export async function buildBridge(q, usdOf, feeDue = 0n) {
   if (token === "USDC") {
     const f = await usdcFee(q).catch(() => null);
     if (!f) return refuse(503, "Circle's fee for this transfer could not be read right now. Try again.");
-    if (f.maxFee >= amt) return refuse(400, `The amount is too small: delivery costs up to ${show(f.maxFee)} USDC.`);
+    if (f.maxFee >= amt) return refuse(400, `The amount is too small: delivery costs ${show(f.maxFee)} USDC.`);
     feeUsdc = f.maxFee; finality = f.finality; received = amt - f.maxFee;
-    fee = { amount: show(f.maxFee), token: "USDC", paid: "taken from the amount, at most this much" };
+    fee = { amount: show(f.maxFee), token: "USDC", paid: "taken from the amount" };
     tx = { to: TOKEN_MESSENGER, value: 0n, abi: BURN_ABI, functionName: "depositForBurnWithHook", args: [amt, dst.domain, pad(wallet), asset.on[from], ZERO32, f.maxFee, finality, FORWARD_HOOK] };
     approvals = [{ token: asset.on[from], symbol: "USDC", spender: TOKEN_MESSENGER, amount: amt }];
   } else {

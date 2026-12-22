@@ -52,9 +52,9 @@ export function irisAnswer(path, body, c, log) {
   const b = c.bridge || {};
   log("iris", { path, body });
   if (b.iris === "down") throw new Error("down");
-  if (b.iris === "junk") return json([{ finalityThreshold: 1000, minimumFee: "1e9", forwardFee: { high: "<script>" } }]);
+  if (b.iris === "junk") return json([{ finalityThreshold: 1000, minimumFee: "1e9", forwardFee: { med: "<script>", high: 20000 } }]);
   if (path.includes("/fastBurn/")) return json({ allowance: b.fastLeft ?? 5000000 });
-  if (path.includes("/burn/USDC/fees/")) return json([1000, 2000].map((t) => ({ finalityThreshold: t, minimumFee: t === 1000 ? 0.325 : 0, forwardFee: { low: 1, med: 2, high: b.fee ?? 20000 } })));
+  if (path.includes("/burn/USDC/fees/")) return json([1000, 2000].map((t) => ({ finalityThreshold: t, minimumFee: t === 1000 ? 0.325 : 0, forwardFee: { low: 1, med: b.fee ?? 20000, high: b.feeHigh ?? b.fee ?? 20000 } })));
   if (path.includes("/quote/cctpx/")) {
     const native = /^0x0+$/.test(body.feeToken), inUsdc = BigInt(b.fee ?? 20000);
     return json({ signedQuote: `0x${"01".repeat(200)}`, feeToken: b.wrongFeeToken || body.feeToken, feeTotalAmount: (native ? inUsdc * 10n ** 12n : inUsdc).toString(), expiry: { mode: "TIMESTAMP", expiresAt: Math.floor(Date.now() / 1000) + 120 } });
