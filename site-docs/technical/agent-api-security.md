@@ -44,10 +44,13 @@ Answers from outside services are treated as untrusted input. A quote, a route o
 | Threat | What stops it |
 |---|---|
 | A route that sends tokens to someone else | The receiver inside the transaction must be the agent's `taker` address |
+| An agent tricked into a swap that pays someone else | `taker` must be the wallet that signed the payment, and every transaction names it as `from` |
 | A route to an unknown contract | The transaction may only call the known router of its source |
 | A price that drops after the quote | The minimum output is read back from the transaction itself and must be within 0.5% of the quote. The router reverts below it |
+| An extra zero, or a pool too thin for the amount | The price is compared with that of a small swap. Above 3% impact the swap is refused, unless the agent raises the limit |
 | A source that promises more than it pays | The exact transaction is dry-run onchain from the taker's address, and the real output is what is returned |
 | A transaction that can't be read | It is dropped, and the next source is used |
+| Hidden instructions in a response | Outside text never reaches the agent. A swap answer holds only numbers, addresses, calldata and fixed words |
 | An open-ended approval | Approvals are for the exact amount, never unlimited |
 
 ## Service threats
@@ -68,7 +71,7 @@ An agent doesn't have to take FlowFi's word for any of this. Before signing:
 
 1. **Payment:** `payTo` matches the address on [`/health`](https://agent.flowfi.finance/health), and the amount is `10000` (0.01 USDC).
 2. **Approval, if there is one:** `approval.amount` equals the amount being swapped, and `approval.spender` equals `tx.to`.
-3. **Swap:** `tx.to` is one of the routers below, `tx.value` is `0` and `chainId` is `5042`.
+3. **Swap:** `taker` and `tx.from` are the agent's own wallet, `tx.to` is one of the routers below, `tx.value` is `0` and `chainId` is `5042`.
 
 | Source | Router on Arc |
 |---|---|

@@ -7,9 +7,12 @@
 //    minimum onchain (read back from its calldata, see calldata.mjs)
 //  - the exact transaction (with the approval, if still needed) is dry-run onchain first; one that can't be dry-run is never returned
 //  - approvals are for the exact amount only, never unlimited
+//  - a swap that would lose more than a few percent to a thin pool is refused, unless the agent asks for it
+//  - everything returned is numbers, hex and fixed words: no text from an outside API reaches the agent
 import { createPublicClient, http, encodeFunctionData, decodeFunctionResult, erc20Abi, getAddress, isAddress, formatUnits } from "viem";
 import { setFlowfiEnv, flowfiRouteQuote, buildFlowfiTx, FLOWFI_ROUTER, SIMULATOR_CODE, SIM_ABI } from "./flowfiRoute.mjs";
 import { kyberMinOut, lifiMinOut } from "./calldata.mjs";
+import { toCall, circleCommand } from "./call.mjs";
 
 const ARC = { id: 5042, name: "Arc", nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 },
   rpcUrls: { default: { http: [process.env.ARC_RPC_URL || "https://rpc.mainnet.arc.io"] } } };
@@ -57,10 +60,39 @@ async function flowfiBuild(from, to, amt, taker) {
   return { source: "FlowFi", out: q.out, minOut: tx.minOut, to: FLOWFI_ROUTER, data: tx.data, spender: FLOWFI_ROUTER, readsOutput: true };
 }
 
+const DEFAULT_IMPACT_BPS = 300, MAX_IMPACT_BPS = 3000;
 export function parseTaker(url) {
   const t = url.searchParams.get("taker") || "";
   if (!isAddress(t) || /^0x0{40}$/i.test(t)) return { error: "taker must be the agent's wallet address on Arc (0x...)" };
-  return { taker: getAddress(t) };
+  const m = url.searchParams.get("maxImpactBps");
+  if (m !== null && (!/^\d{1,4}$/.test(m) || Number(m) > MAX_IMPACT_BPS)) return { error: `maxImpactBps must be a whole number from 0 to ${MAX_IMPACT_BPS} (100 = 1%)` };
+  return { taker: getAddress(t), maxImpactBps: m === null ? DEFAULT_IMPACT_BPS : Number(m), otherTaker: url.searchParams.get("allowOtherTaker") === "true" };
+}
+
+// ---------- price impact ----------
+// How much worse than the going rate a swap of this size is. The going rate is what a small swap of the same pair gets.
+// An extra zero in the amount, or a pool that is too thin, shows up here and nowhere else: the minimum output only
+// protects against the price moving after the quote.
+const SMALL = { USDC: 10_000000n, EURC: 10_000000n, CIRBTC: 10000n, USYC: 10_000000n };
+const rates = new Map(); // pair -> { at, in, out }
+async function goingRate(f, t, TOKENS) {
+  const key = `${f}>${t}`, hit = rates.get(key);
+  if (hit && Date.now() - hit.at < 30000) return hit;
+  const r = await fetch(`${KYBER_API}/routes?tokenIn=${TOKENS[f].address}&tokenOut=${TOKENS[t].address}&amountIn=${SMALL[f]}&gasInclude=true&excludeRFQSources=true`,
+    { headers: { "x-client-id": "flowfi" }, signal: timeout(8000) }).then((x) => x.json()).catch(() => null);
+  const out = /^\d+$/.test(String(r?.data?.routeSummary?.amountOut)) ? BigInt(r.data.routeSummary.amountOut) : 0n;
+  if (out <= 0n) return null;
+  const rate = { at: Date.now(), in: SMALL[f], out };
+  rates.set(key, rate);
+  return rate;
+}
+// Returns the impact in basis points (0 or more), or null if it couldn't be measured.
+export async function priceImpactBps(f, t, amt, out, TOKENS) {
+  if (amt <= SMALL[f]) return 0;
+  const rate = await goingRate(f, t, TOKENS);
+  if (!rate) return null;
+  const fair = (amt * rate.out) / rate.in;
+  return fair <= out ? 0 : Number(((fair - out) * 10000n) / fair);
 }
 
 // Checks that need no payment: the agent must hold the amount it wants to swap.
@@ -146,14 +178,15 @@ async function simulate(b, from, to, amt, taker) {
 }
 
 // Returns { ok, result } or { ok: false, status, error }. Nothing here is paid for until the caller settles.
-export async function buildSwap({ f, t, a, amt }, taker, TOKENS, SYMBOL) {
+export async function buildSwap({ f, t, a, amt }, taker, TOKENS, SYMBOL, maxImpactBps = DEFAULT_IMPACT_BPS) {
   const from = TOKENS[f], to = TOKENS[t];
   // Most output first; on a tie the FlowFi route goes first (same amount for the agent).
   const builds = (await Promise.all([
     flowfiBuild(from, to, amt, taker).catch(() => null),
     kyberBuild(from, to, amt, taker).catch(() => null),
     lifiBuild(from, to, amt, taker).catch(() => null),
-  ])).filter(Boolean).sort((x, y) => (y.out > x.out ? 1 : y.out < x.out ? -1 : x.source === "FlowFi" ? -1 : y.source === "FlowFi" ? 1 : 0));
+  ])).filter(Boolean).map((b) => { const call = toCall(b.source, b.data); return call && { ...b, data: call.data, call }; }).filter(Boolean)
+    .sort((x, y) => (y.out > x.out ? 1 : y.out < x.out ? -1 : x.source === "FlowFi" ? -1 : y.source === "FlowFi" ? 1 : 0));
   if (!builds.length) return { ok: false, status: 404, error: "No verified route found for this pair and amount." };
 
   // Every built route is dry-run from the taker's wallet in parallel; the one that really delivers the most wins, and
@@ -164,20 +197,30 @@ export async function buildSwap({ f, t, a, amt }, taker, TOKENS, SYMBOL) {
     .sort((x, y) => (y.received > x.received ? 1 : y.received < x.received ? -1 : x.b.source === "FlowFi" ? -1 : y.b.source === "FlowFi" ? 1 : 0));
   if (passed.length) {
     const { b, received } = passed[0];
+    const impact = await priceImpactBps(f, t, amt, received, TOKENS);
+    if (impact === null && amt > 100n * SMALL[f]) return { ok: false, status: 409, error: "The price impact of this amount could not be checked right now. Try again." };
+    if (impact !== null && impact > maxImpactBps) {
+      return { ok: false, status: 409, error: `This swap would lose about ${(impact / 100).toFixed(2)}% to price impact (limit ${(maxImpactBps / 100).toFixed(2)}%). Use a smaller amount.` };
+    }
     let allowance = 0n;
     try { allowance = await pc.readContract({ address: from.address, abi: erc20Abi, functionName: "allowance", args: [taker, b.spender] }); } catch { /* treat as not approved */ }
     const approval = allowance >= amt ? null : {
       token: from.address, spender: getAddress(b.spender), amount: amt.toString(),
-      tx: { to: from.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [b.spender, amt] }), value: "0", chainId: 5042 },
+      tx: { from: taker, to: from.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [b.spender, amt] }), value: "0", chainId: 5042,
+        function: "approve(address,uint256)", args: [getAddress(b.spender), amt.toString()] },
     };
+    const to_ = getAddress(b.to);
     return { ok: true, result: {
       chain: "Arc mainnet", chainId: 5042, from: SYMBOL[f], to: SYMBOL[t], amountIn: a, taker,
-      source: b.source, expectedOut: formatUnits(received, to.decimals), minOut: formatUnits(b.minOut, to.decimals), slippageBps: Number(SLIPPAGE_BPS),
+      source: b.source, expectedOut: formatUnits(received, to.decimals), minOut: formatUnits(b.minOut, to.decimals), slippageBps: Number(SLIPPAGE_BPS), priceImpactBps: impact,
       approval, // null if already approved; otherwise send this first (exact amount, never unlimited)
-      tx: { to: getAddress(b.to), data: b.data, value: "0", chainId: 5042 },
+      // data, and function + args, are the same call: use whichever the wallet takes
+      tx: { from: taker, to: to_, data: b.data, value: "0", chainId: 5042, function: b.call.function, args: b.call.args },
+      // the same steps for a Circle agent wallet, in order; wait for each to complete before the next
+      circleCli: [...(approval ? [circleCommand(from.address, approval.tx.function, approval.tx.args, taker)] : []), circleCommand(to_, b.call.function, b.call.args, taker)],
       simulated: true, // the dry run from the taker's wallet passed with at least minOut
       validForSeconds: 30, timestamp: new Date().toISOString(),
-      note: "Sign and send with the taker wallet. Output goes only to the taker. The router reverts if output is below minOut.",
+      note: "Send from the taker wallet only: the output goes to the taker, whoever pays for the swap. The router reverts if output is below minOut.",
     } };
   }
   return { ok: false, status: 409, error: "No route passed the onchain dry run. Try again." };

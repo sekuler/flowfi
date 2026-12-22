@@ -192,7 +192,7 @@
       "get": {
         "operationId": "buildSwap",
         "summary": "Ready-to-sign swap transaction on Arc for the agent's wallet (paid, 0.01 USDC via x402)",
-        "description": "Same x402 flow as /v1/quote. Returns the best verified route (FlowFi route, KyberSwap or LI.FI) as a transaction for the taker wallet to sign and send itself. FlowFi never holds funds or keys. Safety: the transaction must go to the source's known router, output goes only to the taker, the built route must meet the quote within 0.5% slippage, approvals are for the exact amount, and every transaction (with its approval, if one is needed) is dry-run onchain first; one that can't be dry-run is never returned. If the taker lacks the balance or no verified route exists, the agent is not charged.",
+        "description": "Same x402 flow as /v1/quote. Returns the best verified route (FlowFi route, KyberSwap or LI.FI) as a transaction for the taker wallet to sign and send itself. FlowFi never holds funds or keys. Safety: the transaction must go to the source's known router, output goes only to the taker, the built route must meet the quote within 0.5% slippage, a swap with more than 3% price impact is refused, approvals are for the exact amount, and every transaction (with its approval, if one is needed) is dry-run onchain first; one that can't be dry-run is never returned. If the taker lacks the balance or no verified route exists, the agent is not charged.",
         "tags": [
           "swap",
           "dex",
@@ -248,10 +248,32 @@
             "name": "taker",
             "in": "query",
             "required": true,
-            "description": "The agent's wallet address on Arc. It signs the transaction and receives the output.",
+            "description": "The agent's wallet address on Arc. It signs the transaction and receives the output. Must be the wallet that signs the payment, unless allowOtherTaker=true.",
             "schema": {
               "type": "string",
               "pattern": "^0x[0-9a-fA-F]{40}$"
+            }
+          },
+          {
+            "name": "maxImpactBps",
+            "in": "query",
+            "required": false,
+            "description": "Largest accepted price impact in basis points. Default 300 (3%). A swap above it is refused and not charged.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3000,
+              "default": 300
+            }
+          },
+          {
+            "name": "allowOtherTaker",
+            "in": "query",
+            "required": false,
+            "description": "Set to true only if the taker is a different wallet of your own than the one paying.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -302,7 +324,7 @@
             }
           },
           "400": {
-            "description": "Invalid parameters or taker balance too low. Not charged.",
+            "description": "Invalid parameters, taker balance too low, or taker is not the paying wallet. Not charged.",
             "content": {
               "application/json": {
                 "schema": {
@@ -322,7 +344,7 @@
             }
           },
           "409": {
-            "description": "Routes failed the onchain dry run (price moved). Not charged. Or: the same payment is already being processed. Retry shortly with the same PAYMENT-SIGNATURE.",
+            "description": "Routes failed the onchain dry run (price moved), or the price impact is above maxImpactBps. Not charged. Or: the same payment is already being processed. Retry shortly with the same PAYMENT-SIGNATURE.",
             "content": {
               "application/json": {
                 "schema": {
@@ -451,6 +473,14 @@
               "$ref": "#/components/schemas/SourceQuote"
             }
           },
+          "priceImpactBps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How much worse the price is than for a small swap of the same pair, in basis points (100 = 1%). null if it could not be measured.",
+            "example": 4
+          },
           "validForSeconds": {
             "type": "integer",
             "example": 30
@@ -517,6 +547,10 @@
       "Tx": {
         "type": "object",
         "properties": {
+          "from": {
+            "type": "string",
+            "description": "The taker. Do not send this transaction from another wallet: the output goes to the taker."
+          },
           "to": {
             "type": "string"
           },
@@ -530,6 +564,16 @@
           "chainId": {
             "type": "integer",
             "example": 5042
+          },
+          "function": {
+            "type": "string",
+            "description": "ABI function signature. function + args is the same call as data.",
+            "example": "approve(address,uint256)"
+          },
+          "args": {
+            "type": "array",
+            "items": {},
+            "description": "Arguments in order. Numbers are decimal strings; tuples and arrays are nested arrays."
           }
         }
       },
@@ -568,6 +612,14 @@
             "type": "integer",
             "example": 50
           },
+          "priceImpactBps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How much worse the price is than for a small swap of the same pair, in basis points (100 = 1%). null if it could not be measured.",
+            "example": 4
+          },
           "approval": {
             "description": "null if already approved; otherwise send this first (exact amount)",
             "oneOf": [
@@ -595,6 +647,13 @@
           },
           "tx": {
             "$ref": "#/components/schemas/Tx"
+          },
+          "circleCli": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The same steps as Circle CLI commands (1.2.3 or newer) for a Circle agent wallet, in order. Wait for each to complete before the next."
           },
           "simulated": {
             "type": "boolean"

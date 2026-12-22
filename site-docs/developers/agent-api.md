@@ -50,7 +50,7 @@ FlowFi looks for a route before it settles your payment. The agent is **not char
 
 - no route exists for the pair and amount (`404`)
 - for `/v1/swap`, the taker's balance is too low (`400`)
-- for `/v1/swap`, no route passes the onchain dry run (`409`)
+- for `/v1/swap`, no route passes the onchain dry run, or the price impact is too high (`409`)
 - the parameters are invalid (`400`)
 
 If settlement is still in progress, you get `503` with `Retry-After`. Retry the same request with the **same** `PAYMENT-SIGNATURE`. Do not sign a new payment. A payment can be used for exactly one request, and repeating a request that was already answered returns the same answer without a second charge.
@@ -61,6 +61,7 @@ FlowFi never holds the agent's funds or keys. The agent signs and sends the tran
 
 - the transaction must go to the source's known router, and the output can go only to the `taker`
 - the built route must meet the quote within 0.5% slippage, and `minOut` is enforced onchain
+- a swap that would lose more than 3% to price impact is refused
 - approvals are for the exact amount, never unlimited
 - the transaction, and its approval if one is needed, is dry-run onchain first. A swap that can't be dry-run is never returned
 

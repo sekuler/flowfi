@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { keccak256, toBytes, toHex, parseUnits, formatUnits, getAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { parseTaker, precheck, buildSwap, flowfiQuoteOut } from "./swap.mjs";
+import { parseTaker, precheck, buildSwap, flowfiQuoteOut, priceImpactBps } from "./swap.mjs";
 import { readPayment, verifyPayment, requestHash, openLedger, paymentId, settledOnchain, findSettlement } from "./payments.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -185,6 +185,7 @@ async function bestQuote({ f, t, a, amt }) {
     chain: "Arc mainnet", chainId: ARC_MAINNET,
     from: SYMBOL[f], to: SYMBOL[t], amountIn: a,
     best: fmt(all[0]), quotes: all.map(fmt),
+    priceImpactBps: await priceImpactBps(f, t, amt, all[0].out, TOKENS), // 100 = 1% worse than a small swap; null if unknown
     validForSeconds: 30, timestamp: new Date().toISOString(),
   };
 }
@@ -340,10 +341,16 @@ const server = http.createServer(async (req, res) => {
       let quote;
       worked = true;
       if (isSwap) {
+        // The output goes to the taker, so a swap built for somebody else's address is how an agent gets robbed.
+        // A payer who really uses a separate trading wallet has to say so.
+        if (String(pay.auth.from).toLowerCase() !== tk.taker.toLowerCase() && !tk.otherTaker) {
+          worked = false;
+          return send(res, 400, { error: `taker is not the wallet that signed the payment. The swap output would go to taker. If you own both wallets, add allowOtherTaker=true.${retry ? "" : " You were not charged."}` });
+        }
         const samePayer = reqs.network === `eip155:${ARC_MAINNET}` && String(pay.auth.from).toLowerCase() === tk.taker.toLowerCase();
         const pre = await precheck(TOKENS[q.f], q.amt, tk.taker, samePayer && !retry ? BigInt(PRICE) : 0n);
         if (pre) return send(res, 400, { error: retry ? pre : `${pre}. You were not charged.` });
-        const b = await buildSwap(q, tk.taker, TOKENS, SYMBOL);
+        const b = await buildSwap(q, tk.taker, TOKENS, SYMBOL, tk.maxImpactBps);
         if (!b.ok) return send(res, b.status, { error: retry ? b.error : `${b.error} You were not charged.` });
         quote = b.result;
       } else {

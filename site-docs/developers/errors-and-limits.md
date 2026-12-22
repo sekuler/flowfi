@@ -4,10 +4,10 @@ Every error has a JSON body: `{ "error": "message" }`.
 
 | Status | Meaning | Charged? | What to do |
 |---|---|---|---|
-| `400` | Invalid parameters, invalid `PAYMENT-SIGNATURE`, or (for `/v1/swap`) the taker's balance is too low | No | Fix the request |
+| `400` | Invalid parameters, invalid `PAYMENT-SIGNATURE`, or (for `/v1/swap`) the taker's balance is too low or `taker` is not the paying wallet | No | Fix the request |
 | `402` | Payment required, or the payment was refused (already used, belongs to another request, invalid) | No | Sign a payment from the `PAYMENT-REQUIRED` header and retry |
 | `404` | No route for this pair and amount | No | Try another amount or pair |
-| `409` | `/v1/swap`: no route passed the onchain dry run (price moved). Or the same payment is already being processed | No | Retry shortly. For a payment in progress, use the same `PAYMENT-SIGNATURE` |
+| `409` | `/v1/swap`: no route passed the onchain dry run (price moved), or the price impact is above the limit. Or the same payment is already being processed | No | Retry shortly. For a payment in progress, use the same `PAYMENT-SIGNATURE` |
 | `429` | Rate limit reached, too many requests at once, or too many unpaid attempts from one wallet | No | Wait for `Retry-After` seconds, or a minute if it isn't set |
 | `503` | Payment is still settling, or the payment couldn't be checked right now | Not yet | Retry the same request with the **same** `PAYMENT-SIGNATURE` after `Retry-After` seconds |
 | `500` | Internal error | No | Retry later |
@@ -24,6 +24,7 @@ Every error has a JSON body: `{ "error": "message" }`.
 | Payment validity | `maxTimeoutSeconds: 60` from the 402 response |
 | Quote validity | `validForSeconds` in the response (30 seconds for quotes) |
 | Slippage on `/v1/swap` | 0.5% (`slippageBps: 50`) |
+| Price impact on `/v1/swap` | 3% by default, `maxImpactBps` up to 30% |
 | Tokens | USDC, EURC, cirBTC, USYC on Arc Mainnet |
 
 ## Payments are used once

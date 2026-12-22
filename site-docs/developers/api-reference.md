@@ -33,12 +33,13 @@ Best swap quote on Arc. Paid: 0.01 USDC via x402.
   "quotes": [
     { "source": "KyberSwap", "amountOut": "92.051486", "amountOutRaw": "92051486" }
   ],
+  "priceImpactBps": 4,
   "validForSeconds": 30,
   "timestamp": "2026-12-18T12:00:00.000Z"
 }
 ```
 
-The values above are an example of the shape, not a live price. `quotes` lists every source that answered, best first. The `PAYMENT-RESPONSE` header carries the settlement receipt: `success`, `transaction`, `network`, `payer`.
+The values above are an example of the shape, not a live price. `quotes` lists every source that answered, best first. `priceImpactBps` is how much worse the price is than for a small swap of the same pair (`100` = 1%), or `null` if it could not be measured. The `PAYMENT-RESPONSE` header carries the settlement receipt: `success`, `transaction`, `network`, `payer`.
 
 ## `GET /v1/swap`
 
@@ -51,7 +52,9 @@ Ready-to-sign swap on Arc for the agent's wallet. Paid: 0.01 USDC via x402.
 | `from` | Yes | Token to sell |
 | `to` | Yes | Token to buy |
 | `amount` | Yes | Amount of `from` in normal units |
-| `taker` | Yes | The agent's wallet address on Arc. It signs the transaction and receives the output |
+| `taker` | Yes | The agent's wallet address on Arc. It signs the transaction and receives the output. Must be the wallet that signs the payment |
+| `maxImpactBps` | No | Largest accepted price impact in basis points, up to `3000`. Default `300` (3%). A swap above it is refused and not charged |
+| `allowOtherTaker` | No | `true` only if `taker` is a different wallet of your own than the one paying |
 
 ### Response `200`
 
@@ -61,12 +64,24 @@ Ready-to-sign swap on Arc for the agent's wallet. Paid: 0.01 USDC via x402.
 | `expectedOut` | Expected amount of `to` |
 | `minOut` | Minimum amount enforced onchain |
 | `slippageBps` | Slippage tolerance in basis points (`50` = 0.5%) |
+| `priceImpactBps` | Price impact in basis points |
 | `approval` | `null` if no approval is needed. Otherwise `{ token, spender, amount, tx }`. Send this first; the amount is exact |
-| `tx` | `{ to, data, value, chainId }`. The swap transaction to sign and send from `taker` |
+| `tx` | `{ from, to, data, value, chainId, function, args }`. The swap transaction to sign and send from `taker`. `function` with `args` is the same call as `data`, for wallets that take a function and its arguments |
+| `circleCli` | The same steps as commands for a Circle agent wallet, in order |
 | `simulated` | `true`: the transaction was dry-run onchain before being returned |
 | `validForSeconds` | How long the route is expected to stay valid |
 
 Send `approval.tx` first if present, wait for it to confirm, then send `tx`.
+
+### With a Circle agent wallet
+
+`circleCli` holds the steps as [Circle CLI](https://developers.circle.com/agent-stack/circle-cli/command-reference) commands (version 1.2.3 or newer). A complete agent that pays, checks the answer and sends the swap is in the repository: [`circle-swap.mjs`](https://github.com/sekuler/flowfi/blob/main/agent-api/examples/circle-swap.mjs).
+
+```bash
+node circle-swap.mjs 0xYourAgentWallet USDC EURC 10
+```
+
+For an agent that runs unattended, set limits on the wallet itself: a transfer limit, and a contract allowlist with the token and the [routers](/technical/agent-api-security#check-it-yourself).
 
 ## `GET /health`
 

@@ -4,7 +4,7 @@
 import { decodeFunctionData, parseAbi } from "viem";
 
 // KyberSwap MetaAggregationRouterV2
-const KYBER_ABI = parseAbi([
+export const KYBER_ABI = parseAbi([
   "struct Desc { address srcToken; address dstToken; address[] srcReceivers; uint256[] srcAmounts; address[] feeReceivers; uint256[] feeAmounts; address dstReceiver; uint256 amount; uint256 minReturnAmount; uint256 flags; bytes permit; }",
   "struct Exec { address callTarget; address approveTarget; bytes targetData; Desc desc; bytes clientData; }",
   "function swap(Exec execution) payable returns (uint256, uint256)",
@@ -12,7 +12,7 @@ const KYBER_ABI = parseAbi([
 ]);
 const PARTIAL_FILL = 1n; // with this flag the router lowers the minimum in proportion to what it spends
 // LiFiDiamond GenericSwapFacetV3, ERC-20 to ERC-20
-const LIFI_ABI = parseAbi([
+export const LIFI_ABI = parseAbi([
   "struct SwapData { address callTo; address approveTo; address sendingAssetId; address receivingAssetId; uint256 fromAmount; bytes callData; bool requiresDeposit; }",
   "function swapTokensSingleV3ERC20ToERC20(bytes32 id, string integrator, string referrer, address receiver, uint256 minAmountOut, SwapData swapData)",
   "function swapTokensMultipleV3ERC20ToERC20(bytes32 id, string integrator, string referrer, address receiver, uint256 minAmountOut, SwapData[] swapData)",
