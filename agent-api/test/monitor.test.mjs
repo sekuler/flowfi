@@ -66,3 +66,18 @@ test("damaged state or ledger lines don't stop the monitor", () => {
   const f = join(tmpdir(), `flowfi-state-${process.pid}`); writeFileSync(f, "{broken"); assert.deepEqual(loadState(f), newState()); rmSync(f);
   assert.equal(parseLedger("\n\nP\ngarbage line\nU \n" + paid(A, 1)).length, 2);
 });
+
+// ---------- MCP server ----------
+const mcp = (o = {}) => ({ localOk: true, publicOk: true, started: "a", calls: {}, log: [], ...o });
+test("MCP: silent when well or not installed; an outage is reported apart from the paid API", () => {
+  assert.deepEqual(rounds([{}, { mcp: null }, { mcp: mcp() }, { mcp: mcp() }]).flat(), []);
+  const m = rounds([{ mcp: mcp() }, { mcp: mcp({ localOk: false, publicOk: false, calls: null }) }, { mcp: mcp({ localOk: false, publicOk: false, calls: null }) }, { mcp: mcp() }]).flat();
+  assert.equal(m.length, 2); assert.match(m[0], /MCP servisi çalışmıyor/); assert.match(m[1], /Düzeldi: MCP/);
+  assert.match(rounds([{ mcp: mcp() }, { mcp: mcp({ publicOk: false }) }, { mcp: mcp({ publicOk: false }) }]).flat().join(), /dışarıdan açılmıyor/);
+});
+test("MCP: used-up free prices are reported", () => assert.match(rounds([{ mcp: mcp() }, { mcp: mcp({ log: ["free price limit reached for today"] }) }])[1].join(), /ücretsiz fiyat hakkı doldu/));
+test("MCP: the daily summary counts calls across restarts", () => {
+  const s = newState(), go = (started, calls, iso) => evaluate(s, good({ mcp: mcp({ started, calls }) }), Date.parse(iso)).daily;
+  go("a", { estimate_swap: 5, prepare_swap: 1 }, "2026-12-22T05:00:00Z"); go("a", { estimate_swap: 7, prepare_swap: 1 }, "2026-12-22T05:01:00Z"); go("b", { estimate_swap: 2, prepare_transfer: 3 }, "2026-12-22T05:02:00Z");
+  assert.match(go("b", { estimate_swap: 2, prepare_transfer: 3 }, "2026-12-22T07:00:00Z"), /MCP: 9 ücretsiz, 4 hazırlama isteği/);
+});

@@ -78,6 +78,7 @@ Funds move over Circle's CCTP, using only Circle's contracts. The agent signs on
 
 ## Next
 
+- [MCP server](/developers/mcp): the same API as tools for an AI assistant
 - [API reference](/developers/api-reference): parameters and response fields
 - [Code example](/developers/example): a complete paid request in TypeScript
 - [Errors and limits](/developers/errors-and-limits)

@@ -39,6 +39,7 @@ export const sidebar = [
     text: "Developers",
     items: [
       { text: "Agent API", link: "/developers/agent-api" },
+      { text: "MCP server", link: "/developers/mcp" },
       { text: "API reference", link: "/developers/api-reference" },
       { text: "Code example", link: "/developers/example" },
       { text: "Errors and limits", link: "/developers/errors-and-limits" },
@@ -125,7 +126,7 @@ export default withMermaid(
       siteTitle: "FlowFi",
       nav: [
         { text: "Guides", link: "/guide/quick-start", activeMatch: "^/(guide|use)/" },
-        { text: "Developers", link: "/developers/agent-api", activeMatch: "^/developers/(agent-api|api-reference|example|errors)" },
+        { text: "Developers", link: "/developers/agent-api", activeMatch: "^/developers/(agent-api|mcp|api-reference|example|errors)" },
         { text: "Reference", link: "/technical/architecture", activeMatch: "^/technical/" },
         { text: "Changelog", link: "/developers/changelog" },
       ],

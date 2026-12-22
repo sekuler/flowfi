@@ -1,0 +1,48 @@
+[Unit]
+Description=FlowFi MCP server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# A user that exists only while this runs. The server has no secrets and writes nothing, so it needs no files of its own.
+DynamicUser=yes
+WorkingDirectory=/opt/flowfi/agent-mcp
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server.mjs
+Restart=always
+RestartSec=3
+UMask=0077
+# The paid API comes first when the machine is busy.
+CPUWeight=30
+MemoryMax=384M
+TasksMax=64
+InaccessiblePaths=-/etc/flowfi-agent -/etc/flowfi-monitor -/var/lib/flowfi-agent -/var/lib/private/flowfi-monitor -/var/lib/flowfi-monitor -/root
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+RemoveIPC=yes
+
+[Install]
+WantedBy=multi-user.target

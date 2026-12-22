@@ -121,8 +121,8 @@ function rateFee(amt, bps) {
   const [i, f = ""] = String(bps).split("."), scaled = BigInt(i + f.padEnd(6, "0"));
   return (amt * scaled + 10n ** 10n - 1n) / 10n ** 10n;
 }
-// USDC: the fee comes out of the amount. Returns { maxFee, finality } or null.
-async function usdcFee({ from, to, amt }) {
+// USDC: the fee comes out of the amount. Also used by the MCP server for its free estimate. Returns { maxFee, finality } or null.
+export async function usdcFee({ from, to, amt }) {
   const [fees, allowance] = await Promise.all([
     iris(`/v2/burn/USDC/fees/${CHAINS[from].domain}/${CHAINS[to].domain}?forward=true`),
     from === "arc" ? null : iris("/v2/fastBurn/USDC/allowance").catch(() => null),

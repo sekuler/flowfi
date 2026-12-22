@@ -64,6 +64,22 @@ Answers from outside services are treated as untrusted input. A quote, a route o
 | A delivery fee that eats the amount | Above 10% the transfer is refused, unless the agent raises the limit |
 | Losing track of funds on the way | Status is free, and delivery is confirmed on the destination chain itself. If automatic delivery fails, the agent gets the transaction that claims the funds |
 
+## AI assistant threats
+
+These apply to the [MCP server](/developers/mcp), where a language model chooses the calls.
+
+| Threat | What stops it |
+|---|---|
+| An assistant tricked by a web page or a message | The tools can't send anything. They return unsigned transactions, and the user's wallet asks for the final yes |
+| An assistant talked into paying out to another wallet | The funds return only to the wallet that signed the payment. The API's option for a second wallet doesn't exist here |
+| An assistant talked into raising a safety limit | The options that raise the price impact or fee limit don't exist here either |
+| Hidden instructions inside a tool's answer | Text from outside services is never passed on |
+| Tool descriptions that change quietly | The texts are locked by a test, and a change shows up in the public code |
+| Paying twice after a lost answer | The assistant is told to repeat the call with the same payment, which is never charged again |
+| Using up the free prices | They are limited per caller and for everybody together, and the answers are cached. The paid tools don't depend on them |
+| An attack on the MCP server | It runs apart from the paid API, as its own user, with no key, no secret and no stored data. If it stops, the API goes on |
+| A fake FlowFi server | There is one official address: `https://agent.flowfi.finance/mcp` |
+
 ## Service threats
 
 | Threat | What stops it |
@@ -91,7 +107,7 @@ An agent doesn't have to take FlowFi's word for any of this. Before signing:
 | KyberSwap | [`0x6131B5fae19EA4f9D964eAc0408E4408b66337b5`](https://arc.etherscan.io/address/0x6131B5fae19EA4f9D964eAc0408E4408b66337b5) |
 | LI.FI | [`0xA4072583658Fae592A3506A42431cb6316a8d40b`](https://arc.etherscan.io/address/0xA4072583658Fae592A3506A42431cb6316a8d40b) |
 
-The server and its tests are open source: [`agent-api/`](https://github.com/sekuler/flowfi/tree/main/agent-api).
+The server and its tests are open source: [`agent-api/`](https://github.com/sekuler/flowfi/tree/main/agent-api) and [`agent-mcp/`](https://github.com/sekuler/flowfi/tree/main/agent-mcp).
 
 ## Reporting a vulnerability
 

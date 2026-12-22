@@ -72,6 +72,19 @@ export function evaluate(state, seen, now, price = 0.01) {
     state.restarts = seen.restarts;
   }
 
+  // ---------- MCP server (null: not installed here) ----------
+  const mcp = seen.mcp ?? null;
+  problem("mcp", mcp && !mcp.localOk, "MCP servisi çalışmıyor (ücretli API bundan etkilenmez)", { recovered: "MCP servisi" });
+  problem("mcppublic", mcp?.localOk && !mcp.publicOk, "MCP dışarıdan açılmıyor (servis çalışıyor; Caddy ayarına bak)", { recovered: "MCP dışarıdan açılıyor" });
+  if (mcp?.log.some((l) => /free price limit reached/.test(l))) out.push("🟠 MCP'de bugünkü ücretsiz fiyat hakkı doldu. Ücretli istekler çalışıyor. Biri kötüye kullanıyor olabilir.");
+  // The server counts from its last start, so a smaller number means it was restarted.
+  if (mcp?.calls) {
+    const was = state.mcp?.started === mcp.started ? state.mcp.calls : {};
+    for (const [name, n] of Object.entries(mcp.calls)) { const kind = name.startsWith("prepare_") ? "MP" : "MF", more = n - (was[name] || 0); if (more > 0) state.mcpEvents = [...(state.mcpEvents || []), [now, kind, more]]; }
+    state.mcp = { started: mcp.started, calls: mcp.calls };
+  }
+  state.mcpEvents = (state.mcpEvents || []).filter(([t]) => now - t < DAY);
+
   // ---------- log ----------
   for (const [re, text] of CRITICAL) {
     const hit = seen.log.some((l) => re.test(l)), id = `critical:${re.source}`;
@@ -119,8 +132,9 @@ export function evaluate(state, seen, now, price = 0.01) {
   // ---------- once a day ----------
   let daily = null;
   if (localHour(now) >= DAILY_HOUR && state.lastDaily !== localDay(now)) {
+    const uses = (kind) => state.mcpEvents.filter(([, k]) => k === kind).reduce((n, [, , x]) => n + x, 0);
     const paid = count("U", DAY), open = Object.values(state.problems).filter((p) => p.alertedAt && now - p.alertedAt < DAY).map((p) => p.text);
-    daily = `${open.length ? `🟠 Açık sorun: ${open.join("; ")}` : "🟢 Agent API sağlıklı"}\nSon 24 saat: ${paid} ödeme, ${usd(paid * price)} USDC\nToplam müşteri cüzdanı: ${state.ledger?.known.length ?? "?"}\nDisk: %${seen.diskPct}`;
+    daily = `${open.length ? `🟠 Açık sorun: ${open.join("; ")}` : "🟢 Agent API sağlıklı"}\nSon 24 saat: ${paid} ödeme, ${usd(paid * price)} USDC\nToplam müşteri cüzdanı: ${state.ledger?.known.length ?? "?"}${mcp ? `\nMCP: ${uses("MF")} ücretsiz, ${uses("MP")} hazırlama isteği` : ""}\nDisk: %${seen.diskPct}`;
   }
   return { messages: out, daily };
 }
@@ -151,30 +165,43 @@ function certDays(host) {
 }
 function systemd(unit) {
   try {
-    const o = Object.fromEntries(execFileSync("systemctl", ["show", unit, "-p", "ActiveState,NRestarts"], { encoding: "utf8", timeout: 5000 }).trim().split("\n").map((l) => l.split("=")));
-    return { active: o.ActiveState === "active", restarts: Number(o.NRestarts) };
-  } catch { return { active: false, restarts: null }; }
+    const o = Object.fromEntries(execFileSync("systemctl", ["show", unit, "-p", "LoadState,ActiveState,NRestarts"], { encoding: "utf8", timeout: 5000 }).trim().split("\n").map((l) => l.split("=")));
+    return { installed: o.LoadState === "loaded", active: o.ActiveState === "active", restarts: Number(o.NRestarts) };
+  } catch { return { installed: false, active: false, restarts: null }; }
 }
-function journal(unit, state) {
+function journal(unit, state, key = "cursor") {
   try {
-    const from = state.cursor ? ["--after-cursor", state.cursor] : ["-n", "1"];
+    const from = state[key] ? ["--after-cursor", state[key]] : ["-n", "1"];
     const rows = execFileSync("journalctl", ["-u", unit, "-o", "json", "--no-pager", "-q", ...from], { encoding: "utf8", timeout: 15000, maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean).map((l) => JSON.parse(l));
-    const first = !state.cursor;
-    if (rows.length) state.cursor = rows.at(-1).__CURSOR;
+    const first = !state[key];
+    if (rows.length) state[key] = rows.at(-1).__CURSOR;
     return first ? [] : rows.map((r) => String(r.MESSAGE ?? ""));
-  } catch { state.cursor = null; return []; } // e.g. the cursor's log file was rotated away: start again from now
+  } catch { state[key] = null; return []; } // e.g. the cursor's log file was rotated away: start again from now
+}
+
+async function checkMcp(state, base) {
+  const unit = "flowfi-mcp";
+  if (!systemd(unit).installed) return null;
+  const init = { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }), signal: AbortSignal.timeout(10000) };
+  const [local, pub] = await Promise.all([
+    quiet(() => getJson(env.LOCAL_MCP_URL || "http://127.0.0.1:8403/internal/health")),
+    quiet(() => fetch(`${base}/mcp`, init).then(async (r) => r.status === 200 && (await r.text()).includes('"prepare_swap"'))),
+  ]);
+  const ok = local?.status === 200 && local.body?.ok === true;
+  return { localOk: ok, publicOk: pub === true, started: local?.body?.started, calls: ok ? local.body.calls : null, log: journal(unit, state, "mcpCursor") };
 }
 
 async function check(state) {
   const unit = "flowfi-agent", base = env.PUBLIC_URL || "https://agent.flowfi.finance";
   const ok = (r) => r?.status === 200 && r.body?.ok === true;
-  const [local, pub, arc, circle, cert] = await Promise.all([
+  const [local, pub, arc, circle, cert, mcp] = await Promise.all([
     quiet(() => getJson(env.LOCAL_URL || "http://127.0.0.1:8402/health")),
     quiet(() => getJson(`${base}/health`)),
     quiet(() => getJson(env.ARC_RPC_URL || "https://rpc.mainnet.arc.io", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }) })),
     // No key is sent, so a refusal is the expected answer; only a gateway error or silence means it is down.
     quiet(() => fetch("https://api.circle.com/v1/facilitator/x402/status/health-check", { signal: AbortSignal.timeout(10000) }).then((r) => r.status)),
     certDays(new URL(base).hostname),
+    checkMcp(state, base),
   ]);
   const sd = systemd(unit), fs = statfsSync("/");
   const block = /^0x[0-9a-f]+$/i.test(arc?.body?.result || "") ? Number(arc.body.result) : null;
@@ -186,7 +213,7 @@ async function check(state) {
     serviceActive: sd.active, restarts: sd.restarts, localOk: ok(local), publicOk: ok(pub),
     payToOk: payTo.length && env.EXPECTED_PAY_TO ? payTo.every((a) => a === env.EXPECTED_PAY_TO.toLowerCase()) : null,
     arcOk, circleOk: typeof circle === "number" && ![502, 503, 504].includes(circle), certDays: cert,
-    diskPct: Math.round(100 * (1 - fs.bavail / (fs.blocks - fs.bfree + fs.bavail))), log: journal(unit, state), ledger,
+    diskPct: Math.round(100 * (1 - fs.bavail / (fs.blocks - fs.bfree + fs.bavail))), log: journal(unit, state), ledger, mcp,
   };
 }
 

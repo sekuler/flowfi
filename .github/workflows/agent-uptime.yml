@@ -27,6 +27,9 @@ jobs:
             code=$(curl -s -m 20 -o terms.json -w '%{http_code}' "$URL/v1/quote?from=USDC&to=EURC&amount=1")
             [ "$code" = 402 ] || { echo "expected 402, got $code"; return 1; }
             jq -e --arg p "$PAY_TO" '(.accepts | length) > 0 and all(.accepts[]; (.payTo | ascii_downcase) == $p)' terms.json >/dev/null || { echo "unexpected payment address"; return 1; }
+            # 404: not set up on the server (its own monitor watches for that)
+            code=$(curl -s -m 20 -o mcp.txt -w '%{http_code}' -X POST "$URL/mcp" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
+            [ "$code" = 404 ] || { [ "$code" = 200 ] && grep -q '"prepare_swap"' mcp.txt; } || { echo "MCP check failed ($code)"; return 1; }
           }
           for try in 1 2 3; do
             if check; then echo "Agent API is up."; exit 0; fi
