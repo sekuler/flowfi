@@ -4,7 +4,7 @@
 //  - a payment whose settlement outcome is unknown may only be retried for the very same request
 import { appendFileSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { createPublicClient, http, erc20Abi, getAddress, isAddress, verifyTypedData } from "viem";
+import { createPublicClient, http, erc20Abi, getAddress, isAddress, parseAbiItem, toEventSelector, verifyTypedData } from "viem";
 
 const RPC = {
   5042: process.env.ARC_RPC_URL || "https://rpc.mainnet.arc.io",
@@ -67,11 +67,71 @@ export async function verifyPayment({ auth, signature }, net) {
   }
 }
 
+// The id Circle uses to recognise a retry. Always made here from network + payer + nonce, never taken from the payer:
+// a payer who could pick it could point many payments at one settled charge.
+export const paymentId = (key) => `ff_${createHash("sha256").update(key).digest("hex")}`;
+
+// After Circle reports success: is the payment really spent onchain? true / false / null (couldn't be read).
+export async function settledOnchain({ auth }, net) {
+  let last = null;
+  for (let i = 0; i < 6; i++) { // an RPC node can be a moment behind
+    if (i) await new Promise((r) => setTimeout(r, 700));
+    last = await client(net.chainId).readContract({ address: net.asset, abi: AUTH_STATE_ABI, functionName: "authorizationState", args: [auth.from, auth.nonce] }).catch(() => null);
+    if (last) return true;
+  }
+  return last;
+}
+
+const USED_EVENT = parseAbiItem("event AuthorizationUsed(address indexed authorizer, bytes32 indexed nonce)");
+const CANCELED_EVENT = parseAbiItem("event AuthorizationCanceled(address indexed authorizer, bytes32 indexed nonce)");
+const TRANSFER_TOPIC = toEventSelector("Transfer(address,address,uint256)");
+const addrTopic = (a) => `0x${String(a).toLowerCase().slice(2).padStart(64, "0")}`;
+// Public nodes limit how many blocks one log search may cover.
+const LOG_RANGE = { 8453: { size: 900n, steps: 5 } };
+const DEFAULT_RANGE = { size: 4500n, steps: 1 };
+
+// When the settlement outcome is unclear, the chain decides:
+//  { paid: tx }         the money reached us with exactly this authorization
+//  { dead: reason }     it didn't, and this authorization can never pay us any more
+//  { open: true }       unused and still valid
+//  { unavailable: true} couldn't be determined now
+export async function findSettlement({ auth }, net) {
+  const pc = client(net.chainId);
+  try {
+    const args = { authorizer: getAddress(String(auth.from).toLowerCase()), nonce: auth.nonce };
+    const used = await pc.readContract({ address: net.asset, abi: AUTH_STATE_ABI, functionName: "authorizationState", args: [args.authorizer, args.nonce] });
+    // Expiry by the chain's own clock: past this point the USDC contract itself refuses the authorization.
+    if (!used) return (await pc.getBlock()).timestamp >= BigInt(auth.validBefore) ? { dead: "authorization expired before it was settled" } : { open: true };
+    const { size, steps } = LOG_RANGE[net.chainId] || DEFAULT_RANGE;
+    let toBlock = await pc.getBlockNumber();
+    for (let i = 0; i < steps && toBlock > 0n; i++) {
+      const fromBlock = toBlock > size ? toBlock - size + 1n : 0n;
+      const [log] = await pc.getLogs({ address: net.asset, event: USED_EVENT, args, fromBlock, toBlock });
+      if (log) {
+        // The nonce alone proves nothing: the payer could have spent it on a transfer to someone else.
+        // The USDC transfer that follows it in the same transaction must be ours, for the full amount.
+        const { logs } = await pc.getTransactionReceipt({ hash: log.transactionHash });
+        const move = logs.find((l) => l.logIndex > log.logIndex && l.address.toLowerCase() === net.asset.toLowerCase() && l.topics[0] === TRANSFER_TOPIC);
+        const ours = move && move.topics[1] === addrTopic(auth.from) && move.topics[2] === addrTopic(auth.to) && BigInt(move.data) === BigInt(auth.value);
+        return ours ? { paid: log.transactionHash } : { dead: "authorization was used for another transfer" };
+      }
+      const [canceled] = await pc.getLogs({ address: net.asset, event: CANCELED_EVENT, args, fromBlock, toBlock });
+      if (canceled) return { dead: "authorization was cancelled by the payer" };
+      toBlock = fromBlock - 1n;
+    }
+    return { unavailable: true };
+  } catch (e) {
+    console.error("settlement lookup failed:", e?.shortMessage || e?.message);
+    return { unavailable: true };
+  }
+}
+
 export const requestHash = (header, pathAndQuery) => createHash("sha256").update(`${header}\n${pathAndQuery}`).digest("hex");
 
 // Ledger lines: "P <key> <requestHash>" (settling), "U <key>" (used), "C <key>" (settlement refused, free again).
 export function openLedger(file) {
-  appendFileSync(file, ""); // fail at startup, not after taking money, if the file can't be written
+  // Fail at startup, not after taking money, if the file can't be written. The newline closes a line cut off by a crash.
+  appendFileSync(file, "\n");
   const used = new Set(), pending = new Map();
   const apply = (type, key, hash) => {
     if (type === "P") pending.set(key, hash);

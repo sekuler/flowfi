@@ -3,11 +3,13 @@
 // Same safety rules as FlowFi's in-app Swap:
 //  - the transaction must go to the known router of the chosen source (FlowFi route, KyberSwap or LI.FI), or nothing is returned
 //  - output goes to the agent's own address (taker), never anywhere else
-//  - the built route must still meet the quoted price within 0.5% slippage
+//  - the built route must still meet the quoted price within 0.5% slippage, and the transaction itself must enforce that
+//    minimum onchain (read back from its calldata, see calldata.mjs)
 //  - the exact transaction (with the approval, if still needed) is dry-run onchain first; one that can't be dry-run is never returned
 //  - approvals are for the exact amount only, never unlimited
 import { createPublicClient, http, encodeFunctionData, decodeFunctionResult, erc20Abi, getAddress, isAddress, formatUnits } from "viem";
 import { setFlowfiEnv, flowfiRouteQuote, buildFlowfiTx, FLOWFI_ROUTER, SIMULATOR_CODE, SIM_ABI } from "./flowfiRoute.mjs";
+import { kyberMinOut, lifiMinOut } from "./calldata.mjs";
 
 const ARC = { id: 5042, name: "Arc", nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 },
   rpcUrls: { default: { http: [process.env.ARC_RPC_URL || "https://rpc.mainnet.arc.io"] } } };
@@ -93,7 +95,9 @@ async function kyberBuild(from, to, amt, taker) {
   if (BigInt(bd.data.transactionValue || 0) !== 0n) return null;
   const builtOut = BigInt(bd.data.amountOut ?? 0);
   if (builtOut < minOf(quoted)) return null;
-  return { source: "KyberSwap", out: builtOut, minOut: minOf(builtOut), to: KYBER_ROUTER, data: bd.data.data, spender: KYBER_ROUTER, readsOutput: true };
+  const minOut = kyberMinOut(bd.data.data, from, to, amt, taker);
+  if (minOut === null || minOut < minOf(builtOut)) return null;
+  return { source: "KyberSwap", out: builtOut, minOut, to: KYBER_ROUTER, data: bd.data.data, spender: KYBER_ROUTER, readsOutput: true };
 }
 
 async function lifiBuild(from, to, amt, taker) {
@@ -110,8 +114,8 @@ async function lifiBuild(from, to, amt, taker) {
   if (BigInt(tr.value || 0) !== 0n) return null;
   if (String(d.action?.toAddress || "").toLowerCase() !== taker.toLowerCase()) return null;
   const out = BigInt(d.estimate.toAmount);
-  const minOut = BigInt(d.estimate.toAmountMin ?? 0);
-  if (minOut < minOf(out)) return null;
+  const minOut = lifiMinOut(tr.data, from, to, amt, taker);
+  if (minOut === null || minOut < minOf(out)) return null;
   return { source: "LI.FI", out, minOut, to: LIFI_DIAMOND, data: tr.data, spender: LIFI_DIAMOND, readsOutput: false };
 }
 

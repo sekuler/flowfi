@@ -2,12 +2,13 @@
 // Sources: the FlowFi route (FlowFi's own split router, see swap.mjs / flowfiRoute.mjs), KyberSwap, Uniswap and LI.FI.
 // Payments are settled by Circle's Facilitator Service. No user funds are touched: /v1/quote returns prices, /v1/swap returns a transaction the agent signs itself.
 import http from "node:http";
+import { isIPv6 } from "node:net";
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { keccak256, toBytes, toHex, parseUnits, formatUnits, getAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { parseTaker, precheck, buildSwap, flowfiQuoteOut } from "./swap.mjs";
-import { readPayment, verifyPayment, requestHash, openLedger } from "./payments.mjs";
+import { readPayment, verifyPayment, requestHash, openLedger, paymentId, settledOnchain, findSettlement } from "./payments.mjs";
 import { fileURLToPath } from "node:url";
 
 // ---------- config ----------
@@ -68,24 +69,45 @@ const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
 const unb64 = (s) => JSON.parse(Buffer.from(s, "base64").toString("utf8"));
 const timeout = (ms) => AbortSignal.timeout(ms);
 
+const SECURITY_HEADERS = { "Strict-Transport-Security": "max-age=31536000", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" };
+
 function send(res, status, body, headers = {}) {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*",
-    "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE", ...headers });
+    "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, Retry-After", ...SECURITY_HEADERS, ...headers });
   res.end(JSON.stringify(body));
 }
 
 // Simple per-IP limit so nobody can burn the upstream quote APIs.
 const hits = new Map();
-function limited(ip) {
+function limited(address) {
   const now = Date.now();
+  const ip = ipBucket(address);
   const arr = (hits.get(ip) || []).filter((t) => now - t < 60000);
   hits.set(ip, arr);
   if (arr.length >= 30) return true;
   arr.push(now);
   return false;
 }
+// One IPv6 customer usually holds a whole /64, so the limit counts the /64, not the single address.
+function ipBucket(address) {
+  const a = String(address).replace(/^::ffff:(?=\d+\.)/i, "");
+  if (!isIPv6(a)) return a;
+  const [head, tail] = a.split("%")[0].split("::");
+  const h = head ? head.split(":") : [], t = tail ? tail.split(":") : [];
+  const full = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  return full.slice(0, 4).map((x) => parseInt(x, 16).toString(16)).join(":");
+}
+
+// Quotes are worked out before the payment is settled (so a failed quote is never charged). To keep that from being
+// used for free work: a wallet gets a limited number of unpaid tries, and only so many requests run at once.
+const MAX_ACTIVE = 24, MAX_ACTIVE_PER_PAYER = 6, MAX_UNPAID = 20, UNPAID_WINDOW = 10 * 60 * 1000;
+const active = new Map(); // payer -> requests running now
+const unpaid = new Map(); // payer -> times of work that ended without a payment
+const recentUnpaid = (payer, now = Date.now()) => (unpaid.get(payer) || []).filter((t) => now - t < UNPAID_WINDOW);
+
 setInterval(() => {
   const now = Date.now();
+  for (const payer of unpaid.keys()) if (!recentUnpaid(payer, now).length) unpaid.delete(payer);
   for (const [ip, arr] of hits) if (!arr.some((t) => now - t < 60000)) hits.delete(ip);
   for (const [k, v] of served) if (now - v.at > SERVED_TTL) served.delete(k);
 }, 60000).unref();
@@ -247,15 +269,17 @@ function checkPayload(p, req) {
 // ---------- routes ----------
 const server = http.createServer(async (req, res) => {
   try {
-    const url = new URL(req.url, PUBLIC_URL);
+    let url;
+    try { url = new URL(req.url, PUBLIC_URL); } catch { return send(res, 400, { error: "Bad request path" }); }
+    const read = req.method === "GET" || req.method === "HEAD"; // uptime checks use HEAD
     const ip = clientIp(req);
     if (req.method === "OPTIONS") return send(res, 204, {}, { "Access-Control-Allow-Headers": "PAYMENT-SIGNATURE, Content-Type" });
-    if (url.pathname === "/" && req.method === "GET") {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    if (url.pathname === "/" && read) {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...SECURITY_HEADERS });
       return res.end(LANDING);
     }
     if (url.pathname === "/openapi.json") {
-      res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
+      res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", ...SECURITY_HEADERS });
       return res.end(OPENAPI);
     }
     if (url.pathname === "/health") return send(res, 200, { ok: true, network: NETWORK, networks: PAY_NETWORKS.map((n) => n.network), payTo: PAY_TO, priceUsdc: formatUnits(BigInt(PRICE), 6) });
@@ -293,8 +317,14 @@ const server = http.createServer(async (req, res) => {
     const waiting = ledger.pendingHash(pay.key);
     if (waiting && waiting !== hash) return refuse("this payment belongs to another request");
     const retry = waiting === hash; // settlement outcome unknown last time
+    const payer = String(pay.auth.from).toLowerCase();
+    const busy = (error, after) => send(res, 429, { error }, { "Retry-After": String(after) });
+    if (!retry && recentUnpaid(payer).length >= MAX_UNPAID) return busy("Too many unpaid requests from this wallet. You were not charged. Try again in a few minutes.", 120);
+    if (inflight.size >= MAX_ACTIVE || (active.get(payer) || 0) >= MAX_ACTIVE_PER_PAYER) return busy("Too many requests at once. You were not charged for this one. Retry with the same PAYMENT-SIGNATURE.", 3);
 
     inflight.add(pay.key);
+    active.set(payer, (active.get(payer) || 0) + 1);
+    let worked = false, paid = retry;
     try {
       const net = PAY_NETWORKS.find((n) => n.network === reqs.network);
       if (!retry) {
@@ -302,12 +332,13 @@ const server = http.createServer(async (req, res) => {
         if (v?.unavailable) return send(res, 503, { error: "Could not check the payment right now. You were not charged. Try again." });
         if (v) return refuse(v.error);
       }
-      // Idempotency key derived from the signed nonce, so a retry of the same payment never charges twice.
-      payload.extensions ??= {};
-      payload.extensions["payment-identifier"] ??= { info: { required: true, id: `ff_${String(pay.auth.nonce).replace(/^0x/, "")}` } };
+      // Idempotency key made from the signed payment, so a retry never charges twice. Whatever id the payer sent is replaced.
+      const ext = payload.extensions;
+      payload.extensions = { ...(ext && typeof ext === "object" && !Array.isArray(ext) ? ext : {}), "payment-identifier": { info: { required: true, id: paymentId(pay.key) } } };
 
       // Do the work first: if it fails, the agent is not charged.
       let quote;
+      worked = true;
       if (isSwap) {
         const samePayer = reqs.network === `eip155:${ARC_MAINNET}` && String(pay.auth.from).toLowerCase() === tk.taker.toLowerCase();
         const pre = await precheck(TOKENS[q.f], q.amt, tk.taker, samePayer && !retry ? BigInt(PRICE) : 0n);
@@ -324,12 +355,35 @@ const server = http.createServer(async (req, res) => {
       let s;
       try { s = await settle(payload, reqs); }
       catch (e) { console.error("settle error:", e?.message); s = { ok: false, pending: true }; }
-      if (!s.ok) {
-        // Unknown outcome: no new PAYMENT-REQUIRED header, so the agent doesn't sign (and pay) a second time.
-        if (s.pending || (retry && s.status !== 200)) return send(res, 503, { error: "Payment is still settling. Retry this same request with the SAME PAYMENT-SIGNATURE. Do not sign a new payment." }, { "Retry-After": "5" });
-        ledger.clear(pay.key);
-        return refuse(`Payment not settled: ${s.reason}`);
+      // Trust, but check: a success must be for this payer and visible onchain. If the chain can't be read, Circle's answer stands.
+      if (s.ok && s.payer && String(s.payer).toLowerCase() !== payer) {
+        console.error(`settle answer names another payer (${s.payer} instead of ${payer})`);
+        s = { ok: false, pending: true };
+      } else if (s.ok && (await settledOnchain(pay, net)) === false) {
+        console.error(`settle reported ${s.tx} but the authorization is still unused onchain`);
+        s = { ok: false, pending: true };
       }
+      if (!s.ok) {
+        // Unclear outcome (also when a retry is refused because the payment already went through): the chain decides.
+        const unclear = s.pending || retry || s.status === 409 || s.reason === "invalid_transaction_state";
+        const found = unclear ? await findSettlement(pay, net) : { open: true };
+        if (found.paid) s = { ok: true, tx: found.paid, payer: pay.auth.from };
+        else if (found.dead) {
+          ledger.clear(pay.key);
+          return refuse(`Payment not settled: ${found.dead}`);
+        }
+        // Still unknown: no new PAYMENT-REQUIRED header, so the agent doesn't sign (and pay) a second time.
+        else if (found.unavailable || s.pending || (retry && s.status !== 200)) {
+          paid = true; // may still settle: doesn't count as free work
+          return send(res, 503, { error: "Payment is still settling. Retry this same request with the SAME PAYMENT-SIGNATURE. Do not sign a new payment." }, { "Retry-After": "5" });
+        } else {
+          ledger.clear(pay.key);
+          // Our own access to Circle failed: not the payer's fault, and nothing was sent.
+          if (s.status === 401 || s.status === 429) { paid = true; return send(res, 503, { error: "Payments are unavailable right now. You were not charged. Try again shortly." }, { "Retry-After": "30" }); }
+          return refuse(`Payment not settled: ${s.reason}`);
+        }
+      }
+      paid = true;
       ledger.markUsed(pay.key);
       const headers = { "PAYMENT-RESPONSE": b64({ success: true, transaction: s.tx, network: reqs.network, payer: s.payer }) };
       served.set(hash, { at: Date.now(), body: quote, headers });
@@ -337,11 +391,23 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, quote, headers);
     } finally {
       inflight.delete(pay.key);
+      const left = active.get(payer) - 1;
+      if (left > 0) active.set(payer, left); else active.delete(payer);
+      if (worked && !paid) unpaid.set(payer, [...recentUnpaid(payer), Date.now()]);
     }
   } catch (e) {
     console.error(e);
+    if (res.headersSent) return res.end();
     return send(res, 500, { error: "Internal error" });
   }
 });
 
 server.listen(PORT, HOST, () => console.log(`FlowFi Agent API on ${HOST}:${PORT} | ${PAY_NETWORKS.map((n) => n.network).join(", ")} | payTo ${PAY_TO} | price ${formatUnits(BigInt(PRICE), 6)} USDC`));
+
+// On restart (deploy), let requests that are taking a payment finish before exiting.
+process.on("SIGTERM", () => {
+  console.log("stopping: finishing open requests");
+  server.close(() => process.exit(0));
+  server.closeIdleConnections();
+  setTimeout(() => process.exit(0), 45000).unref();
+});
