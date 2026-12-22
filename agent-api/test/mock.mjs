@@ -77,10 +77,10 @@ function rpcOne(m, c) {
 
 const byIdentifier = new Map(); // Circle: a repeat with the same payment-identifier returns the original payment
 globalThis.fetch = async (input, init = {}) => {
-  const url = String(input?.url || input), c = cfg();
+  const url = String(input?.url || input), c = cfg(), { hostname: host, pathname: path } = new URL(url);
   const body = init.body ? JSON.parse(init.body) : null;
-  if (url.startsWith("https://rpc.") || url.includes("base.org")) return json(Array.isArray(body) ? body.map((m) => rpcOne(m, c)) : rpcOne(body, c));
-  if (url.includes("/facilitator/x402/settle")) {
+  if (["rpc.mainnet.arc.io", "rpc.testnet.arc.io", "mainnet.base.org"].includes(host)) return json(Array.isArray(body) ? body.map((m) => rpcOne(m, c)) : rpcOne(body, c));
+  if (host === "api.circle.com" && path.endsWith("/settle")) {
     const auth = body.paymentPayload.payload.authorization, id = body.paymentPayload.extensions?.["payment-identifier"]?.info?.id;
     log("settle", { nonce: auth.nonce, id });
     if (c.settle === "timeout") throw new Error("timeout");
@@ -95,21 +95,21 @@ globalThis.fetch = async (input, init = {}) => {
     byIdentifier.set(id, r);
     return json(r);
   }
-  if (url.includes("/facilitator/x402/status")) return json({ status: "pending" });
-  if (url.includes("kyberswap") && url.includes("/routes")) {
+  if (host === "api.circle.com" && path.includes("/status/")) return json({ status: "pending" });
+  if (host === "aggregator-api.kyberswap.com" && path.endsWith("/routes")) {
     log("work");
     if (c.workMs) await new Promise((r) => setTimeout(r, c.workMs));
     const q = new URL(url).searchParams;
     return json({ data: { routerAddress: KYBER_ROUTER, routeSummary: { amountOut: c.kyberOut, tokenIn: q.get("tokenIn"), tokenOut: q.get("tokenOut"), amountIn: q.get("amountIn") } } });
   }
-  if (url.includes("kyberswap") && url.includes("/build")) {
+  if (host === "aggregator-api.kyberswap.com" && path.endsWith("/build")) {
     const rs = body.routeSummary, k = c.kyberData || {};
     const data = encodeFunctionData({ abi: KYBER, functionName: "swap", args: [{ callTarget: A1, approveTarget: "0x0000000000000000000000000000000000000000", targetData: "0x01", clientData: "0x",
       desc: { srcToken: rs.tokenIn, dstToken: rs.tokenOut, srcReceivers: [A1], srcAmounts: [BigInt(rs.amountIn)], feeReceivers: [], feeAmounts: [], dstReceiver: k.receiver || body.recipient,
         amount: BigInt(rs.amountIn), minReturnAmount: BigInt(k.min ?? (BigInt(c.kyberOut) * 9950n) / 10000n), flags: BigInt(k.flags ?? 512), permit: "0x" } }] });
     return json({ data: { routerAddress: KYBER_ROUTER, transactionValue: "0", amountOut: c.kyberOut, data: k.raw || data } });
   }
-  if (url.includes("li.quest")) {
+  if (host === "li.quest") {
     const q = new URL(url).searchParams, l = c.lifiData || {}, min = (BigInt(c.lifiOut) * 9950n) / 10000n;
     const leg = { callTo: A1, approveTo: A1, sendingAssetId: q.get("fromToken"), receivingAssetId: q.get("toToken"), fromAmount: BigInt(q.get("fromAmount")), callData: "0x01", requiresDeposit: true };
     const data = encodeFunctionData({ abi: LIFI, functionName: "swapTokensMultipleV3ERC20ToERC20", args: [TX, "flowfi", "0x", l.receiver || q.get("toAddress"), BigInt(l.min ?? min), [leg]] });
