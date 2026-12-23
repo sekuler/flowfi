@@ -11,6 +11,7 @@ import RequestPayment from "./RequestPayment";
 import { takePayLink, type PayLink } from "../payLink";
 import CircleAllianceCard from "./CircleAllianceCard";
 import Sparkline from "./Sparkline";
+import { everyWhileUsed } from "./whileUsed";
 import { listOf, usePortfolio, type MainnetBalances, type Part } from "./usePortfolio";
 import { otherChainName, type OtherChain } from "./otherChains";
 import { USDC_LOGO, EURC_LOGO } from "./tokenLogos";
@@ -185,8 +186,8 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
       .then((d) => { if (!cancelled && Array.isArray(d.tokens)) { setTrending(d.tokens); setTrendingFailed(false); } })
       .catch(() => { if (!cancelled) setTrendingFailed(true); });
     load();
-    const id = setInterval(load, 60_000);
-    return () => { cancelled = true; clearInterval(id); };
+    const stop = everyWhileUsed(load, 60_000);
+    return () => { cancelled = true; stop(); };
   }, []);
   // Trade opens Swap with USDC -> this token already picked (same hand-off the Copilot uses).
   const trade = (symbol: string) => {

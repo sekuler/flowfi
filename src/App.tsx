@@ -17,6 +17,7 @@ import type { EIP1193Provider } from "viem";
 import { formatUnits } from "viem";
 import { formatUsdcErc20 } from "./chains";
 import { loadWalletAmounts } from "./components/positions";
+import { everyWhileUsed } from "./components/whileUsed";
 import { GUEST_TABS, ROUTES, pathOf, placeOf, type Tab } from "./routes";
 import { discoverWallets, restoreWalletConnect } from "./components/WalletConnect";
 import ConnectModal from "./components/ConnectModal";
@@ -85,8 +86,6 @@ const TAB_GROUPS: { group: string; tabs: { id: Tab; label: string; Icon: any }[]
     { id: "mainnetbridge", label: "Bridge", Icon: Zap },
     { id: "mainnetswap", label: "Swap", Icon: Repeat },
     { id: "morphomainnet", label: "Earn & Borrow", Icon: PiggyBank },
-    { id: "live", label: "Live map", Icon: Radio },
-    { id: "print", label: "Flow Print", Icon: Fingerprint },
   ],
 },
 {
@@ -100,6 +99,14 @@ const TAB_GROUPS: { group: string; tabs: { id: Tab; label: string; Icon: any }[]
   tabs: [
     { id: "dashboardmainnet", label: "Dashboard", Icon: LayoutDashboard },
     { id: "mainnethistory", label: "History", Icon: HistoryIcon },
+  ],
+},
+{
+  // To look at, not to do something with: kept apart from the trading screens.
+  group: "Explore",
+  tabs: [
+    { id: "live", label: "Live map", Icon: Radio },
+    { id: "print", label: "Flow Print", Icon: Fingerprint },
   ],
 },
 ];
@@ -448,13 +455,12 @@ function AppInner() {
     }
   }, [wallet]);
 
-  // Refresh mainnet balances when landing on Home/Dashboard and every 30s while there,
+  // Refresh mainnet balances when landing on Home/Dashboard and every 30s while the page is in use,
   // so a swap or bridge made elsewhere shows up without a page reload.
   useEffect(() => {
     if (!wallet || (tab !== "home" && tab !== "dashboardmainnet")) return;
     loadMainnetBalances(wallet.address);
-    const id = setInterval(() => loadMainnetBalances(wallet.address), 30000);
-    return () => clearInterval(id);
+    return everyWhileUsed(() => loadMainnetBalances(wallet.address), 30_000);
   }, [wallet, tab]);
 
   function copyAddress() {
@@ -954,10 +960,10 @@ const SIDEBAR_CSS = `
 .ff-side-card-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; margin-bottom: 3px; }
 .ff-side-card-sub { font-size: 11.5px; opacity: 0.82; margin-bottom: 9px; }
 /* Large but not tall screens (no 85% zoom there): slightly tighter rows, so the menu never needs a scrollbar. */
-@media (min-width: 1600px) and (min-height: 761px) and (max-height: 900px) {
+@media (min-width: 1600px) and (min-height: 761px) and (max-height: 900px), (min-height: 761px) and (max-height: 799px) {
   .ff-side-brand { padding-bottom: 14px; }
-  .ff-side-group { padding: 8px 12px 3px; }
-  .ff-side-row { padding-block: 3px; margin-bottom: 2px; }
+  .ff-side-group { padding: 6px 12px 2px; }
+  .ff-side-row { padding-block: 2px; margin-bottom: 1px; }
 }
 /* Short laptop screens: tighten so the whole menu stays visible. */
 @media (max-height: 760px) {

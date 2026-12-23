@@ -1,6 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { emptyPositions, loadPositions, type Positions } from "./positions";
 import { loadOtherChains, type OtherChains } from "./otherChains";
+import { afterWhileVisible } from "./whileUsed";
 
 export interface MainnetBalances {
   usdc: string | null;
@@ -78,6 +79,8 @@ function todayKey() {
 }
 
 const NO_PRICES: Prices = { btc: null, eur: null, usyc: null, eth: null, tokens: {} };
+/** Wait before asking again for a number that didn't arrive: 20 s, 40 s, 80 s, 160 s, then every 5 minutes. */
+export const retryDelay = (tries: number) => Math.min(300_000, 20_000 * 2 ** tries);
 const OTHER_WAIT_MS = 4000; // the total waits this long for the other chains, so it doesn't jump right after appearing
 
 /** Prices of the tokens in "Trending on Arc" (DexScreener), asked for only when the wallet holds one of them. */
@@ -143,12 +146,15 @@ export function usePortfolio(address: string, balances: MainnetBalances) {
   const { total, gross } = v;
   const unknown = settled ? v.unknown : [];
   const complete = settled && unknown.length === 0;
-  // Something didn't answer: ask again on our own, without the user having to reload the page.
+  // Something didn't answer: ask again on our own, without the user having to reload the page. Less and less often, so a
+  // source that stays away (or is blocked in this browser) isn't asked three times a minute for hours.
   const incomplete = settled && !complete;
+  const tries = useRef(0);
+  useEffect(() => { if (complete) tries.current = 0; }, [complete]);
+  useEffect(() => { tries.current = 0; }, [address, askedAgain]);
   useEffect(() => {
     if (!incomplete) return;
-    const id = setTimeout(() => { setRetry((n) => n + 1); }, 20_000);
-    return () => clearTimeout(id);
+    return afterWhileVisible(() => { tries.current += 1; setRetry((n) => n + 1); }, retryDelay(tries.current));
   }, [incomplete, pos, prices]);
 
   // Daily snapshots of net worth, recorded in this browser (there is no historical balance API). Only a complete figure

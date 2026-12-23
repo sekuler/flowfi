@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Menu: Live map and Flow Print have their own Explore section, apart from Bridge, Swap and Earn.
+- Home and the Dashboard stop refreshing while their tab is in the background, slow down when nobody touches the page for five minutes, and are up to date again the moment the user comes back. A source that doesn't answer is asked again less and less often.
+
 ## [1.2.0] - 2026-12-23
 
 ### Added
