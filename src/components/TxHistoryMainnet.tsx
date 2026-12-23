@@ -56,7 +56,7 @@ export default function TxHistoryMainnet({ address }: { address: string }) {
     if (!address) return;
     setLoading(true); setError(null);
     try {
-      setTxs(await fetchAllActivity(address, 40));
+      setTxs(await fetchAllActivity(address, 100));
     } catch (e: unknown) {
       const err = e as { message?: string };
       if (err.message?.includes("Arcscan returned")) setError(`Explorer API error (${err.message.replace("Arcscan returned ", "")}), try again in a moment.`);

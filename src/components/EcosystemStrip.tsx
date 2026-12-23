@@ -4,6 +4,8 @@ const PROJECTS = [
   { name: "Morpho", logo: "morpho.jpg", x: "Morpho" },
   { name: "Aave", logo: "aave.png", x: "aave" },
   { name: "LI.FI", logo: "lifi.png", x: "lifiprotocol" },
+  { name: "KyberSwap", logo: "../kyberswap.svg", x: "KyberNetwork" },
+  { name: "De¹", logo: "../de1.png", x: "De1_ai" },
   { name: "Aero", logo: "aero.jpg", x: "aeroxyz" },
   { name: "Across", logo: "across.jpg", x: "AcrossProtocol" },
   { name: "Uniswap", logo: "uniswap.jpg", x: "Uniswap" },
@@ -16,8 +18,8 @@ const PROJECTS = [
   { name: "Steakhouse", logo: "steakhouse.jpg", x: "SteakhouseFi" },
 ];
 
-const TOP = PROJECTS.slice(0, 7);
-const BOTTOM = PROJECTS.slice(7);
+const TOP = PROJECTS.slice(0, 8);
+const BOTTOM = PROJECTS.slice(8);
 
 const CSS = `
 .ff-eco { position: relative; z-index: 1; padding: 8px 0 28px; }

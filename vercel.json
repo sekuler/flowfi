@@ -1,8 +1,40 @@
 {
   "rewrites": [
     {
+      "source": "/bridge",
+      "destination": "/pages/bridge.html"
+    },
+    {
+      "source": "/swap",
+      "destination": "/pages/swap.html"
+    },
+    {
+      "source": "/earn",
+      "destination": "/pages/earn.html"
+    },
+    {
+      "source": "/gateway",
+      "destination": "/pages/gateway.html"
+    },
+    {
       "source": "/live",
-      "destination": "/index.html"
+      "destination": "/pages/live.html"
+    },
+    {
+      "source": "/print",
+      "destination": "/pages/print.html"
+    },
+    {
+      "source": "/dashboard",
+      "destination": "/pages/dashboard.html"
+    },
+    {
+      "source": "/history",
+      "destination": "/pages/history.html"
+    },
+    {
+      "source": "/print/:address",
+      "destination": "/pages/print.html"
     },
     {
       "source": "/api/flows",
@@ -62,6 +94,9 @@
   ],
   "functions": {
     "api/stats.js": {
+      "maxDuration": 30
+    },
+    "api/print.js": {
       "maxDuration": 30
     }
   }

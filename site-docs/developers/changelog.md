@@ -10,6 +10,10 @@ What changed on FlowFi, newest first.
 
 ## December 2026
 
+- **Flow Print.** Arc's first 100 days as a drawing of one wallet's real transactions, for any address, with a picture and a link to share. [Details](/use/flow-print)
+- **A link for every screen.** `/swap`, `/bridge`, `/earn`, `/gateway` and the others open directly and can be shared, and the browser's Back button works between them.
+- **Connecting keeps your place.** The amount and tokens you picked before connecting a wallet stay as they are.
+- **Complete totals.** Home and the Dashboard now count Aave collateral and loans, and Gateway balances in EURC and cirBTC and on every Gateway chain. [Details](/use/portfolio)
 - **Activity on every chain.** History, Home and the Dashboard now show your swaps, bridges and transfers on other chains next to your Arc activity, each with its chain and a link to its explorer. [Details](/use/portfolio#history)
 - **More chains for EURC, plus WETH.** Bridge EURC to Arc from World Chain and Ink as well as Base, Ethereum and Avalanche, and bridge WETH from Ethereum, all with Circle's CCTP for non-USDC tokens. [Details](/use/bridge#eurc-cirbtc-and-weth)
 - **Earn from another chain.** Deposit USDC from Base, Ethereum or another CCTP chain straight into an Arc Morpho vault with one signature, using Circle's CCTP post-mint actions and Circle's own contracts. [Details](/use/earn-from-another-chain)

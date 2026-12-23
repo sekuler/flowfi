@@ -8,7 +8,8 @@ import { USDC_LOGO, EURC_LOGO } from "./tokenLogos";
 import { loadLifiDiamond, metaFor, amountCell, assetOf, counterpartOf, fetchAllActivity, txLink, type Tx } from "./txUtils";
 import { T, glass, glassRow, pill } from "./mainnetTheme";
 import Sparkline from "./Sparkline";
-import { usePortfolio, money, type MainnetBalances } from "./usePortfolio";
+import { listOf, usePortfolio, money, type MainnetBalances } from "./usePortfolio";
+import { otherChainName } from "./otherChains";
 
 // Mainnet counterpart to Dashboard.tsx. Differences from the testnet
 // version, and why:
@@ -34,6 +35,8 @@ interface Props {
   balances: MainnetBalances;
   provider?: EIP1193Provider;
   onNavigate?: (tab: string) => void;
+  /** Reads the wallet balances again. */
+  onRetry: () => void;
 }
 
 function Donut({ segments, size = 172, thickness = 22, children }: { segments: { value: number; color: string }[]; size?: number; thickness?: number; children?: ReactNode }) {
@@ -64,14 +67,9 @@ function Donut({ segments, size = 172, thickness = 22, children }: { segments: {
 const card = glass;
 const kpiLabel = { fontSize: 17, color: T.text, fontWeight: 500 } as const;
 const bigNum = { fontFamily: T.display, fontSize: 42, fontWeight: 600, color: T.ink, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.02em", lineHeight: 1.1 } as const;
-// Zerion chain ids -> display names (unknown ids are title-cased).
-const CHAIN_NAMES: Record<string, string> = { "binance-smart-chain": "BNB Chain", "xdai": "Gnosis", "zksync-era": "zkSync Era", "polygon": "Polygon", "ethereum": "Ethereum", "arbitrum": "Arbitrum", "optimism": "Optimism", "base": "Base", "avalanche": "Avalanche", "linea": "Linea", "scroll": "Scroll", "zora": "Zora", "solana": "Solana", "hyperevm": "HyperEVM", "opbnb": "opBNB", "robinhood": "Robinhood", "monad": "Monad", "soneium": "Soneium" };
-function chainName(id: string) {
-  return CHAIN_NAMES[id] ?? id.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-}
 const cardTitle = { fontSize: 21, fontWeight: 600, color: T.ink, letterSpacing: "-0.01em" } as const;
 
-export default function DashboardMainnet({ address, balances, provider, onNavigate }: Props) {
+export default function DashboardMainnet({ address, balances, provider, onNavigate, onRetry }: Props) {
   const isMobile = useIsMobile();
   const [txs, setTxs] = useState<Tx[]>([]);
   const [txCount, setTxCount] = useState<number | null>(null);
@@ -110,25 +108,10 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
     if (address) load();
   }, [address, reloadKey]);
 
-  const { total, gross, debt, distribution, top, topPct, chartPoints, hasChart, change } = usePortfolio(address, balances);
+  const { total, parts, otherChains: other, otherLoading, gross, debt, distribution, top, topPct, chartPoints, hasChart, change, settled, ready, unknown, missing, retry } = usePortfolio(address, balances);
+  const walletUnknown = settled && balances.usdc === null;
 
-  // Assets on other chains (wallet tokens + DeFi positions, via Zerion at /api/zerion, cached 30 min).
-  // Arc stays FlowFi's own calculation. Any failure keeps the card exactly as before (Arc only).
-  type OtherItem = { symbol: string; app: string | null; type: string | null; value: number };
-  type OtherChain = { chain: string; value: number; items: OtherItem[] };
-  const [other, setOther] = useState<{ other: number; chains: OtherChain[] } | null>(null);
   const [otherOpen, setOtherOpen] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    setOther(null); setOtherOpen(false);
-    if (!address) return;
-    fetch(`/api/zerion?address=${address}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (!cancelled && d && typeof d.other === "number" && d.other >= 0.01 && Array.isArray(d.chains)) setOther(d); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [address]);
-  const allTotal = other ? total + other.other : total;
 
   // Activity mix: last 20 transactions, labelled the same way as the History page.
   const mixCounts: Record<string, { count: number; color: string }> = {};
@@ -173,26 +156,38 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "1.2fr 1fr 1fr 1fr", gap: "1rem" }}>
         <div style={{ ...card, padding: kpiPad, position: "relative", zIndex: otherOpen ? 40 : undefined, gridColumn: isMobile ? "1 / -1" : undefined, background: "linear-gradient(160deg, rgba(246,249,255,0.9) 0%, rgba(214,225,255,0.8) 100%)", border: "1.5px solid rgba(93,125,245,0.45)", boxShadow: "0 16px 36px -20px rgba(61,90,241,0.55), inset 0 1px 0 rgba(255,255,255,0.95)" }}>
           <div style={kpiLabel}>Net worth</div>
-          <div style={{ ...bigNum, fontSize: 46, fontWeight: 700, marginTop: 10 }}>${money(allTotal)}</div>
-          {other && (
-            <div style={{ position: "relative", marginTop: 6 }}>
-              <button type="button" onClick={() => setOtherOpen((o) => !o)}
-                style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: 13, color: T.faint, fontFamily: "inherit", textAlign: "left" }}>
-                Arc <span style={{ fontWeight: 600, color: T.ink }}>${money(total)}</span> · Other chains <span style={{ fontWeight: 600, color: T.ink }}>${money(other.other)}</span> <span style={{ color: "#3D5AF1" }}>{otherOpen ? "▴" : "▾"}</span>
-              </button>
-              {otherOpen && (
-                <div style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 30, width: 300, background: "#fff", border: "1px solid rgba(93,125,245,0.3)", borderRadius: 14, boxShadow: "0 18px 40px -18px rgba(30,41,99,0.45)", padding: "10px 14px" }}>
+          <div style={{ ...bigNum, fontSize: 46, fontWeight: 700, marginTop: 10 }}>{!ready ? "…" : walletUnknown ? "—" : `$${money(total)}`}</div>
+          {ready && missing.length > 0 && (
+            <div role="status" style={{ fontSize: 13, color: "#92590A", marginTop: 6, lineHeight: 1.5 }}>
+              {walletUnknown ? "Arc didn't answer. Your assets are where you left them." : `Not included right now: ${listOf(missing)}.`}{" "}
+              <button type="button" onClick={() => { onRetry(); retry(); }} style={{ background: "none", border: "none", padding: 0, color: "#3D5AF1", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>Try again</button>
+            </div>
+          )}
+          {ready && !walletUnknown && parts.length > 0 && (
+            <div style={{ position: "relative", marginTop: 8 }}>
+              {/* Where it all is. The parts add up to the number above. */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "3px 14px", fontSize: 13, color: T.faint }}>
+                {parts.map((p) => {
+                  const text = <>{p.label} <span style={{ fontWeight: 600, color: p.value < 0 ? "#DC2626" : T.ink }}>{p.value < 0 ? "−" : ""}${money(Math.abs(p.value))}</span></>;
+                  return p.key === "other"
+                    ? <button key={p.key} type="button" aria-expanded={otherOpen} onClick={() => setOtherOpen((o) => !o)} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", font: "inherit", color: T.faint }}>{text} <span style={{ color: "#3D5AF1" }}>{otherOpen ? "▴" : "▾"}</span></button>
+                    : <span key={p.key}>{text}</span>;
+                })}
+                {otherLoading && <span>Other chains …</span>}
+              </div>
+              {otherOpen && other && (
+                <div style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 30, width: 300, maxHeight: 380, overflowY: "auto", background: "#fff", border: "1px solid rgba(93,125,245,0.3)", borderRadius: 14, boxShadow: "0 18px 40px -18px rgba(30,41,99,0.45)", padding: "10px 14px" }}>
                   {other.chains.map((c) => (
                     <div key={c.chain} style={{ padding: "8px 0", borderBottom: "1px solid rgba(15,23,42,0.06)" }}>
                       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 600, color: T.ink }}>
-                        <span>{chainName(c.chain)}</span><span>${money(c.value)}</span>
+                        <span>{otherChainName(c.chain)}</span><span>${money(c.value)}</span>
                       </div>
                       <div style={{ fontSize: 12, color: T.faint, marginTop: 2, lineHeight: 1.5 }}>
                         {c.items.map((t) => `${t.app ? `${t.app} ` : ""}${t.symbol}${t.type === "loan" ? " (debt)" : ""} ${t.value < 0 ? "−" : ""}$${money(Math.abs(t.value))}`).join(" · ")}
                       </div>
                     </div>
                   ))}
-                  <div style={{ fontSize: 11, color: T.faint, paddingTop: 8 }}>Spam tokens are hidden. Refreshed every 30 min.</div>
+                  <div style={{ fontSize: 11, color: T.faint, paddingTop: 8 }}>Spam tokens are hidden. Refreshed every few minutes.</div>
                 </div>
               )}
             </div>
@@ -204,13 +199,13 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
 
         <div style={{ ...card, padding: kpiPad }}>
           <div style={kpiLabel}>Available USDC</div>
-          <div style={{ ...bigNum, marginTop: 10 }}>{balances.usdc ?? "…"}</div>
+          <div style={{ ...bigNum, marginTop: 10 }}>{balances.usdc ?? (balances.failed ? "—" : "…")}</div>
           {tokenRow(USDC_LOGO, "USDC")}
         </div>
 
         <div style={{ ...card, padding: kpiPad }}>
           <div style={kpiLabel}>Available EURC</div>
-          <div style={{ ...bigNum, marginTop: 10 }}>{balances.eurc ?? "…"}</div>
+          <div style={{ ...bigNum, marginTop: 10 }}>{balances.eurc ?? (balances.failed ? "—" : "…")}</div>
           {tokenRow(EURC_LOGO, "EURC")}
         </div>
 
@@ -224,7 +219,7 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
                 {up ? "+" : "−"}${money(Math.abs(change.abs))}
               </div>
               <div style={{ marginTop: 20, fontSize: 15, fontWeight: 600, color: up ? "#15803D" : "#DC2626" }}>
-                {up ? "▲" : "▼"} Change in your balance
+                {up ? "▲" : "▼"} On Arc and in Gateway
               </div>
             </>
           ) : (
@@ -238,14 +233,18 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
 
       <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: "1rem" }}>
         <div style={{ ...card, padding: isMobile ? "1.2rem" : "1.6rem 1.75rem" }}>
-          <div style={{ ...cardTitle, marginBottom: 18 }}>Portfolio</div>
-          {total === 0 ? (
-            <EmptyState icon="💰" title="No balances yet" subtitle="Bridge USDC to Arc or buy with a card to get started" />
+          <div style={{ ...cardTitle, marginBottom: 18 }}>Portfolio <span style={{ fontSize: 14, fontWeight: 500, color: T.faint, letterSpacing: 0 }}>on Arc and in Gateway</span></div>
+          {!settled ? (
+            <div style={{ fontSize: 14, color: T.faint, padding: "1.5rem 0" }}>Loading...</div>
+          ) : gross === 0 ? (
+            unknown.length > 0
+              ? <div style={{ fontSize: 14, color: T.faint, padding: "1.5rem 0" }}>Not available right now.</div>
+              : <EmptyState icon="💰" title="No balances yet" subtitle="Bridge USDC to Arc to get started" />
           ) : (
             <div style={{ display: "flex", alignItems: "center", gap: 28, flexWrap: "wrap" }}>
               <Donut segments={distribution.map((d) => ({ value: d.value, color: d.color }))}>
                 <div style={{ fontFamily: T.display, fontSize: 34, fontWeight: 600, color: T.ink, fontVariantNumeric: "tabular-nums", lineHeight: 1 }}>{Math.round(topPct)}%</div>
-                <div style={{ fontSize: 16, color: T.muted, marginTop: 4 }}>{top?.label}</div>
+                <div style={{ fontSize: (top?.label.length ?? 0) > 8 ? 12.5 : 16, color: T.muted, marginTop: 4, maxWidth: 104, lineHeight: 1.2 }}>{top?.label}</div>
               </Donut>
               <div style={{ flex: 1, minWidth: 170, display: "flex", flexDirection: "column", gap: 16 }}>
                 {distribution.map((d) => legendRow(d.color, d.label, (
@@ -254,7 +253,7 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
                     <span style={{ display: "block", fontSize: 13.5, color: T.faint, fontVariantNumeric: "tabular-nums" }}>{((d.value / gross) * 100).toFixed(1)}%</span>
                   </span>
                 )))}
-                {debt > 0 && legendRow("#DC2626", "Borrowed (Morpho)", (
+                {debt > 0 && legendRow("#DC2626", "Borrowed", (
                   <span style={{ textAlign: "right", fontSize: 17, fontWeight: 600, color: "#DC2626", fontVariantNumeric: "tabular-nums" }}>−${money(debt)}</span>
                 ))}
               </div>
@@ -307,7 +306,7 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
           const sym = assetOf(tx);
           return (
             <a key={`${tx.chain ?? "arc"}:${tx.hash}`} href={txLink(tx) ?? undefined} target="_blank" rel="noopener noreferrer" className="ffd-row"
-              style={{ ...glassRow, display: "grid", gridTemplateColumns: isMobile ? "auto 1fr auto" : "130px 150px 150px minmax(0, 1fr) 90px", alignItems: "center", gap: 14, padding: isMobile ? "10px 14px" : "10px 22px", textDecoration: "none", color: T.ink }}>
+              style={{ ...glassRow, display: "grid", gridTemplateColumns: isMobile ? "auto 1fr auto" : "112px 118px minmax(170px, auto) minmax(0, 1fr) 90px", alignItems: "center", gap: 14, padding: isMobile ? "10px 14px" : "10px 22px", textDecoration: "none", color: T.ink }}>
               <span style={{ ...pill(meta.color), minWidth: 84, justifySelf: "start" }}>{meta.label}</span>
               {!isMobile && (
                 <span style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 17, color: T.text }}>

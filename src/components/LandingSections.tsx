@@ -103,7 +103,7 @@ export function HowItWorks() {
       <style>{CSS}</style>
       <div className="ff-sec-head">
         <span className="ff-sec-kicker">How it works</span>
-        <h2>Bring. Swap. Earn.</h2>
+        <h2>Three steps to put USDC to work</h2>
       </div>
       {STEPS.map((s, i) => (
         <article key={s.title} className="ff-stack-card" style={{ top: 96 + i * 16 }}>

@@ -373,7 +373,7 @@ export default function NativeCctpBridge({ address, provider }: { address: strin
       } catch { /* retry */ }
       await new Promise((r) => setTimeout(r, 5000));
     }
-    throw new Error("Attestation is taking longer than expected. Your burn is confirmed on-chain, so don't send again. Use Resume to finish the transfer once Circle's attestation is ready.");
+    throw new Error("Attestation is taking longer than expected. Your burn is confirmed onchain, so don't send again. Use Resume to finish the transfer once Circle's attestation is ready.");
   }
 
   // New transfer through Circle Bridge Kit. With forwarding, Circle delivers on Arc (no Arc gas);

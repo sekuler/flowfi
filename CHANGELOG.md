@@ -8,16 +8,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Flow Print ([flowfi.finance/print](https://www.flowfi.finance/print), also on the front page and Home): 100 days of one wallet on Arc as a drawing, made from its real transactions. Works for any address without connecting. The picture can be saved or shared, and `/print/<address>` opens the same print for anyone. No amounts are shown. Data comes from the new, cached and rate-limited `/api/print`.
+- Every screen has its own address (`/swap`, `/bridge`, `/earn`, `/gateway`, `/live`, `/print`, `/dashboard`, `/history`) with its own title and link preview, and the browser's Back and Forward buttons move between them. `sitemap.xml` lists the public ones.
 - Live map ([flowfi.finance/live](https://flowfi.finance/live), also on the front page): native USDC moving between Arc and other chains over Circle CCTP, read from Arc. Replays the last 24 hours in a minute, then follows new transfers as they happen.
 - Agent API: `/v1/earn` lists three large USDC vaults on Arc (Aave, Galaxy, Keyrock) and a wallet's deposits for free, and prepares deposits and withdrawals for the agent's own wallet. Before a deposit, a withdrawal of ten times the amount is tried on the live vault. The MCP server has the same as `earn_vaults`, `earn_position`, `prepare_deposit` and `prepare_withdrawal`.
 - Automated tests for every Circle screen: native USDC, EURC / cirBTC / WETH and Sui bridges, Gateway, and Earn deposits from another chain.
 
 ### Changed
 
+- Connecting a wallet keeps the user on the page they are on, with the tokens and amount they had entered, and the welcome window only appears on Home. A locked page (Dashboard, History) opens by itself once a wallet is connected.
+- Home and the Dashboard show the same total, with other chains included, and where it is: wallet on Arc, Earn, collateral, Gateway, other chains and loans. The parts always add up to the total. What is in Earn, posted as collateral or held in Gateway is now listed under Your assets.
+- The net worth chart and the 7-day change follow what the wallet has on Arc and in Gateway, and start fresh: older snapshots could be missing Earn or Gateway and would have shown up as a gain.
+- History loads the latest 100 transactions (was 40) and names the contracts FlowFi uses, such as Circle CCTP, Circle Gateway, KyberSwap and the FlowFi route, instead of showing their addresses. Aave Forex transactions are described in words.
+- Copilot knows everything the app can do today, and fills in the Bridge form for Sei, XDC, HyperEVM, Ink, Plume, Morph and Sui too.
 - Swap / Bridge: routes from LI.FI, Relay and Eco are now checked when the route list is built, with the same rules used before sending. A route that wouldn't pass is simply not shown, instead of stopping after the user picks it. The message for the rare case where a quote changes between listing and sending now reads "This route isn't available right now, so nothing was sent."
 
 ### Fixed
 
+- Home and Dashboard left out Aave Forex positions, other Aave collateral and loans, EURC and cirBTC in Gateway, and Gateway balances on Avalanche and World Chain, WETH, and the smaller tokens FlowFi swaps on Arc. All of them now count.
+- Dashboard: Gateway deposits on Ethereum, Base and other chains were added twice, once from Circle and once with the other chains. They now count once.
+- A balance or position that can't be read is shown as unknown, with a way to try again, instead of as $0. Such a day is also left out of the net worth chart.
+- Earn: an APY that can't be read no longer counts as 0.00% in the yearly estimate.
 - Swap / Bridge: wrapping and unwrapping the native token on the same chain through Relay (for example ETH → WETH on Ethereum) no longer stops at the safety check. Relay sends these straight to the chain's wrapped-native contract; FlowFi now accepts that call only as an exact deposit or withdraw of the amount being sent, on the wrapped-native token Relay itself lists for that chain.
 - Gateway: a lost connection or a slow delivery after signing is no longer shown as a failed transfer. The screen keeps checking, and if it can't tell, it asks the user to check first and clears the amount.
 - EURC, cirBTC, WETH and Sui bridges: each wallet now has its own recovery record, so a transfer from one wallet can't replace another wallet's unfinished one. A second tab can't start a transfer while one is unfinished.

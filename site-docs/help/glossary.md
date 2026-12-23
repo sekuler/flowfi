@@ -20,7 +20,7 @@
 
 **EURC.** Circle's euro stablecoin.
 
-**Forwarding Service.** A Circle service that submits the destination-chain transaction for you, so you don't need gas there.
+**Forwarding Service.** A Circle service that submits the destinationchain transaction for you, so you don't need gas there.
 
 **Gateway.** Circle's unified balance. Deposit USDC, EURC or cirBTC once and spend it on several chains in seconds.
 

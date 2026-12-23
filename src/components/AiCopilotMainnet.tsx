@@ -68,7 +68,7 @@ interface ParsedIntent {
 
 const SWAP_TOKENS = ["USDC", "EURC", "cirBTC", "USYC"];
 // Same keys as SOURCE_CHAINS in NativeCctpBridge (kept here so Copilot does not load the bridge code).
-const BRIDGE_CHAINS = ["ethereum", "avalanche", "optimism", "arbitrum", "base", "polygon", "unichain", "linea", "codex", "sonic", "worldchain", "monad"];
+const BRIDGE_CHAINS = ["ethereum", "avalanche", "optimism", "arbitrum", "base", "polygon", "unichain", "linea", "codex", "sonic", "worldchain", "monad", "sei", "xdc", "hyperevm", "ink", "plume", "morph"];
 const cleanAmount = (a?: string | null) => (a && /^\d+(\.\d+)?$/.test(a.trim()) && Number(a) > 0 ? a.trim() : null);
 const matchToken = (t?: string | null) => SWAP_TOKENS.find((s) => s.toLowerCase() === (t ?? "").toLowerCase()) ?? null;
 
@@ -155,6 +155,8 @@ export default function AiCopilotMainnet({ onNavigate }: Props) {
   function goToPage(intent: ParsedIntent, msgIndex: number) {
     const targetTab: MainnetTab = intent.action === "bridge" ? "mainnetbridge" : "mainnetswap";
     const prefill = prefillFor(intent);
+    // USDC from Sui has its own tab on the Bridge page (it needs a Sui wallet).
+    if (intent.action === "bridge" && (intent.fromChain ?? "").toLowerCase() === "sui") { try { sessionStorage.setItem("flowfi-bridge-mode", "sui"); } catch { /* the page opens on its first tab */ } }
     if (prefill) setCopilotPrefill(prefill); else clearCopilotPrefill();
     onNavigate(targetTab);
     const pageLabel = intent.action === "bridge" ? "Bridge" : "Swap";

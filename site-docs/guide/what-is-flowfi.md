@@ -17,9 +17,10 @@ FlowFi is a certified member of the Circle Alliance Program.
 | [Earn from another chain](/use/earn-from-another-chain) | Deposit USDC from Base, Ethereum or another chain straight into an Arc vault |
 | [Borrow](/use/borrow) | Borrow USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 |
 | [Send and batch payments](/use/send) | Send any token on Arc, request a payment with a link, or pay many addresses in one transaction |
-| [Portfolio and history](/use/portfolio) | Net worth on Arc and other chains, including DeFi positions, and every past transaction |
+| [Portfolio and history](/use/portfolio) | Net worth on Arc and other chains, including DeFi positions, and your latest transactions |
+| [Flow Print](/use/flow-print) | A wallet's days on Arc as one drawing, made from its real transactions |
 | [Copilot](/use/copilot) | Say what you want to do and Copilot opens the right screen with your amounts filled in |
-| [Agent API](/developers/agent-api) | Best swap price and ready-to-sign swaps for AI agents, paid per request with x402 |
+| [Agent API](/developers/agent-api) | Swap prices, swaps, transfers over Circle CCTP and vault deposits for AI agents, paid per request with x402 |
 
 ## Why Arc
 

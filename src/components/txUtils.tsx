@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { ArrowUpRight, ArrowDownLeft, Repeat, Link2, ShieldCheck, Route as RouteIcon, PiggyBank, HandCoins } from "lucide-react";
-import { decodeFunctionData } from "viem";
+import { decodeFunctionData, parseAbi } from "viem";
 import { VAULTS, MORPHO_BLUE, VAULT_ABI, AAVE_SPOKE_ABI, MORPHO_ABI } from "./morpho";
 import { contactNameFor } from "../contacts";
+import { knownContract } from "../arcContracts";
 import { USDC_ADDRESS, EURC_ADDRESS, USYC_ADDRESS, CIRBTC_ADDRESS } from "../contracts";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 
@@ -90,18 +91,28 @@ export const TYPE_ICON: Record<string, ReactNode> = {
 // directly, so the destination address tells which product it was and the call itself tells what was done.
 // Amounts come from the actual token movements; the call's own amount is the fallback (e.g. for a failed tx).
 const BASE_ASSETS = ["USDC", "EURC", "cirBTC"];
+// Aave V4 Forex: EURC goes in as collateral, USDC comes out as the loan (AaveForexBorrow.tsx).
+const FOREX_SPOKE = "0x4164ebcaf74670aa74c8d4f59de6157c0780f1bb";
+const FOREX_ABI = parseAbi([
+  "function supply(uint256 reserveId, uint256 amount, address onBehalfOf)",
+  "function withdraw(uint256 reserveId, uint256 amount, address onBehalfOf)",
+  "function borrow(uint256 reserveId, uint256 amount, address onBehalfOf)",
+  "function repay(uint256 reserveId, uint256 amount, address onBehalfOf)",
+  "function setUsingAsCollateral(uint256 reserveId, bool usingAsCollateral, address onBehalfOf)",
+]);
 type ProtoAction = { kind: "Earn" | "Borrow"; text: ReactNode; amount: { text: string; tone: "in" | "out" } | null };
 
 function protocolAction(tx: Tx): ProtoAction | null {
   const to = (tx.to ?? "").toLowerCase();
   const vault = VAULTS.find((v) => v.address.toLowerCase() === to);
   const isBlue = to === MORPHO_BLUE.toLowerCase();
-  if (!vault && !isBlue) return null;
+  const isForex = to === FOREX_SPOKE;
+  if (!vault && !isBlue && !isForex) return null;
 
   let fn: string | null = null;
   let args: readonly unknown[] = [];
   try {
-    const abi = isBlue ? MORPHO_ABI : vault!.kind === "aave" ? AAVE_SPOKE_ABI : VAULT_ABI;
+    const abi = isForex ? FOREX_ABI : isBlue ? MORPHO_ABI : vault!.kind === "aave" ? AAVE_SPOKE_ABI : VAULT_ABI;
     const d = decodeFunctionData({ abi, data: tx.input as `0x${string}` });
     fn = d.functionName; args = (d.args ?? []) as readonly unknown[];
   } catch { /* not one of the calls FlowFi makes */ }
@@ -129,6 +140,19 @@ function protocolAction(tx: Tx): ProtoAction | null {
       return { kind: "Earn", text: a ? <>Withdrew {show(a)} from {name}</> : <>Withdrew from {name}</>, amount: money(a, "in") };
     }
     return { kind: "Earn", text: <>{name} interaction</>, amount: null };
+  }
+
+  if (isForex) {
+    // The call's own amount can be "everything" (the largest number there is), so only real token movements are quoted.
+    const inn = amt(bIn, null, 6, "USDC"), out = amt(bOut, null, 6, "EURC");
+    switch (fn) {
+      case "supply": return { kind: "Borrow", text: out ? <>Added {show(out)} as collateral on Aave</> : <>Added collateral on Aave</>, amount: money(out, "out") };
+      case "withdraw": return { kind: "Borrow", text: inn ? <>Withdrew {show(inn)} collateral from Aave</> : <>Withdrew collateral from Aave</>, amount: money(inn, "in") };
+      case "borrow": return { kind: "Borrow", text: inn ? <>Borrowed {show(inn)} on Aave</> : <>Borrowed on Aave</>, amount: money(inn, "in") };
+      case "repay": return { kind: "Borrow", text: out ? <>Repaid {show(out)} on Aave</> : <>Repaid a loan on Aave</>, amount: money(out, "out") };
+      case "setUsingAsCollateral": return { kind: "Borrow", text: args[1] ? <>Turned on EURC as collateral on Aave</> : <>Turned off EURC as collateral on Aave</>, amount: null };
+      default: return { kind: "Borrow", text: <>Aave Forex interaction</>, amount: null };
+    }
   }
 
   const params = args[0] as { loanToken?: string; collateralToken?: string } | undefined;
@@ -268,7 +292,7 @@ const tokStyle = { color: "#6D5EF7", fontWeight: 700 } as const;
 const addrStyle = { color: "#6D5EF7", fontFamily: "ui-monospace, 'JetBrains Mono', monospace", fontSize: "0.94em" } as const;
 const Tok = ({ s }: { s: string }) => <span style={tokStyle}>{s}</span>;
 const Addr = ({ a }: { a: string }) => {
-  const name = contactNameFor(a);
+  const name = contactNameFor(a) ?? knownContract(a)?.name;
   return name ? <span style={{ fontWeight: 600 }}>{name}</span> : <span style={addrStyle}>{shortAddr(a)}</span>;
 };
 
@@ -426,7 +450,8 @@ export function assetOf(tx: Tx): string | null {
 // Short "From 0x1a…b2c3" / "To 0x…" / "Spender 0x…" text for a table cell.
 export function counterpartOf(tx: Tx, me: string): string {
   const isMe = (a: string) => a.toLowerCase() === me.toLowerCase();
-  const nice = (a: string) => contactNameFor(a) ?? shortAddr(a);
+  // Contract names are Arc addresses only; a row from another chain keeps its raw address.
+  const nice = (a: string) => contactNameFor(a) ?? (tx.chain ? null : knownContract(a)?.name) ?? shortAddr(a);
   if (tx.chain) {
     const { ins, outs } = summarize(tx);
     if (tx.app) return tx.app;
@@ -438,6 +463,8 @@ export function counterpartOf(tx: Tx, me: string): string {
   const v = VAULTS.find((x) => x.address.toLowerCase() === (tx.to ?? "").toLowerCase());
   if (v) return v.name;
   if ((tx.to ?? "").toLowerCase() === MORPHO_BLUE.toLowerCase()) return "Morpho";
+  if ((tx.to ?? "").toLowerCase() === FOREX_SPOKE) return "Aave Forex";
+  if (tx.method === "0x57ecfd28") return "Circle CCTP";
   if (tx.transfers?.length && !BRIDGE_METHODS.includes(tx.method)) {
     const { ins, outs } = summarize(tx);
     if (ins.length && outs.length) return tx.to && tx.to !== "—" && !isMe(tx.to) ? `Via ${nice(tx.to)}` : "Swap";

@@ -280,9 +280,9 @@
         <p class="lede">Best price compares quotes from KyberSwap, De¹, Uniswap and LI.FI and picks the best output, checked onchain before you sign. FlowFi Swap takes any token across chains, with routes from LI.FI, Relay and Eco. FlowFi routes to real, deep liquidity instead of running its own pools.</p>
         <div class="callout">
           <span class="ic">◆</span>
-          <p><b>No FlowFi contract on the path:</b> the route and the swap run on established infrastructure, and you sign in your own wallet.</p>
+          <p><b>One swap, several sources:</b> the FlowFi route can split a swap across all four in one transaction. Its contract holds no funds, takes no fee and cancels the swap if you would get less than the minimum you signed.</p>
         </div>
-        <div class="stat-row"><div class="stat"><div class="v">3</div><div class="l">Price sources compared</div></div><div class="stat"><div class="v">0</div><div class="l">FlowFi fees</div></div></div>
+        <div class="stat-row"><div class="stat"><div class="v">4</div><div class="l">Price sources compared</div></div><div class="stat"><div class="v">0</div><div class="l">FlowFi fees</div></div></div>
       </div>
       <div class="browser-frame">
         <div class="browser-bar"><div class="dots"><span></span><span></span><span></span></div><div class="url">flowfi.finance</div></div>
@@ -293,10 +293,10 @@
 
   <section class="slide">
     <div class="eyebrow"><span class="dot"></span> 05 &middot; PUT YOUR ASSETS TO WORK</div>
-    <h2 class="slide-title">Earn &amp; Borrow: Morpho and Aave on Arc, loans against cirBTC.</h2>
+    <h2 class="slide-title">Earn &amp; Borrow: Morpho and Aave on Arc, from any CCTP chain.</h2>
     <div class="product-slide">
       <div class="panel-left">
-        <p class="lede">Deposit USDC or EURC into curated Morpho vaults (Bitwise, Galaxy, Keyrock and more) or the Aave V4 USDC market, compare them side by side, or borrow USDC or EURC against cirBTC on Morpho markets on Arc, with live APY, LTV and liquidation price on screen.</p>
+        <p class="lede">Deposit USDC or EURC into curated Morpho vaults (Bitwise, Galaxy, Keyrock and more) or the Aave V4 USDC market, compare them side by side, and deposit USDC straight from another chain with one signature. Borrow USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 Forex, with live APY, LTV and liquidation price on screen.</p>
         <div class="callout">
           <span class="ic">◆</span>
           <p><b>Guardrails built in:</b> markets liquidate at 86% LTV; FlowFi caps new borrows at 70%, and every call is simulated before your wallet opens.</p>
@@ -334,7 +334,7 @@
     <h2 class="slide-title">Dashboard: net worth, allocation, and activity mix.</h2>
     <div class="product-slide">
       <div class="panel-left">
-        <p class="lede">Balances come straight from the chain and activity from Arc's Etherscan-run explorer. The portfolio split shows where your money sits, and the activity mix shows what you actually do.</p>
+        <p class="lede">Balances come straight from the chain and activity from Arc's public transaction history. The portfolio split shows where your assets sit, and the activity mix shows what you actually do.</p>
         <div class="callout">
           <span class="ic">◆</span>
           <p><b>No invented charts:</b> the net-worth chart and 7-day change come from daily snapshots saved in your own browser, never from made-up data.</p>
@@ -350,10 +350,10 @@
 
   <section class="slide">
     <div class="eyebrow"><span class="dot"></span> 08 &middot; TRANSPARENCY</div>
-    <h2 class="slide-title">History: every transaction, checkable.</h2>
+    <h2 class="slide-title">History: every row can be checked.</h2>
     <div class="product-slide">
       <div class="panel-left">
-        <p class="lede">Every send, receive, approval, swap, bridge mint and route on your address, including what you did in other apps, with the amount, status and a link to the explorer on every row.</p>
+        <p class="lede">Your latest sends, receipts, approvals, swaps, bridge mints and routes, including what you did in other apps, with the amount, status and a link to the explorer on every row.</p>
         <div class="callout">
           <span class="ic">◆</span>
           <p><b>Receipts, not promises:</b> anything on this page can be checked against the block explorer in one click.</p>
@@ -369,7 +369,45 @@
 
   <!-- CLOSING -->
   <section class="slide">
-    <div class="eyebrow"><span class="dot"></span> 09 &middot; SUMMARY</div>
+    <div class="eyebrow"><span class="dot"></span> 09 &middot; ONLY ON FLOWFI</div>
+    <h2 class="slide-title">Flow Print: 100 days on Arc, drawn from one wallet.</h2>
+    <div class="product-slide">
+      <div class="panel-left">
+        <p class="lede">Any wallet's real transactions on Arc become a drawing: once around is 100 days, the ring swells on active days, and every ray is one transaction. It opens from a link, needs no wallet connection and shows no amounts.</p>
+        <div class="callout">
+          <span class="ic">◆</span>
+          <p><b>Made to be shared:</b> one tap saves the picture or posts it, and the link opens the same print for anyone.</p>
+        </div>
+        <div class="stat-row"><div class="stat"><div class="v">100</div><div class="l">Days in one drawing</div></div><div class="stat"><div class="v">0</div><div class="l">Amounts shown</div></div></div>
+      </div>
+      <div class="browser-frame">
+        <div class="browser-bar"><div class="dots"><span></span><span></span><span></span></div><div class="url">flowfi.finance/print</div></div>
+        <div class="frame-media"><img src="og/print.jpg" alt="A Flow Print" loading="lazy"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow"><span class="dot"></span> 10 &middot; FOR AI AGENTS</div>
+    <h2 class="slide-title">Agent API: FlowFi for AI agents, paid per request in USDC.</h2>
+    <div class="product-slide">
+      <div class="panel-left">
+        <p class="lede">Agents get the best swap price on Arc, transfers to and from Arc over Circle CCTP, and deposits into large USDC vaults, each as a ready-to-sign transaction for their own wallet. Available over HTTP and as an MCP server.</p>
+        <div class="callout">
+          <span class="ic">◆</span>
+          <p><b>No keys, no custody:</b> the API only prepares transactions, and only the agent's own wallet can sign them.</p>
+        </div>
+        <div class="stat-row"><div class="stat"><div class="v">x402</div><div class="l">Pay per request, in USDC</div></div><div class="stat"><div class="v">MCP</div><div class="l">Works in AI assistants</div></div></div>
+      </div>
+      <div class="browser-frame">
+        <div class="browser-bar"><div class="dots"><span></span><span></span><span></span></div><div class="url">agent.flowfi.finance</div></div>
+        <div class="frame-media"><img src="og/home.jpg" alt="FlowFi" loading="lazy"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="eyebrow"><span class="dot"></span> 11 &middot; SUMMARY</div>
     <h2 class="slide-title" style="max-width:100%;">Built on Arc, on Circle, Morpho and Aave rails.</h2>
     <div class="closing-grid">
       <div>
@@ -380,6 +418,8 @@
           <div class="stack-item"><div class="n">03</div><p><b>Earn &amp; Borrow</b>: curated Morpho vaults, Aave V4 and cirBTC-backed loans</p></div>
           <div class="stack-item"><div class="n">04</div><p><b>Wallets</b>: browser wallets and WalletConnect, plus Solana and Bitcoin wallets for bridging</p></div>
           <div class="stack-item"><div class="n">05</div><p><b>Gateway</b>: one balance for USDC, EURC and cirBTC across six chains</p></div>
+          <div class="stack-item"><div class="n">06</div><p><b>Agent API and MCP</b>: swaps, transfers and deposits for AI agents, paid per request with x402</p></div>
+          <div class="stack-item"><div class="n">07</div><p><b>Live map and Flow Print</b>: Arc's real activity, made visible and shareable</p></div>
         </div>
       </div>
       <div class="link-card">
@@ -387,7 +427,7 @@
         <div class="link-row"><span>Live app</span><span>flowfi.finance</span></div>
         <div class="link-row"><span>Repository</span><span>github.com/sekuler/flowfi</span></div>
         <div class="link-row"><span>Explorer</span><span>arc.etherscan.io</span></div>
-        <div class="link-row"><span>Demo video</span><span>youtu.be/Icu8qTiYMqw</span></div>
+        <div class="link-row"><span>Demo video</span><span>youtu.be/ECRQsVKIiNM</span></div>
         <div class="link-row"><span>Network</span><span>Arc Mainnet</span></div>
         <div class="link-row"><span>X</span><span>@flowfifinance</span></div>
         <div class="link-row"><span>Builder</span><span>@sekulereth</span></div>
@@ -399,7 +439,7 @@
 <div class="nav">
   <button id="prevBtn">‹</button>
   <div class="progress-arc" id="progress"></div>
-  <span class="counter" id="counter">1 / 10</span>
+  <span class="counter" id="counter">1 / 12</span>
   <button id="nextBtn">›</button>
 </div>
 

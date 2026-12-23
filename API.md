@@ -74,11 +74,27 @@ Live token unlock/vesting data via the DropsTab Builders Program API.
 
 Proxy for all Claude API calls. The Anthropic key lives only here (`ANTHROPIC_API_KEY` env var).
 
-**Body:** `{ model, max_tokens, system, messages }` — same shape as calling Anthropic's `/v1/messages` directly, with limits: `model` must be on the allowlist, `max_tokens` ≤ 1000, `system` a string ≤ 8,000 chars, 1–4 messages with plain-string content ≤ 8,000 chars each, 16,000 chars in total. Only these fields are forwarded.
+**Body:** `{ task, text, context? }`. `task` is one of `coin-detect`, `mainnet-intent`, `mainnet-general`, `wallet-assistant`; `text` is the user's message (up to 1,000 characters); `context` carries the wallet assistant's USDC balance and up to 30 recent transactions, each field validated and shortened. The system prompt, the model and the token limit of every task are fixed on the server, so the endpoint can't be used as a general-purpose model.
 
-**Rate limit:** 20 requests/minute and 300 requests/day per IP, via Upstash Redis — shared across every serverless instance (not an in-memory per-instance approximation, which was never a real limit under concurrent traffic). Skipped entirely, not approximated, if `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` aren't set. Protects the shared API credit balance from abuse, since every user's AI usage draws from the same key.
+**Rate limit:** 20 requests/minute and 15 requests/day per IP, and a daily ceiling for the whole site (`CLAUDE_GLOBAL_DAILY_LIMIT`, default 50), via Upstash Redis. If the limits can't be checked, the request is refused. Production doesn't serve without Redis.
 
 **Response:** Anthropic's raw response, passed through unmodified.
+
+---
+
+## `GET /api/print`
+
+The data behind a Flow Print (`/print`): what one wallet did on Arc, reduced to what the drawing needs.
+
+**Query params:** `address` (a wallet address).
+
+**Response:** `{ v, address, at, sent, partial, moves }`. `moves` has one row per transaction: `[time in seconds, kind, size 0-20, CCTP domain of the other chain or -1]`. Kinds, by index: arrived, received, swap, earn, borrow, gateway, sent, left, other. Amounts and counterparties are never returned; `size` is a logarithmic scale for the length of a mark. `partial` is `true` for a wallet with more than 3,000 movements in one direction.
+
+**Source:** Alchemy's transfer list for Arc plus the receipts of up to 40 cross-chain transactions. Only official token contracts and the vaults FlowFi lists count, so airdropped tokens don't show up.
+
+**Rate limit:** 40 requests/minute per IP, 6 new wallets/minute per IP, 5 new wallets/day per person (IP and browser together), 30 new wallets/day per IP, and for the whole site `PRINT_DAILY_LIMIT` new wallets/day (default 1000) and `PRINT_MONTHLY_LIMIT` per 30 days (default 10000). A wallet is read again at most every 2 hours (10 minutes if it has no activity yet); the last copy is kept for a day and shown when a limit is reached or the source doesn't answer. If the spending limits can't be checked, nothing is read.
+
+**Env vars:** `ALCHEMY_API_KEY`; optional `PRINT_DAILY_LIMIT`, `PRINT_MONTHLY_LIMIT`.
 
 ---
 

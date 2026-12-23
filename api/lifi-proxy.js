@@ -11,6 +11,7 @@
 const { Ratelimit } = require('@upstash/ratelimit');
 const { allow } = require('./_lib/allow');
 const { handleFlows } = require('./_lib/flows');
+const { summarize } = require('./_lib/zerionPositions');
 const { Redis } = require('@upstash/redis');
 
 const LIFI_ORIGIN = 'https://li.quest/v1';
@@ -188,9 +189,8 @@ module.exports = async function handler(req, res) {
   // Zerion (Dashboard "Other chains" line). Lives here because of the 12-function cap.
   // vercel.json rewrites /api/zerion to ?provider=zerion; locally `npm run dev` calls /api/zerion directly.
   // Wallet tokens + DeFi positions (filter[positions]=no_filter) on every chain except Arc, which FlowFi
-  // computes itself. Spam (only_non_trash) and positions Zerion leaves out of its own totals
-  // (flags.displayable === false, e.g. share tokens that would double count) are skipped; loans are
-  // subtracted. no_filter uses Zerion's smaller "advanced" quota, so results are cached 1 min per wallet.
+  // computes itself, and except Circle Gateway, which it reads from Circle (see _lib/zerionPositions.js).
+  // Spam is skipped and loans are subtracted. no_filter uses Zerion's smaller "advanced" quota, so results are cached 1 min per wallet.
   if (req.query.provider === 'zerion' || (req.url || '').startsWith('/api/zerion')) {
     const zKey = process.env.ZERION_API_KEY;
     const address = String(req.query.address || '');
@@ -256,24 +256,7 @@ module.exports = async function handler(req, res) {
     try {
       const body = await zerionCached(`pos:${addr}`, 60 * 1000, async () => {
         const d = await zerionJson(`https://api.zerion.io/v1/wallets/${addr}/positions/?filter[positions]=no_filter&filter[trash]=only_non_trash&currency=usd`, auth);
-        const byChain = {};
-        for (const p of Array.isArray(d?.data) ? d.data : []) {
-          const a = p?.attributes || {};
-          const chain = p?.relationships?.chain?.data?.id;
-          const raw = a.value;
-          if (!chain || chain === 'arc' || typeof raw !== 'number' || !Number.isFinite(raw) || !(Math.abs(raw) >= 0.01)) continue;
-          if (a.flags?.displayable === false || a.flags?.is_trash || a.fungible_info?.flags?.is_trash) continue;
-          const loan = a.position_type === 'loan';
-          const value = loan ? -Math.abs(raw) : raw;
-          const app = a.application_metadata?.name || a.protocol || null;
-          const c = (byChain[chain] ||= { chain, value: 0, items: [] });
-          c.value += value;
-          c.items.push({ symbol: String(a.fungible_info?.symbol || '?').slice(0, 20), app: app ? String(app).slice(0, 30) : null, type: a.position_type || null, value });
-        }
-        const chains = Object.values(byChain).filter((c) => Math.abs(c.value) >= 0.01).sort((x, y) => y.value - x.value).slice(0, 40);
-        for (const c of chains) c.items = c.items.sort((x, y) => Math.abs(y.value) - Math.abs(x.value)).slice(0, 12);
-        const other = chains.reduce((sum, c) => sum + c.value, 0);
-        return { other, chains };
+        return summarize(d?.data);
       });
       res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=30');
       return res.status(200).json(body);

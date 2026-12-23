@@ -3,7 +3,7 @@ import { useTxFeature } from "../txTracking";
 import { receiptOrUnknown, TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice, friendlyTxError } from "./UnconfirmedTx";
 import { createPublicClient, createWalletClient, custom, http, erc20Abi, formatUnits, parseUnits, maxUint256 } from "viem";
 import type { EIP1193Provider } from "viem";
-import { PiggyBank, Landmark, RefreshCw, X, ArrowLeft, ExternalLink, Wallet, TrendingUp, CalendarDays, ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { PiggyBank, Landmark, RefreshCw, ArrowLeft, ExternalLink, Wallet, TrendingUp, CalendarDays, ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { TokenOnChain } from "./AssetLogos";
 import { ARC_LOGO } from "./tokenLogos";
@@ -140,9 +140,6 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
   // Both borrow markets (USDC and EURC) for the "Your loans" card, read only while the Borrow tab is open.
   type Loan = { coll: bigint; debt: bigint; price: bigint; rate: bigint };
   const [loans, setLoans] = useState<Partial<Record<BorrowAsset, Loan>>>({});
-  // "Aave is live" banner on Earn; once closed it stays closed in this browser.
-  const [aaveBanner, setAaveBanner] = useState(() => { try { return localStorage.getItem("flowfi-aave-banner-v1") !== "closed"; } catch { return true; } });
-  const closeAaveBanner = () => { setAaveBanner(false); try { localStorage.setItem("flowfi-aave-banner-v1", "closed"); } catch { /* shows again next visit */ } };
 
   useEffect(() => { loadMorphoBadge(); }, []);
   useEffect(() => { setAcked(owner ? readAck(owner) : false); }, [owner]);
@@ -543,6 +540,9 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
   // above the vault list. Totals stay per currency (no made-up FX rate).
   const positions = VAULTS.filter((v) => (vaults[v.key]?.assets ?? 0n) > 0n);
   const sumOf = (a: "USDC" | "EURC") => positions.filter((v) => v.asset === a).reduce((t, v) => t + u6(vaults[v.key].assets), 0);
+  // An APY that couldn't be read makes the estimate unknown ("—"), never 0.00%.
+  const apyKnown = positions.every((v) => typeof apy[v.key] === "number");
+  const apyLoading = positions.some((v) => apy[v.key] === undefined);
   const yearlyOf = (a: "USDC" | "EURC") => positions.filter((v) => v.asset === a).reduce((t, v) => t + u6(vaults[v.key].assets) * (apy[v.key] ?? 0), 0);
   const both = (fn: (a: "USDC" | "EURC") => number, sign = "") => {
     // The sign follows the rounded value: a negative APY shows "-$0.05", never "+$-0.05", and a value
@@ -554,7 +554,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
     return parts.length ? parts.join(" + ") : "$0.00";
   };
   const singleCur = new Set(positions.map((v) => v.asset)).size === 1;
-  const avgApy = singleCur ? (() => { const tot = positions.reduce((t, v) => t + u6(vaults[v.key].assets), 0); return tot > 0 ? positions.reduce((t, v) => t + u6(vaults[v.key].assets) * (apy[v.key] ?? 0), 0) / tot : null; })() : null;
+  const avgApy = singleCur && apyKnown ? (() => { const tot = positions.reduce((t, v) => t + u6(vaults[v.key].assets), 0); return tot > 0 ? positions.reduce((t, v) => t + u6(vaults[v.key].assets) * (apy[v.key] ?? 0), 0) / tot : null; })() : null;
 
   // ---- Earn: one sortable list (Morpho vaults and Aave side by side), deposit in a panel ----
   const sortedVaults = [...earnVaults].sort((a, b) => (sortDir === "desc" ? 1 : -1) * (sortBy === "apy"
@@ -582,11 +582,11 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
     const TONES = ["#2F4DE8", "#5B76F5", "#8EA2FA", "#C3CDFD"];
     const tiles = [
       <div key="dep" style={tileStyle("#EEF1FE")}>{iconBox(Wallet, BLUE)}<div style={{ minWidth: 0 }}>{lab("Your deposits", "#4A4F75")}{big(both(sumOf))}</div></div>,
-      ...(singleCur ? [<div key="apy" style={tileStyle("#F2EEFE")}>{iconBox(TrendingUp, "#6D4FE0")}<div style={{ minWidth: 0 }}>{lab("Avg. APY", "#4F4675")}{big(pct(avgApy))}</div></div>] : []),
+      ...(singleCur ? [<div key="apy" style={tileStyle("#F2EEFE")}>{iconBox(TrendingUp, "#6D4FE0")}<div style={{ minWidth: 0 }}>{lab("Avg. APY", "#4F4675")}{big(apyLoading ? "…" : pct(avgApy))}</div></div>] : []),
       <div key="earn" style={tileStyle("#E8F7EF")}>{iconBox(CalendarDays, "#0B7A53")}<div style={{ minWidth: 0 }}>
         {lab("Est. earnings", "#3E6152")}
-        {big(`${both(yearlyOf, "+")} /yr`, "#0B7A53")}
-        <div style={{ fontSize: 11, color: "#3E6152" }}>{both((a) => yearlyOf(a) / 12, "+")} /month</div>
+        {big(apyKnown ? `${both(yearlyOf, "+")} /yr` : apyLoading ? "…" : "—", "#0B7A53")}
+        <div style={{ fontSize: 11, color: "#3E6152" }}>{apyKnown ? `${both((a) => yearlyOf(a) / 12, "+")} /month` : apyLoading ? "" : "APY not available right now"}</div>
       </div></div>,
       ...(bestV ? [<button key="best" type="button" onClick={() => openVault(bestV.key)} style={{ ...tileStyle("#FFF4E6"), border: "none", cursor: "pointer", font: "inherit", color: INK }}>
         {avatar(bestV, 40, false)}
@@ -1350,16 +1350,6 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
     <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", flexWrap: "wrap", gap: 20, alignItems: "flex-start", justifyContent: "center", width: "100%", maxWidth: 1040, margin: "0 auto" }}>
     <div style={{ display: "flex", flexDirection: "column", gap: 14, flex: "1 1 460px", maxWidth: 1040, width: "100%", minWidth: 0 }}>
       {segmented([{ k: "earn", t: "Earn" }, { k: "borrow", t: "Borrow" }], mode, setMode, "Earn or borrow")}
-
-      {isEarn && !panelOpen && aaveBanner && (
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", borderRadius: 14, background: "#FFFFFF", border: `1px solid ${LINE}`, fontSize: 13, color: INK, boxShadow: "0 10px 30px -22px rgba(61,90,241,0.6)" }}>
-          <img src="/logos/aave.svg" alt="" width={24} height={13} style={{ flexShrink: 0 }} />
-          <span style={{ cursor: "pointer" }} onClick={() => { const a = VAULTS.find((v) => v.kind === "aave"); if (a) { setEarnAsset(a.asset); openVault(a.key); } }}>
-            <b style={{ color: BLUE }}>New:</b> Aave V4 is now live on FlowFi. Earn on your USDC with Aave.
-          </span>
-          <button type="button" aria-label="Close" onClick={closeAaveBanner} style={{ marginLeft: "auto", border: "none", background: "none", color: "#8A8798", cursor: "pointer", display: "flex", padding: 2 }}><X size={16} /></button>
-        </div>
-      )}
 
       {isEarn ? (panelOpen ? vaultPage() : earnList()) : forexOpen ? <AaveForexBorrow owner={owner} provider={provider} onBack={() => { setForexOpen(false); setTick((t) => t + 1); }} /> : (borrowOpen ? marketPage() : borrowList())}
 

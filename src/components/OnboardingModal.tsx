@@ -6,22 +6,22 @@ const STEPS = [
   {
     icon: "✦",
     title: "Welcome to FlowFi",
-    body: "A self-custodial interface for USDC on Arc Mainnet — connect your own wallet, no seed phrase ever leaves it. Bridge, swap, and track your portfolio, all in one place. Real funds, real fees.",
+    body: "Bring stablecoins and BTC to Arc, swap them, and put them to work, all from your own wallet. FlowFi never holds your assets: you sign every step. Real funds, real fees.",
   },
   {
     icon: "🌉",
-    title: "Bridge USDC onto Arc",
-    body: "Native USDC via Circle's CCTP V2 — burned on the source chain, minted fresh on Arc, no wrapped tokens. Need a different asset? The Any token tab routes it in via LI.FI.",
+    title: "Bring assets to Arc",
+    body: "USDC, EURC and cirBTC arrive 1:1 over Circle CCTP, with no wrapped tokens. For anything else, Any token compares routes from LI.FI, Relay and Eco.",
   },
   {
-    icon: "🤖",
-    title: "Ask your wallet",
-    body: "The Copilot on Home can answer questions about your balances and activity, and take you straight to the right screen — like \"how much USDC do I have\" or \"find my last transaction\".",
+    icon: "🌱",
+    title: "Put them to work",
+    body: "Earn & Borrow shows Morpho vaults and Aave V4 side by side. You can deposit USDC straight from another chain, or borrow against cirBTC or EURC.",
   },
   {
     icon: "🧭",
     title: "Explore at your own pace",
-    body: "Bridge, Swap, Dashboard, History — everything's in the sidebar. No rush, explore whenever you're ready.",
+    body: "Everything is in the menu, and the Copilot on Home answers questions about your wallet. Have a look at Flow Print too: your days on Arc as a drawing.",
   },
 ];
 

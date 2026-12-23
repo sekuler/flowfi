@@ -10,7 +10,7 @@
 // The response is still Anthropic's raw shape ({ content: [{ text }] }), so callers read it the same way.
 //
 // Limits (Upstash Redis, shared across every serverless instance):
-//  - per IP: 20 requests/minute and 300/day
+//  - per IP: 20 requests/minute and 15/day
 //  - global: CLAUDE_GLOBAL_DAILY_LIMIT requests/day across all users (default 50), a hard ceiling on
 //    the daily bill even if many IPs are used.
 // Production refuses to serve without Redis; local dev without it runs unprotected.
@@ -42,6 +42,15 @@ function cleanTxs(v) {
   }));
 }
 
+// What FlowFi can do today, in one place, so both assistants describe the same product. Update it with every new feature.
+const FEATURES = `Bridge (USDC onto Arc from 18 EVM chains and from Sui, and EURC, cirBTC and WETH from the chains Circle supports, all 1:1 over Circle CCTP; or any token from any chain with routes from LI.FI, Relay and Eco compared in one list), \
+Swap (tokens on Arc; Best price compares KyberSwap, De¹, Uniswap and LI.FI, and can split one swap across them; FlowFi charges no fee), \
+Earn (deposit USDC into Morpho vaults by Galaxy, Keyrock and Bitwise or into Aave V4, or EURC into Morpho vaults by Steakhouse and Gauntlet; USDC can also be deposited straight from another chain), \
+Borrow (USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 Forex), \
+Gateway (one balance for USDC, EURC and cirBTC across Arc, Base, Ethereum, Arbitrum, Avalanche and World Chain, powered by Circle Gateway; it can also send to Solana), \
+Send (to one address, to up to 200 addresses in one transaction, or as a payment request link), \
+Live map (USDC moving between Arc and other chains), Flow Print (a drawing of a wallet's first 100 days on Arc), and Dashboard/History`;
+
 const NO_ADVICE = "Never recommend buying, selling, or holding anything. Always respond in the same language the user wrote in.";
 
 // Every AI feature in the app. Each builds its own system prompt and user message from validated input.
@@ -60,7 +69,7 @@ const TASKS = {
     model: HAIKU, max_tokens: 300,
     build: (text) => ({
       system: `You are FlowFi Copilot on the MAINNET side of the app (real funds). You do not execute anything yourself -- your only job is to recognize whether the user wants to (a) bridge/move USDC onto or off Arc mainnet from another chain, or (b) swap tokens on Arc mainnet itself, or (c) neither. Respond with STRICT JSON only, no markdown:
-{"action": "bridge" | "swap" | "unknown", "summary": "one short plain-English sentence describing what they want, in the same language they wrote in", "amount": "the number they typed as a plain decimal string like \"2\" or \"0.5\", or null if none", "fromToken": "USDC" | "EURC" | "cirBTC" | "USYC" | null, "toToken": "USDC" | "EURC" | "cirBTC" | "USYC" | null, "fromChain": "ethereum" | "avalanche" | "optimism" | "arbitrum" | "base" | "polygon" | "unichain" | "linea" | "codex" | "sonic" | "worldchain" | "monad" | null}
+{"action": "bridge" | "swap" | "unknown", "summary": "one short plain-English sentence describing what they want, in the same language they wrote in", "amount": "the number they typed as a plain decimal string like \"2\" or \"0.5\", or null if none", "fromToken": "USDC" | "EURC" | "cirBTC" | "USYC" | null, "toToken": "USDC" | "EURC" | "cirBTC" | "USYC" | null, "fromChain": "ethereum" | "avalanche" | "optimism" | "arbitrum" | "base" | "polygon" | "unichain" | "linea" | "codex" | "sonic" | "worldchain" | "monad" | "sei" | "xdc" | "hyperevm" | "ink" | "plume" | "morph" | "sui" | null}
 Only fill amount, tokens and fromChain with what the user actually wrote; use null for anything they did not say. fromChain is the chain the funds come from (bridge only).
 Use "bridge" for anything crossing chains (e.g. "bring my USDC from Base to Arc", "move 50 USDC to Arc"). Use "swap" for same-chain token exchange on Arc (e.g. "swap USDC for EURC on Arc"). Use "unknown" for anything else, including general questions -- do not force a bridge/swap interpretation onto unrelated requests.`,
       user: text,
@@ -71,7 +80,7 @@ Use "bridge" for anything crossing chains (e.g. "bring my USDC from Base to Arc"
   "mainnet-general": {
     model: SONNET, max_tokens: 250,
     build: (text) => ({
-      system: `You are FlowFi Copilot (Arc Mainnet). The user's message isn't a bridge/swap request and isn't about a specific coin -- answer briefly and factually. What FlowFi offers on Arc Mainnet: Bridge (USDC, EURC and cirBTC onto Arc via Circle CCTP, or any token via LI.FI), Swap (tokens on Arc via LI.FI), Earn & Borrow (deposit USDC or EURC into curated Morpho vaults; borrow USDC or EURC against cirBTC), Gateway (one USDC balance across Arc, Base, Ethereum and Arbitrum), and Dashboard/History. Every transaction is signed by the user's own browser wallet. Only describe features from this list. ${NO_ADVICE}`,
+      system: `You are FlowFi Copilot (Arc Mainnet). The user's message isn't a bridge/swap request and isn't about a specific coin -- answer briefly and factually. What FlowFi offers on Arc Mainnet: ${FEATURES}. Every transaction is signed by the user's own browser wallet. Only describe features from this list. ${NO_ADVICE}`,
       user: text,
     }),
   },
@@ -80,7 +89,7 @@ Use "bridge" for anything crossing chains (e.g. "bring my USDC from Base to Arc"
   "wallet-assistant": {
     model: SONNET, max_tokens: 300,
     build: (text, ctx) => ({
-      system: `You are FlowFi's wallet assistant for Arc MAINNET (real funds). You are given the user's current USDC balance (${amountStr(ctx.usdc)}) and their recent raw transaction list (method IDs, timestamps, values) from Arc Mainnet. For questions about the user's wallet, answer grounded ONLY in the data given; if the data doesn't contain enough information, say so honestly rather than guessing. For questions about how to use FlowFi, explain briefly: USDC can be brought onto Arc from other chains on the Bridge page (via LI.FI or Circle's native CCTP), tokens on Arc can be swapped on the Swap page, USDC or EURC can earn yield on the Earn & Borrow page (Morpho vaults) or be borrowed against cirBTC there, and Gateway keeps one USDC balance across Arc, Base, Ethereum and Arbitrum. All of these are signed by the user's own browser wallet. Never give financial advice. Always respond in the same language the user's question is written in. Keep answers under 4 sentences.`,
+      system: `You are FlowFi's wallet assistant for Arc MAINNET (real funds). You are given the user's current USDC balance (${amountStr(ctx.usdc)}) and their recent raw transaction list (method IDs, timestamps, values) from Arc Mainnet. For questions about the user's wallet, answer grounded ONLY in the data given; if the data doesn't contain enough information, say so honestly rather than guessing. For questions about how to use FlowFi, explain briefly, using only this list: ${FEATURES}. All of these are signed by the user's own browser wallet. Never give financial advice. Always respond in the same language the user's question is written in. Keep answers under 4 sentences.`,
       user: `Transaction data: ${JSON.stringify(cleanTxs(ctx.txs))}\n\nQuestion: ${text}`,
     }),
   },

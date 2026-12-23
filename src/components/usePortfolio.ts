@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
-import { createPublicClient, http, formatUnits } from "viem";
-import { arcMainnet } from "../chains";
-import { VAULTS, MARKETS, MORPHO_BLUE, MORPHO_ABI, VAULT_ABI, toAssetsUp, AAVE_SPOKE_ABI, AAVE_USDC_RESERVE_ID } from "./morpho";
+import { emptyPositions, loadPositions, type Positions } from "./positions";
+import { loadOtherChains, type OtherChains } from "./otherChains";
 
 export interface MainnetBalances {
   usdc: string | null;
@@ -9,6 +8,8 @@ export interface MainnetBalances {
   usyc?: string | null;
   cirbtc?: string | null;
   native?: string | null;
+  /** true when the last read of the wallet didn't answer: a null balance then means "unknown", not "loading". */
+  failed?: boolean;
 }
 
 export type Snap = { date: string; value: number };
@@ -18,101 +19,143 @@ export function money(n: number, digits = 2) {
   return n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
-// Money the user has outside the wallet itself: Morpho Earn vaults, Morpho borrow positions
-// (cirBTC collateral and the loan against it) and the Circle Gateway USDC balance. Without these,
-// depositing into Earn or Gateway made net worth look like it dropped.
-type Positions = { earnUsd: number; earnEur: number; collBtc: number; debtUsd: number; debtEur: number; gatewayUsd: number };
-const NO_POSITIONS: Positions = { earnUsd: 0, earnEur: 0, collBtc: 0, debtUsd: 0, debtEur: 0, gatewayUsd: 0 };
-const GATEWAY_DOMAINS = [26, 6, 0, 3]; // Arc, Base, Ethereum, Arbitrum
+/** "A", "A and B", "A, B and C" */
+export const listOf = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
-async function loadPositions(owner: `0x${string}`): Promise<Positions> {
-  const pc = createPublicClient({ chain: arcMainnet, transport: http() });
-  const p = { ...NO_POSITIONS };
-  await Promise.all([
-    ...VAULTS.map(async (v) => {
-      if (v.kind === "aave") {
-        const assets = await pc.readContract({ address: v.address, abi: AAVE_SPOKE_ABI, functionName: "getUserSuppliedAssets", args: [AAVE_USDC_RESERVE_ID, owner] });
-        p.earnUsd += Number(formatUnits(assets, 6));
-        return;
-      }
-      const shares = await pc.readContract({ address: v.address, abi: VAULT_ABI, functionName: "balanceOf", args: [owner] });
-      if (shares === 0n) return;
-      const assets = await pc.readContract({ address: v.address, abi: VAULT_ABI, functionName: "convertToAssets", args: [shares] });
-      const n = Number(formatUnits(assets, 6));
-      if (v.asset === "EURC") p.earnEur += n; else p.earnUsd += n;
-    }).map((x) => x.catch(() => {})),
-    ...(Object.keys(MARKETS) as (keyof typeof MARKETS)[]).map(async (k) => {
-      const m = MARKETS[k];
-      const pos = await pc.readContract({ address: MORPHO_BLUE, abi: MORPHO_ABI, functionName: "position", args: [m.id, owner] });
-      p.collBtc += Number(formatUnits(pos[2], 8));
-      if (pos[1] === 0n) return;
-      const mk = await pc.readContract({ address: MORPHO_BLUE, abi: MORPHO_ABI, functionName: "market", args: [m.id] });
-      const debt = Number(formatUnits(toAssetsUp(pos[1], mk[2], mk[3]), 6));
-      if (k === "EURC") p.debtEur += debt; else p.debtUsd += debt;
-    }).map((x) => x.catch(() => {})),
-    (async () => {
-      const r = await fetch("https://gateway-api.circle.com/v1/balances", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: "USDC", sources: GATEWAY_DOMAINS.map((domain) => ({ domain, depositor: owner })) }),
-      });
-      if (!r.ok) return;
-      const d = await r.json();
-      for (const b of d?.balances ?? []) p.gatewayUsd += Number(b.balance) || 0;
-    })().catch(() => {}),
-  ]);
-  return p;
+export interface Prices { btc: number | null; eur: number | null; usyc: number | null; eth: number | null; /** Dollar prices of the smaller Arc tokens, by symbol. */ tokens: Record<string, number> }
+
+/** Net worth from the parts. Anything held but not priced (or not read) is named in `unknown` instead of counted as 0. */
+export function valueOf(balances: MainnetBalances, pos: Positions, prices: Prices) {
+  const unknown = new Set<string>(pos.unknown);
+  const num = (v: string | null | undefined, name: string) => {
+    if (v === null || v === undefined) { if (balances.failed) unknown.add(name); return 0; }
+    const n = Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const priced = (amount: number, price: number | null, name: string) => {
+    if (amount === 0) return 0;
+    if (price === null) { unknown.add(name); return 0; }
+    return amount * price;
+  };
+  const usdcAmt = num(balances.usdc, "USDC"), eurcAmt = num(balances.eurc, "EURC"), usycAmt = num(balances.usyc, "USYC"), cirbtcAmt = num(balances.cirbtc, "cirBTC");
+  // EURC, USYC (a money-market fund share worth more than $1) and cirBTC are priced from their live rates.
+  // Arc's native (gas) balance and the ERC-20 USDC balance are the SAME USDC shown two ways, so only the ERC-20 one counts.
+  const usdc = usdcAmt;
+  const eurc = priced(eurcAmt, prices.eur, "the EURC price");
+  const usyc = priced(usycAmt, prices.usyc, "the USYC price");
+  const cirbtc = priced(cirbtcAmt, prices.btc, "the cirBTC price");
+  const earn = pos.earnUsd + priced(pos.earnEur, prices.eur, "the EURC price");
+  const collBtc = priced(pos.collBtc, prices.btc, "the cirBTC price");
+  const collEur = priced(pos.collEur, prices.eur, "the EURC price");
+  const gateway = pos.gateway.USDC + priced(pos.gateway.EURC, prices.eur, "the EURC price") + priced(pos.gateway.cirBTC, prices.btc, "the cirBTC price");
+  const more = Object.entries(pos.tokens).map(([symbol, n]) => ({ symbol, n, value: priced(n, symbol === "WETH" ? prices.eth : prices.tokens[symbol] ?? null, `the ${symbol} price`) }));
+  const debt = pos.debtUsd + priced(pos.debtEur, prices.eur, "the EURC price") + priced(pos.debtBtc, prices.btc, "the cirBTC price");
+  // What is in the wallet itself on Arc, before Earn, collateral and Gateway.
+  const wallet = usdc + eurc + usyc + cirbtc + more.reduce((t, m) => t + m.value, 0);
+  // gross = everything owned on Arc and in Gateway; total = gross minus what's borrowed.
+  const gross = wallet + earn + collBtc + collEur + gateway;
+  return { wallet, usdc, eurc, usyc, cirbtc, more, earn, collBtc, collEur, gateway, debt, gross, total: gross - debt, amounts: { usdcAmt, eurcAmt, usycAmt, cirbtcAmt }, unknown: [...unknown] };
 }
+
+/** Where everything is, for the line under the total. The parts add up to the total (what's borrowed is the one minus). */
+export interface Part { key: "wallet" | "earn" | "collateral" | "gateway" | "other" | "debt"; label: string; value: number }
+export function partsOf(v: ReturnType<typeof valueOf>, other: number | null): Part[] {
+  const all: Part[] = [
+    { key: "wallet", label: "Wallet on Arc", value: v.wallet },
+    { key: "earn", label: "Earn", value: v.earn },
+    { key: "collateral", label: "Collateral", value: v.collBtc + v.collEur },
+    { key: "gateway", label: "Gateway", value: v.gateway },
+    { key: "other", label: "Other chains", value: other ?? 0 },
+    { key: "debt", label: "Borrowed", value: -v.debt },
+  ];
+  return all.filter((p) => Math.abs(p.value) >= 0.005);
+}
+
+export interface Holding { label: string; note?: string; amount: string; n: number; value: number | null; color: string }
 
 function todayKey() {
   return new Date().toISOString().slice(0, 10);
 }
 
-// Shared by Home and Dashboard so both pages always show the same net worth, chart and 7-day change.
+const NO_PRICES: Prices = { btc: null, eur: null, usyc: null, eth: null, tokens: {} };
+const OTHER_WAIT_MS = 4000; // the total waits this long for the other chains, so it doesn't jump right after appearing
+
+/** Prices of the tokens in "Trending on Arc" (DexScreener), asked for only when the wallet holds one of them. */
+async function trendingPrices(): Promise<Record<string, number>> {
+  const r = await fetch("/api/market-analysis?topic=trending", { signal: AbortSignal.timeout(12_000) });
+  const rows = r.ok ? ((await r.json()) as { tokens?: { symbol?: unknown; priceUsd?: unknown }[] }).tokens : null;
+  return Object.fromEntries((Array.isArray(rows) ? rows : []).filter((t) => typeof t.symbol === "string" && Number(t.priceUsd) > 0).map((t) => [t.symbol as string, Number(t.priceUsd)]));
+}
+
+// Shared by Home and Dashboard so both pages always show the same total, parts, chart and 7-day change.
 export function usePortfolio(address: string, balances: MainnetBalances) {
   const [series, setSeries] = useState<Snap[]>([]);
-  const [prices, setPrices] = useState<{ btc: number | null; eur: number | null; usyc: number | null }>({ btc: null, eur: null, usyc: null });
+  const [prices, setPrices] = useState<{ asked: boolean; p: Prices }>({ asked: false, p: NO_PRICES });
+  const [retry, setRetry] = useState(0);
+  const [askedAgain, setAskedAgain] = useState(0); // the user pressed Try again
 
   useEffect(() => {
-    fetch("/api/coingecko-proxy?path=" + encodeURIComponent("/simple/price?ids=bitcoin,euro-coin,hashnote-usyc&vs_currencies=usd"))
+    let cancelled = false;
+    fetch("/api/coingecko-proxy?path=" + encodeURIComponent("/simple/price?ids=bitcoin,euro-coin,hashnote-usyc,ethereum&vs_currencies=usd"), { signal: AbortSignal.timeout(12_000) })
       .then((r) => r.json())
-      .then((d) => setPrices({ btc: d?.bitcoin?.usd ?? null, eur: d?.["euro-coin"]?.usd ?? null, usyc: d?.["hashnote-usyc"]?.usd ?? null }))
-      .catch(() => setPrices({ btc: null, eur: null, usyc: null }));
-  }, []);
+      .then((d) => ({ btc: d?.bitcoin?.usd ?? null, eur: d?.["euro-coin"]?.usd ?? null, usyc: d?.["hashnote-usyc"]?.usd ?? null, eth: d?.ethereum?.usd ?? null, tokens: {} }))
+      .catch(() => null)
+      // A failed refresh keeps the prices already on screen.
+      .then((p) => { if (!cancelled) setPrices((old) => ({ asked: true, p: p ?? old.p })); });
+    return () => { cancelled = true; };
+  }, [retry]);
 
-  // Earn / borrow / Gateway positions, reloaded whenever the wallet balances refresh.
-  const [pos, setPos] = useState<Positions>(NO_POSITIONS);
+  // Earn, borrow and Gateway positions, reloaded whenever the wallet balances refresh.
+  const [pos, setPos] = useState<{ of: string; p: Positions; tokens: Record<string, number> } | null>(null);
   useEffect(() => {
     if (!address) return;
     let cancelled = false;
-    loadPositions(address as `0x${string}`).then((p) => { if (!cancelled) setPos(p); });
+    (async () => {
+      const p = await loadPositions(address as `0x${string}`);
+      const tokens = Object.keys(p.tokens).some((t) => t !== "WETH") ? await trendingPrices().catch(() => ({})) : {};
+      if (!cancelled) setPos({ of: address, p, tokens });
+    })();
     return () => { cancelled = true; };
-  }, [address, balances.usdc]);
+  }, [address, balances.usdc, retry]);
+  const positions = pos?.of === address ? pos.p : null; // never the previous account's
 
-  const usdcVal = Number(balances.usdc ?? 0);
-  const eurcAmt = Number(balances.eurc ?? 0);
-  // EURC is priced in dollars from the live EUR rate; if the rate is unavailable it is left out of the dollar total
-  // rather than guessed at 1:1.
-  const eurcVal = prices.eur !== null ? eurcAmt * prices.eur : 0;
-  const usycAmt = Number(balances.usyc ?? 0);
-  // USYC is a money-market fund share worth more than $1, so it is priced from its live rate too (left out if unavailable).
-  const usycVal = prices.usyc !== null ? usycAmt * prices.usyc : 0;
-  const cirbtcAmt = Number(balances.cirbtc ?? 0);
-  const cirbtcVal = prices.btc !== null ? cirbtcAmt * prices.btc : 0;
-  // Arc's native (gas) balance and the ERC-20 USDC balance are the SAME
-  // underlying USDC shown two ways, not separate money -- confirmed live
-  // (both read 5.11 for the same address). Only usdcVal (ERC-20) counts
-  // toward net worth; balances.native is kept around for display only.
-  const earnVal = pos.earnUsd + (prices.eur !== null ? pos.earnEur * prices.eur : 0);
-  const collVal = prices.btc !== null ? pos.collBtc * prices.btc : 0;
-  const gatewayVal = pos.gatewayUsd;
-  const debtVal = pos.debtUsd + (prices.eur !== null ? pos.debtEur * prices.eur : 0);
-  // gross = everything owned; total (net worth) = gross minus what's borrowed on Morpho.
-  const gross = usdcVal + eurcVal + usycVal + cirbtcVal + earnVal + collVal + gatewayVal;
-  const total = gross - debtVal;
+  // The other chains come from Zerion and can take a few seconds. Without them the total still shows, and says what's missing.
+  const [other, setOther] = useState<{ of: string; data: OtherChains | null; waited: boolean } | null>(null);
+  useEffect(() => {
+    if (!address) return;
+    let cancelled = false;
+    const waited = setTimeout(() => { if (!cancelled) setOther((o) => (o?.of === address ? o : { of: address, data: null, waited: true })); }, OTHER_WAIT_MS);
+    loadOtherChains(address, askedAgain > 0).catch(() => null).then((data) => {
+      clearTimeout(waited);
+      if (!cancelled) setOther({ of: address, data, waited: false });
+    });
+    return () => { cancelled = true; clearTimeout(waited); };
+    // Its own counter and not `retry`: the automatic retries of a missing Arc number must not spend Zerion's daily allowance.
+  }, [address, askedAgain]);
+  const otherHere = other?.of === address ? other : null;
+  const otherChains = otherHere?.data ?? null;
+  const otherLoading = !otherHere || otherHere.waited;
 
-  // Daily snapshots of net worth, recorded in this browser (there is no historical balance API).
-  const seriesKey = `flowfi-portfolio-series-mainnet-${address}`;
+  const walletRead = balances.usdc !== null || !!balances.failed;
+  /** Nothing left to wait for: from here a missing number is missing, not late. */
+  const settled = walletRead && positions !== null && prices.asked;
+  const v = valueOf(balances, positions ?? emptyPositions(), { ...prices.p, tokens: pos?.of === address ? pos.tokens : {} });
+  const { total, gross } = v;
+  const unknown = settled ? v.unknown : [];
+  const complete = settled && unknown.length === 0;
+  // Something didn't answer: ask again on our own, without the user having to reload the page.
+  const incomplete = settled && !complete;
+  useEffect(() => {
+    if (!incomplete) return;
+    const id = setTimeout(() => { setRetry((n) => n + 1); }, 20_000);
+    return () => clearTimeout(id);
+  }, [incomplete, pos, prices]);
+
+  // Daily snapshots of net worth, recorded in this browser (there is no historical balance API). Only a complete figure
+  // is saved: a day when something couldn't be read would otherwise show up as a loss in the chart.
+  // "v2": the older list also holds days saved before Earn and Gateway had been read, or without them. Compared with a
+  // complete figure those would show up as a gain that never happened, so they aren't used any more.
+  const seriesKey = `flowfi-portfolio-series-v2-${address}`;
   useEffect(() => {
     if (!address) return;
     let saved: Snap[] = [];
@@ -120,7 +163,7 @@ export function usePortfolio(address: string, balances: MainnetBalances) {
       const parsed = JSON.parse(localStorage.getItem(seriesKey) ?? "[]");
       if (Array.isArray(parsed)) saved = parsed.filter((p) => p && typeof p.date === "string" && typeof p.value === "number");
     } catch { /* ignore */ }
-    if (total > 0) {
+    if (complete && total > 0) {
       const today = todayKey();
       const last = saved[saved.length - 1];
       if (last && last.date === today) last.value = total;
@@ -129,7 +172,7 @@ export function usePortfolio(address: string, balances: MainnetBalances) {
       try { localStorage.setItem(seriesKey, JSON.stringify(saved)); } catch { /* ignore */ }
     }
     setSeries(saved);
-  }, [address, total]);
+  }, [address, total, complete, seriesKey]);
 
   const chartPoints = series.slice(-30).map((p) => p.value);
   const hasChart = chartPoints.length >= 2;
@@ -139,29 +182,54 @@ export function usePortfolio(address: string, balances: MainnetBalances) {
   // Day granularity, so computing it once when the hook mounts is enough.
   const [cutoff] = useState(() => new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
   const ref = [...series].reverse().find((p) => p.date <= cutoff);
-  const change = ref && ref.value > 0 && total > 0 ? { abs: total - ref.value } : null;
+  const change = complete && ref && ref.value > 0 && total > 0 ? { abs: total - ref.value } : null;
 
+  const p = positions ?? emptyPositions();
+  const { usdcAmt, eurcAmt, usycAmt, cirbtcAmt } = v.amounts;
   const distribution = [
-    { label: "USDC", value: usdcVal, color: "#3B82F6", amount: balances.usdc ?? "0" },
-    { label: "EURC", value: eurcVal, color: "#22C55E", amount: balances.eurc ?? "0" },
-    { label: "USYC", value: usycVal, color: "#F59E0B", amount: balances.usyc ?? "0" },
-    { label: "cirBTC", value: cirbtcVal, color: "#C2410C", amount: balances.cirbtc ?? "0" },
-    { label: "Earn", value: earnVal, color: "#6366F1", amount: "" },
-    { label: "cirBTC collateral", value: collVal, color: "#9A3412", amount: "" },
-    { label: "Gateway", value: gatewayVal, color: "#0EA5E9", amount: "" },
+    { label: "USDC", value: v.usdc, color: "#3B82F6" },
+    { label: "EURC", value: v.eurc, color: "#22C55E" },
+    { label: "USYC", value: v.usyc, color: "#F59E0B" },
+    { label: "cirBTC", value: v.cirbtc, color: "#C2410C" },
+    ...v.more.map((m) => ({ label: m.symbol, value: m.value, color: "#7C5CF6" })),
+    { label: "Earn", value: v.earn, color: "#6366F1" },
+    { label: "cirBTC collateral", value: v.collBtc, color: "#9A3412" },
+    { label: "EURC collateral", value: v.collEur, color: "#15803D" },
+    { label: "Gateway", value: v.gateway, color: "#0EA5E9" },
   ].filter((d) => d.value > 0 || d.label === "cirBTC").sort((a, b) => b.value - a.value); // cirBTC is always listed, even at 0
   const top = distribution[0];
   const topPct = top && gross > 0 ? (top.value / gross) * 100 : 0;
 
+  const { eur, btc, usyc } = prices.p;
+  const btcText = (n: number) => (n < 0.000001 ? "<0.000001" : n.toFixed(6).replace(/\.?0+$/, ""));
+  const read = (b: string | null | undefined) => b !== null && b !== undefined;
   // Everything the wallet holds, including tokens whose dollar value isn't known right now (value = null).
-  const holdings = [
-    { label: "USDC", amount: balances.usdc ?? "0", n: usdcVal, value: usdcVal as number | null, color: "#3B82F6" },
-    { label: "EURC", amount: balances.eurc ?? "0", n: eurcAmt, value: (prices.eur !== null ? eurcVal : null) as number | null, color: "#22C55E" },
-    { label: "USYC", amount: balances.usyc ?? "0", n: usycAmt, value: (prices.usyc !== null ? usycVal : null) as number | null, color: "#F59E0B" },
-    { label: "cirBTC", amount: balances.cirbtc ?? "0", n: cirbtcAmt, value: (prices.btc !== null ? cirbtcVal : null) as number | null, color: "#C2410C" },
-    // cirBTC the user posted as collateral on Morpho (Borrow) is still theirs, so it is listed too, marked as collateral.
-    { label: "cirBTC", note: "Borrow collateral", amount: pos.collBtc < 0.000001 ? "<0.000001" : pos.collBtc.toFixed(6).replace(/\.?0+$/, ""), n: pos.collBtc, value: (prices.btc !== null ? collVal : null) as number | null, color: "#9A3412" },
-  ].filter((h) => h.n > 0 || (h.label === "cirBTC" && !("note" in h))).sort((a, b) => (b.value ?? 0) - (a.value ?? 0)); // wallet cirBTC is always listed, even at 0
+  const holdings: Holding[] = [
+    { label: "USDC", amount: balances.usdc ?? "—", n: usdcAmt, value: read(balances.usdc) ? v.usdc : null, color: "#3B82F6" },
+    { label: "EURC", amount: balances.eurc ?? "—", n: eurcAmt, value: eur !== null && read(balances.eurc) ? v.eurc : null, color: "#22C55E" },
+    { label: "USYC", amount: balances.usyc ?? "—", n: usycAmt, value: usyc !== null && read(balances.usyc) ? v.usyc : null, color: "#F59E0B" },
+    { label: "cirBTC", amount: balances.cirbtc ?? "—", n: cirbtcAmt, value: btc !== null && read(balances.cirbtc) ? v.cirbtc : null, color: "#C2410C" },
+    ...v.more.map((m) => ({ label: m.symbol, amount: String(m.n), n: m.n, value: (m.symbol === "WETH" ? prices.p.eth : pos?.tokens[m.symbol] ?? null) !== null ? m.value : null, color: "#7C5CF6" })),
+    // What the user put into Earn, posted as collateral or moved to Gateway is still theirs, so it is listed too, with where it is.
+    { label: "USDC", note: "In Earn", amount: String(p.earnUsd), n: p.earnUsd, value: p.earnUsd, color: "#6366F1" },
+    { label: "EURC", note: "In Earn", amount: String(p.earnEur), n: p.earnEur, value: eur !== null ? p.earnEur * eur : null, color: "#6366F1" },
+    { label: "cirBTC", note: "Borrow collateral", amount: btcText(p.collBtc), n: p.collBtc, value: btc !== null ? v.collBtc : null, color: "#9A3412" },
+    { label: "EURC", note: "Borrow collateral", amount: String(p.collEur), n: p.collEur, value: eur !== null ? v.collEur : null, color: "#15803D" },
+    { label: "USDC", note: "In Gateway", amount: String(p.gateway.USDC), n: p.gateway.USDC, value: p.gateway.USDC, color: "#0EA5E9" },
+    { label: "EURC", note: "In Gateway", amount: String(p.gateway.EURC), n: p.gateway.EURC, value: eur !== null ? p.gateway.EURC * eur : null, color: "#0EA5E9" },
+    { label: "cirBTC", note: "In Gateway", amount: btcText(p.gateway.cirBTC), n: p.gateway.cirBTC, value: btc !== null ? p.gateway.cirBTC * btc : null, color: "#0EA5E9" },
+  ].filter((h) => h.n > 0 || (h.label === "cirBTC" && !h.note)).sort((a, b) => (b.value ?? 0) - (a.value ?? 0)); // wallet cirBTC is always listed, even at 0
 
-  return { total, gross, debt: debtVal, cirbtcAmt, eurcAmt, holdings, distribution, top, topPct, chartPoints, hasChart, change };
+  return {
+    /** Everything: Arc, Gateway and the other chains (when known), minus loans. */
+    total: total + (otherChains?.other ?? 0),
+    parts: partsOf(v, otherChains?.other ?? null),
+    otherChains, otherLoading,
+    /** Own reads are in and the other chains are too, or have been waited for long enough. */
+    ready: settled && otherHere !== null,
+    /** What to name as missing from the total. `unknown` alone is what couldn't be read on Arc and in Gateway. */
+    missing: settled && !otherLoading && !otherChains ? [...unknown, "other chains"] : unknown,
+    gross, debt: v.debt, cirbtcAmt, eurcAmt, holdings, distribution, top, topPct, chartPoints, hasChart, change,
+    settled, unknown, retry: () => { setRetry((n) => n + 1); setAskedAgain((n) => n + 1); },
+  };
 }

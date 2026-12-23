@@ -2,21 +2,22 @@
 
 ## Home
 
-Home shows your net worth in dollars, the assets you hold on Arc (USDC, EURC, USYC, cirBTC), quick actions for Send, Swap and Bridge, the **Trending on Arc** token list and your recent activity in plain language. Tapping a trending token opens Swap with it selected.
+Home shows your total value in dollars and where it is: your wallet on Arc, Earn, collateral, Gateway and other chains, minus what you borrowed. Below it are the assets you hold, quick actions for Send, Swap and Bridge, the **Trending on Arc** token list and your recent activity in plain language. Tapping a trending token opens Swap with it selected.
 
 ## Dashboard
 
 The Dashboard brings everything together:
 
-- **Net worth across chains.** Your assets on Arc are read directly from the chain. Assets and DeFi positions on other chains are added in, and you can open them as a per-chain list under **Other chains**.
-- **Earn and Borrow positions** are counted, and loans are subtracted from the total.
+- **Net worth across chains.** The same total as on Home. Your assets on Arc are read directly from the chain and your Gateway balance from Circle. Assets and DeFi positions on other chains are added in, and you can open them as a per-chain list under **Other chains**.
+- **Earn, Borrow and Gateway** are counted: Morpho and Aave deposits, collateral, and every token in your Gateway balance on all of its chains. Loans are subtracted from the total.
+- **Nothing is guessed.** If something can't be read at that moment, FlowFi names it under the total and keeps trying, instead of showing it as zero.
 - **Portfolio split and activity mix**, so you can see where your assets sit and what you use most.
 - **Spam tokens are hidden** so they don't inflate your total.
 
-Dollar values for EURC, USYC and cirBTC use live prices. A token with no live price is left out of the dollar total rather than guessed.
+Dollar values for EURC, USYC and cirBTC use live prices. A token with no live price is left out of the dollar total and named under it.
 
-The net worth chart and the 7-day change are drawn from daily snapshots saved in your own browser, not on a FlowFi server.
+The net worth chart and the 7-day change are drawn from daily snapshots saved in your own browser, not on a FlowFi server. A day is only saved when everything could be read.
 
 ## History
 
-History lists every transaction and token transfer on your address on Arc and on other chains, including ones you made in other apps, with amounts, status and a link to that chain's explorer. A bridge between two other chains, such as Base to Robinhood Chain, shows up here too, and Home and the Dashboard show the same activity. Arc activity is read from Arc's explorer. Activity on other chains can take a few minutes to appear.
+History lists the latest 100 transactions and token transfers on your address, on Arc and on other chains, including ones you made in other apps, with amounts, status and a link to that chain's explorer. A bridge between two other chains, such as Base to Robinhood Chain, shows up here too, and Home and the Dashboard show the same activity. Arc activity is read from Arc's explorer. Activity on other chains can take a few minutes to appear.

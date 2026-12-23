@@ -4,16 +4,17 @@ import { TokenIcon } from "./TokenIcon";
 import NetworkGuard from "./NetworkGuard";
 import { useIsMobile } from "../useIsMobile";
 import { getFormattedMarketAnalysis } from "../marketData";
-import { ArrowRight, Zap, Repeat, Plus, Send, CheckCircle2, XCircle, Clock, Sparkles, Check, Maximize2, Minimize2, X, Droplet, Eye, EyeOff } from "lucide-react";
+import { ArrowRight, Zap, Repeat, Plus, Send, CheckCircle2, XCircle, Clock, Sparkles, Check, Maximize2, Minimize2, X, Droplet, Eye, EyeOff, Layers } from "lucide-react";
 import SendOnArc from "./SendOnArc";
 import BatchSendOnArc from "./BatchSendOnArc";
 import RequestPayment from "./RequestPayment";
 import { takePayLink, type PayLink } from "../payLink";
 import CircleAllianceCard from "./CircleAllianceCard";
 import Sparkline from "./Sparkline";
-import { usePortfolio, type MainnetBalances } from "./usePortfolio";
+import { listOf, usePortfolio, type MainnetBalances, type Part } from "./usePortfolio";
+import { otherChainName, type OtherChain } from "./otherChains";
 import { USDC_LOGO, EURC_LOGO } from "./tokenLogos";
-import { loadLifiDiamond, describeTx, counterpartOf, fetchAllActivity, txLink, type Tx } from "./txUtils";
+import { loadLifiDiamond, describeTx, metaFor, counterpartOf, fetchAllActivity, txLink, type Tx } from "./txUtils";
 import { T, glass, heroBlue } from "./mainnetTheme";
 import { setCopilotPrefill } from "../copilotPrefill";
 
@@ -33,7 +34,9 @@ import { setCopilotPrefill } from "../copilotPrefill";
 interface Props {
   address: string;
   balances: MainnetBalances;
-  onNavigate: (tab: "mainnetbridge" | "mainnetswap" | "mainnethistory" | "dashboardmainnet") => void;
+  /** Reads the wallet balances again. */
+  onRetry: () => void;
+  onNavigate: (tab: "mainnetbridge" | "mainnetswap" | "mainnethistory" | "dashboardmainnet" | "print") => void;
   provider?: EIP1193Provider;
 }
 
@@ -55,11 +58,16 @@ interface TrendingToken {
 const fmtPrice = (n: number) => "$" + (n >= 1 ? n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : n.toLocaleString("en-US", { maximumSignificantDigits: 3 }));
 const fmtUsdShort = (n: number) => "$" + (n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(2) + "K" : n.toFixed(0));
 
-// Dollar amounts without forced trailing zeros ("$0.2", "$100"); cirBTC at most 6 decimals.
+// Dollar amounts without forced trailing zeros ("$0.2", "$100"); cirBTC, WETH and very small amounts at most 6 decimals.
 const fmtUsd = (n: number) => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
 const fmtAmount = (amount: string, symbol: string) => {
   const n = Number(amount);
-  return Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: symbol === "cirBTC" ? 6 : 2 }) : amount;
+  return Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: symbol === "cirBTC" || symbol === "WETH" || Math.abs(n) < 0.01 ? 6 : 2 }) : amount;
+};
+
+const chainsLine = (chains: OtherChain[]) => {
+  const names = chains.filter((c) => c.value > 0).map((c) => otherChainName(c.chain));
+  return names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
 };
 
 interface ChatMessage {
@@ -102,6 +110,8 @@ function renderAnalysis(content: string) {
     </div>
   );
 }
+
+const PART_COLORS: Record<Part["key"], string> = { wallet: "#7CC0FF", earn: "#7CF2B4", collateral: "#FFB98A", gateway: "#C4B5FD", other: "#FFE08A", debt: "#FFB4B4" };
 
 const QUESTIONS_NEW = [
   "How do I get USDC on Arc?",
@@ -150,10 +160,11 @@ function SuiOrb() {
   );
 }
 
-export default function CopilotHomeMainnet({ address, balances, onNavigate, provider }: Props) {
+export default function CopilotHomeMainnet({ address, balances, onRetry, onNavigate, provider }: Props) {
   const isMobile = useIsMobile();
   const [txs, setTxs] = useState<Tx[]>([]);
   const [loading, setLoading] = useState(true);
+  const [swapped, setSwapped] = useState(false);
   const [diamond, setDiamond] = useState<string | null>(null);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -233,7 +244,9 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
     async function load() {
       setLoading(true);
       try {
-        setTxs((await fetchAllActivity(address, 10)).slice(0, 4));
+        const all = await fetchAllActivity(address, 10);
+        setSwapped(all.some((tx) => metaFor(tx, address, null).label === "Swap"));
+        setTxs(all.slice(0, 4));
       } catch {
         /* leave defaults */
       } finally {
@@ -243,15 +256,18 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
     if (address) load();
   }, [address]);
 
-  const { total, holdings, chartPoints, hasChart, change } = usePortfolio(address, balances);
+  const { total, parts, debt, holdings, chartPoints, hasChart, change, settled, ready, otherChains, otherLoading, unknown, missing, retry } = usePortfolio(address, balances);
   const [hidden, setHidden] = useState(false);
   const openSui = () => {
     try { sessionStorage.setItem("flowfi-bridge-mode", "sui"); } catch { /* ignore */ }
     onNavigate("mainnetbridge");
   };
   const owned = holdings.filter((d) => d.n > 0);
-  const balancesLoading = balances.usdc === null;
-  const isNew = !balancesLoading && owned.length === 0;
+  // "New" only when everything was read and there really is nothing. A read that failed says so instead.
+  const balancesLoading = !settled;
+  const walletUnknown = settled && balances.usdc === null;
+  const isNew = settled && owned.length === 0 && unknown.length === 0;
+  const readAgain = () => { onRetry(); retry(); };
 
   const card = glass;
   const statusIcon = (s: string) =>
@@ -261,7 +277,7 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
 
   const steps = [
     { title: "Add USDC to your wallet", sub: "Bridge USDC onto Arc from Ethereum, Base, Arbitrum and more.", done: owned.length > 0, action: () => onNavigate("mainnetbridge") },
-    { title: "Make your first swap", sub: "Trade USDC for EURC, cirBTC or other tokens on Arc.", done: !loading && txs.length > 0, action: () => onNavigate("mainnetswap") },
+    { title: "Make your first swap", sub: "Trade USDC for EURC, cirBTC or other tokens on Arc.", done: swapped, action: () => onNavigate("mainnetswap") },
     { title: "Ask the Copilot", sub: "Get plain-language answers about your wallet and the market.", done: messages.length > 0, action: () => document.getElementById("ffh-ask")?.focus() },
   ];
   const doneCount = steps.filter((s) => s.done).length;
@@ -295,7 +311,7 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
     <section style={{ ...heroBlue, background: "radial-gradient(120% 140% at 100% 0%, #6C63F5 0%, rgba(108,99,245,0) 55%), linear-gradient(135deg, #16277A 0%, #1F3BC4 60%, #2B50E3 100%)", padding: isMobile ? "1.4rem" : "1.75rem 2rem", display: "flex", gap: 28, alignItems: "stretch" }}>
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, color: "rgba(255,255,255,0.85)" }}>
-          Net worth
+          Total value
           <button onClick={() => setHidden((v) => !v)} aria-label={hidden ? "Show balances" : "Hide balances"} title={hidden ? "Show balances" : "Hide balances"}
             style={{ background: "none", border: "none", padding: 4, color: "rgba(255,255,255,0.85)", cursor: "pointer", display: "flex" }}>
             {hidden ? <EyeOff size={17} /> : <Eye size={17} />}
@@ -303,22 +319,30 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
         </div>
         <div style={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: 14 }}>
           <span style={{ fontSize: isMobile ? 46 : 62, fontWeight: 700, lineHeight: 1, letterSpacing: "-0.035em", fontVariantNumeric: "tabular-nums" }}>
-            {balancesLoading ? "…" : hidden ? "••••" : fmtUsd(total)}
+            {!ready ? "…" : hidden ? "••••" : walletUnknown ? "—" : fmtUsd(total)}
           </span>
           {change && Math.abs(change.abs) >= 0.01 && !hidden && (
             <span style={{ fontSize: 15, fontWeight: 600, color: change.abs >= 0 ? "#7CF2B4" : "#FFB4B4" }}>
-              {change.abs >= 0 ? "↑ +" : "↓ −"}{fmtUsd(Math.abs(change.abs))} <span style={{ fontWeight: 500, opacity: 0.75 }}>7 days</span>
+              {change.abs >= 0 ? "↑ +" : "↓ −"}{fmtUsd(Math.abs(change.abs))} <span style={{ fontWeight: 500, opacity: 0.75 }} title="Change of what you have on Arc and in Gateway">on Arc, 7 days</span>
             </span>
           )}
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 22px", marginTop: "auto" }}>
-          {owned.slice(0, 3).map((d) => (
-            <span key={d.label + ("note" in d ? d.note : "")} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: "rgba(255,255,255,0.75)" }}>
-              <TokenIcon symbol={d.label} size={24} />
-              <b style={{ color: "#FFFFFF", fontWeight: 600 }}>{hidden ? "••" : d.value !== null ? fmtUsd(d.value) : "—"}</b> {d.label}
+          {/* Where it all is. The parts add up to the number above. */}
+          {ready && !walletUnknown && !isNew && parts.map((p) => (
+            <span key={p.key} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: "rgba(255,255,255,0.75)" }}>
+              <i aria-hidden="true" style={{ width: 9, height: 9, borderRadius: "50%", background: PART_COLORS[p.key] }} />
+              {p.label} <b style={{ color: p.value < 0 ? "#FFB4B4" : "#FFFFFF", fontWeight: 600 }}>{hidden ? "••" : p.value < 0 ? `−${fmtUsd(-p.value)}` : fmtUsd(p.value)}</b>
             </span>
           ))}
-          {isNew && <span style={{ fontSize: 14, color: "rgba(255,255,255,0.8)" }}>Bring USDC onto Arc to get started.</span>}
+          {ready && !walletUnknown && otherLoading && <span style={{ fontSize: 14, color: "rgba(255,255,255,0.6)" }}>Other chains …</span>}
+          {isNew && <span style={{ fontSize: 14, color: "rgba(255,255,255,0.8)" }}>{!hidden && otherChains && otherChains.other >= 1 ? `You have ${fmtUsd(otherChains.other)} on other chains. Bring some to Arc to get started.` : "Bring USDC onto Arc to get started."}</span>}
+          {ready && missing.length > 0 && (
+            <span role="status" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 10px", fontSize: 13.5, color: "#FFE2A8", width: "100%" }}>
+              {walletUnknown ? "Arc didn't answer, so your balances can't be shown right now. Your assets are where you left them." : `Not included right now: ${listOf(missing)}.`}
+              <button type="button" onClick={readAgain} style={{ padding: "4px 12px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.45)", background: "rgba(255,255,255,0.12)", color: "#FFFFFF", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Try again</button>
+            </span>
+          )}
         </div>
       </div>
       {!isMobile && hasChart && !hidden && (
@@ -358,6 +382,22 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
       </div>
       {side}
     </div>
+  );
+
+  const printCard = (
+    <button type="button" className="ffh-print" onClick={() => onNavigate("print")}>
+      <svg viewBox="0 0 64 64" width={52} height={52} aria-hidden="true">
+        {[10, 14, 18, 22, 26].map((r, i) => (
+          <path key={r} d={`M32 ${32 - r} C ${32 + r * 1.05} ${32 - r * 0.9}, ${32 + r * 1.12} ${32 + r * 0.5}, ${32 + r * 0.35} ${32 + r * 0.94} S ${32 - r * 1.2} ${32 + r * 0.55}, ${32 - r * 0.98} ${32 - r * 0.2} S ${32 - r * 0.55} ${32 - r}, 32 ${32 - r}`}
+            fill="none" stroke={["#7AAAFF", "#8FA6FF", "#B18CFF", "#5ED6FF", "#48E2A0"][i]} strokeWidth={1.4} opacity={0.55 + i * 0.1} />
+        ))}
+      </svg>
+      <span>
+        <b>Your Flow Print</b>
+        <small>Arc's first 100 days, drawn from your wallet's own transactions.</small>
+      </span>
+      <em>See it <ArrowRight size={16} /></em>
+    </button>
   );
 
   const checklist = (
@@ -406,17 +446,18 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
         </button>
       </div>
       <div style={{ display: "flex", flexDirection: "column" }}>
-        {balancesLoading && <div style={{ padding: "0.75rem 0", fontSize: 13, color: MUTED }}>Loading…</div>}
+        {balancesLoading && owned.length === 0 && <div style={{ padding: "0.75rem 0", fontSize: 13, color: MUTED }}>Loading…</div>}
+        {settled && owned.length === 0 && unknown.length > 0 && <div style={{ padding: "0.75rem 0", fontSize: 13, color: MUTED }}>Not available right now.</div>}
         {owned.map((d, i) => (
-          <div key={d.label + ("note" in d ? d.note : "")} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.9rem 0", borderTop: i > 0 ? `1px solid ${LINE}` : "none" }}>
+          <div key={d.label + (d.note ?? "")} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.9rem 0", borderTop: i > 0 ? `1px solid ${LINE}` : "none" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               {d.label === "USDC" || d.label === "EURC"
                 ? <img src={d.label === "USDC" ? USDC_LOGO : EURC_LOGO} alt="" width={46} height={46} style={{ width: 46, height: 46, borderRadius: "50%", boxShadow: "0 4px 10px -4px rgba(39,117,202,0.5)" }} />
                 : <TokenIcon symbol={d.label} size={46} />}
               <div>
-                <div style={{ fontSize: 17, fontWeight: 600, color: INK, display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ fontSize: 17, fontWeight: 600, color: INK, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 8px" }}>
                   {d.label}
-                  {"note" in d && d.note && <span style={{ fontSize: 11, fontWeight: 700, color: "#9A3412", background: "#FDEDE4", padding: "2px 8px", borderRadius: 999 }}>{d.note}</span>}
+                  {d.note && <span style={{ fontSize: 11, fontWeight: 700, color: d.note === "Borrow collateral" ? "#9A3412" : "#2C46D8", background: d.note === "Borrow collateral" ? "#FDEDE4" : ACCENT_SOFT, padding: "2px 8px", borderRadius: 999, whiteSpace: "nowrap" }}>{d.note}</span>}
                 </div>
                 <div className="ffh-mono" style={{ fontSize: 13, color: MUTED, fontVariantNumeric: "tabular-nums", marginTop: 2 }}>{hidden ? "••••" : fmtAmount(d.amount, d.label)} {d.label}</div>
               </div>
@@ -424,6 +465,24 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
             <div className="ffh-mono" style={{ fontSize: 18, fontWeight: 600, color: INK, fontVariantNumeric: "tabular-nums" }}>{hidden ? "••••" : d.value !== null ? fmtUsd(d.value) : "—"}</div>
           </div>
         ))}
+        {otherChains && otherChains.other >= 0.005 && (
+          <button type="button" onClick={() => onNavigate("dashboardmainnet")} style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "0.9rem 0", border: "none", borderTop: `1px solid ${LINE}`, background: "none", textAlign: "left", cursor: "pointer" }}>
+            <span style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+              <span style={{ width: 46, height: 46, flexShrink: 0, borderRadius: "50%", background: ACCENT_SOFT, color: ACCENT, display: "flex", alignItems: "center", justifyContent: "center" }}><Layers size={20} /></span>
+              <span style={{ minWidth: 0 }}>
+                <span style={{ display: "block", fontSize: 17, fontWeight: 600, color: INK }}>Other chains</span>
+                <span style={{ display: "block", fontSize: 13, color: MUTED, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{chainsLine(otherChains.chains)}</span>
+              </span>
+            </span>
+            <span className="ffh-mono" style={{ fontSize: 18, fontWeight: 600, color: INK, fontVariantNumeric: "tabular-nums" }}>{hidden ? "••••" : fmtUsd(otherChains.other)}</span>
+          </button>
+        )}
+        {debt > 0 && (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.9rem 0", borderTop: `1px solid ${LINE}`, fontSize: 17, fontWeight: 600, color: "#B91C1C" }}>
+            Borrowed
+            <span className="ffh-mono" style={{ fontSize: 18, fontVariantNumeric: "tabular-nums" }}>{hidden ? "••••" : `−${fmtUsd(debt)}`}</span>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -612,6 +671,12 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
           .ffh .ffh-act:first-child { color: #FFFFFF !important; }
           .ffh .ffh-act:first-child::before { opacity: 1; }
         }
+        .ffh .ffh-print { display: flex; align-items: center; gap: 18px; width: 100%; padding: 16px 24px 16px 18px; border: none; border-radius: 22px; text-align: left; color: #fff; cursor: pointer; background: radial-gradient(60% 200% at 4% 50%, #1A2A7A 0%, #0B1238 60%, #070B26 100%); box-shadow: 0 18px 36px -26px rgba(13,22,74,.9); }
+        .ffh .ffh-print svg { flex: none; }
+        .ffh .ffh-print > span { flex: 1; min-width: 0; }
+        .ffh .ffh-print b { display: block; font-size: 17px; font-weight: 600; }
+        .ffh .ffh-print small { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.45; color: #B9C5F7; }
+        .ffh .ffh-print em { flex: none; display: inline-flex; align-items: center; gap: 6px; font-style: normal; font-size: 15px; font-weight: 600; color: #9DB4FF; }
         .ffh .ffh-suggest:hover { background: #FFFFFF !important; }
         .ffh .ffh-row:hover { background: rgba(255,255,255,0.55); }
         .ffh .ffh-ask-wrap:focus-within { border-color: ${ACCENT} !important; box-shadow: 0 0 0 3px rgba(61,90,241,0.14); }
@@ -619,6 +684,7 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
       `}</style>
 
       {hero}
+      {printCard}
 
       {isNew ? (
         <>

@@ -1,6 +1,6 @@
 # FlowFi — Contract Addresses
 
-Every on-chain address FlowFi uses, in one place, split by network. **Mainnet and testnet addresses are not interchangeable.** Always check which network you're on before using one.
+Every onchain address FlowFi uses, in one place, split by network. **Mainnet and testnet addresses are not interchangeable.** Always check which network you're on before using one.
 
 - **Arc Mainnet:** chain ID `5042`, explorer [arc.etherscan.io](https://arc.etherscan.io)
 - **Arc Testnet:** chain ID `5042002`, explorer [testnet.arcscan.app](https://testnet.arcscan.app)
