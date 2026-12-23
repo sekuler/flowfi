@@ -39,7 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - cirBTC amounts on the EURC, cirBTC & WETH bridge show at most 6 decimals.
 - Patched versions of several transitive dependencies are pinned through `overrides` in `package.json`.
-- README: version and security audits badges, testnet contracts section collapsed.
+- README: version and security reviews badges, testnet contracts section collapsed.
 
 ### Fixed
 
@@ -70,7 +70,7 @@ First stable release, live on Arc Mainnet (chain ID 5042) at [flowfi.finance](ht
 
 ### Security
 
-- Three independent security audits.
+- Three independent security reviews.
 - Self-custodial: every transaction is signed in the user's own wallet, and approvals are for the exact amount.
 - EIP-7702 delegation warning when a wallet connects.
 - API keys only on the server, rate limits on every endpoint, RPC and explorer allowlists, Content Security Policy and HSTS.

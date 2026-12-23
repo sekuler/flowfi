@@ -128,7 +128,7 @@ const SAFE: { Icon: Ico; title: string; text: string; link?: { href: string; lab
   { Icon: Wallet, title: "Self-custody by default", text: "Connect your own wallet and your assets stay in it. FlowFi never holds them." },
   { Icon: Code2, title: "Open source", text: "FlowFi's code is public, so anyone can read how it works.",
     link: { href: "https://github.com/sekuler/flowfi", label: "View on GitHub" } },
-  { Icon: Eye, title: "Reviewed and watched", text: "Open-source security researchers have reviewed FlowFi, and the app warns you if your wallet is delegated to an unknown contract." },
+  { Icon: Eye, title: "Reviewed and watched", text: "The FlowFi app has been through three independent security reviews, and it warns you if your wallet is delegated to an unknown contract." },
 ];
 
 export function SecuritySection() {

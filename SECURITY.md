@@ -2,11 +2,11 @@
 
 FlowFi is built by the FlowFi team with security at the core of every feature. This page explains how FlowFi protects its users and how to reach the team about a security matter.
 
-## Independent security audits
+## Independent security reviews
 
-FlowFi's code has passed **three independent security audits**, including one by open-source security researchers whose work is supported by Anthropic.
+The FlowFi app has been through **three independent security reviews**, including one by open-source security researchers whose work is supported by Anthropic.
 
-Audit reports are shared with partners on request at **contact@flowfi.finance**.
+The reports are shared with partners on request at **contact@flowfi.finance**.
 
 ## How FlowFi protects users
 

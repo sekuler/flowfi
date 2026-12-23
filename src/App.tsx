@@ -14,7 +14,7 @@ import LiveBlock from "./components/LiveBlock";
 import { useState, useEffect, useId, useRef, Component, lazy, Suspense, type ReactNode } from "react";
 import type { EIP1193Provider } from "viem";
 import { createPublicClient, http, erc20Abi, formatUnits } from "viem";
-import { arcTestnet, arcMainnet, formatUsdcErc20, formatArcNative } from "./chains";
+import { arcMainnet, formatUsdcErc20, formatArcNative } from "./chains";
 import { discoverWallets, restoreWalletConnect } from "./components/WalletConnect";
 import ConnectModal from "./components/ConnectModal";
 import OnboardingModal, { hasSeenOnboarding } from "./components/OnboardingModal";
@@ -23,27 +23,18 @@ import MarketTicker from "./components/MarketTicker";
 import NotificationCenter from "./components/NotificationCenter";
 import DelegationGuard from "./components/DelegationGuard";
 // Page components load on demand: the first screen no longer downloads every
-// testnet page and the LI.FI widget up front (the main chunk was ~2.4 MB).
+// page up front (the main chunk was ~2.4 MB).
 const CopilotHomeMainnet = lazy(() => import("./components/CopilotHomeMainnet"));
-const StablecoinAnalytics = lazy(() => import("./components/StablecoinAnalytics"));
 const GatewayMainnet = lazy(() => import("./components/GatewayMainnet"));
 const MorphoMainnet = lazy(() => import("./components/MorphoMainnet"));
-const TokenLaunch = lazy(() => import("./components/TokenLaunch"));
-const TransferHub = lazy(() => import("./components/TransferHub"));
-const SwapForm = lazy(() => import("./components/SwapForm"));
-const TxHistory = lazy(() => import("./components/TxHistory"));
 const TxHistoryMainnet = lazy(() => import("./components/TxHistoryMainnet"));
-const Dashboard = lazy(() => import("./components/Dashboard"));
 const DashboardMainnet = lazy(() => import("./components/DashboardMainnet"));
 const MainnetSwap = lazy(() => import("./components/MainnetSwap"));
-const LiquidityPools = lazy(() => import("./components/LiquidityPools"));
-const AiCopilot = lazy(() => import("./components/AiCopilot"));
 const AiCopilotMainnet = lazy(() => import("./components/AiCopilotMainnet"));
 const MainnetBridge = lazy(() => import("./components/MainnetBridge"));
-import { getPoints, getNickname, setNickname as saveNickname, clearNickname } from "./gamification";
+import { getNickname, setNickname as saveNickname, clearNickname } from "./nickname";
 import { showToast } from "./toast";
 import { capturePayLink } from "./payLink";
-import { USDC_ADDRESS, EURC_ADDRESS, USYC_ADDRESS, CIRBTC_ADDRESS } from "./contracts";
 import {
   Home, Repeat,
   Rocket, Hexagon, Layers, LayoutDashboard, History as HistoryIcon,
@@ -70,9 +61,8 @@ interface Balances {
   native: string | null;
 }
 
-type Tab = "home" | "swap" | "pools" | "launch" | "analytics" | "dashboard" | "history" | "bridge" | "mainnetbridge" | "dashboardmainnet" | "mainnetswap" | "mainnethistory" | "gatewaymainnet" | "morphomainnet";
+type Tab = "home" | "mainnetbridge" | "dashboardmainnet" | "mainnetswap" | "mainnethistory" | "gatewaymainnet" | "morphomainnet";
 
-const ARC_USDC = USDC_ADDRESS;
 // Arc mainnet USDC -- the only mainnet stablecoin address confirmed so
 // far (EURC/USYC/cirBTC mainnet addresses aren't verified yet, so
 // DashboardMainnet only ever gets a real USDC figure; the rest stay 0).
@@ -82,25 +72,15 @@ const ARC_MAINNET_EURC = "0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1" as const;
 // USYC (6 decimals) and cirBTC (8 decimals) on Arc Mainnet, from Circle's official contract address pages.
 const ARC_MAINNET_USYC = "0x8a5D989Bbb96929F689B0200f435f53dA42bF490" as const;
 const ARC_MAINNET_CIRBTC = "0x171A4217b86A807A64eB94757Db6849fb4bDbAA0" as const;
-// Guest mode (browsing Pools without a connected wallet) needs *something* to pass as
-// address/provider — a real zero address for read-only reserve/APR lookups, and a stub
-// provider whose request() always rejects, so if a guest somehow reaches an action button,
-// it fails cleanly with a clear message instead of crashing on a missing wallet.
 const queryClient = new QueryClient();
 // Payment request link (?pay=…): stored for Home's Send screen, URL cleaned right away.
 const PAY_LINK_STATUS = capturePayLink();
-const GUEST_ADDRESS = "0x0000000000000000000000000000000000000000";
-const GUEST_PROVIDER = { request: async () => { throw new Error("Connect a wallet to do this."); } } as unknown as EIP1193Provider;
-const ARC_EURC = EURC_ADDRESS;
-const ARC_USYC = USYC_ADDRESS;
-const ARC_CIRBTC = CIRBTC_ADDRESS;
 
-const GUEST_SAFE_TABS: Tab[] = ["pools", "analytics", "mainnetbridge", "mainnetswap", "morphomainnet", "gatewaymainnet"];
+const GUEST_SAFE_TABS: Tab[] = ["mainnetbridge", "mainnetswap", "morphomainnet", "gatewaymainnet"];
 
-const TAB_GROUPS: { group: string; variant?: "testnet" | "mainnet"; tabs: { id: Tab; label: string; Icon: any }[] }[] = [
+const TAB_GROUPS: { group: string; tabs: { id: Tab; label: string; Icon: any }[] }[] = [
  {
   group: "Mainnet",
-  variant: "mainnet",
   tabs: [
     { id: "home", label: "Home", Icon: Home },
     { id: "mainnetbridge", label: "Bridge", Icon: Zap },
@@ -110,22 +90,18 @@ const TAB_GROUPS: { group: string; variant?: "testnet" | "mainnet"; tabs: { id: 
 },
 {
   group: "Wallet",
-  variant: "mainnet",
   tabs: [
     { id: "gatewaymainnet", label: "Gateway", Icon: Layers },
   ],
 },
 {
   group: "Activity",
-  variant: "mainnet",
   tabs: [
     { id: "dashboardmainnet", label: "Dashboard", Icon: LayoutDashboard },
     { id: "mainnethistory", label: "History", Icon: HistoryIcon },
   ],
 },
 ];
-
-const MAINNET_TABS: Tab[] = TAB_GROUPS.flatMap((g) => g.tabs.map((t) => t.id));
 
 const LANDING_FEATURE_ICONS = [Mail, Zap, Sparkles, Hexagon, Rocket, Repeat];
 
@@ -256,24 +232,9 @@ function AppInner() {
     if (PAY_LINK_STATUS === "invalid") showToast("This payment link isn't valid. Ask the sender for a new one.", "error");
     else if (PAY_LINK_STATUS === "ok") showToast("Payment request received. It opens in Send once your wallet is connected.", "info");
   }, []);
-  // Testnet pages are retired from the UI (contracts stay onchain). Any old link or saved
-  // state that lands on a testnet tab goes back to Home.
-  useEffect(() => {
-    if (!MAINNET_TABS.includes(tab)) setTab("home");
-  }, [tab]);
-  const [balances, setBalances] = useState<Balances>({ usdc: null, eurc: null, usyc: null, cirbtc: null, native: null });
   const [mainnetBalances, setMainnetBalances] = useState<Balances>({ usdc: null, eurc: null, usyc: null, cirbtc: null, native: null });
   const [copied, setCopied] = useState(false);
   const [nickname, setNicknameState] = useState<string | null>(null);
-  const [points, setPoints] = useState(0);
-
-  useEffect(() => {
-    setPoints(getPoints());
-    const interval = setInterval(() => setPoints(getPoints()), 3000);
-    // (The testnet DCA reminder used to toast here on every load, mainnet included. The testnet
-    // Swap page already shows "Due now" for a plan, so the global toast is gone.)
-    return () => clearInterval(interval);
-  }, []);
 
   // Silently check whether the wallet from a previous session is still authorized —
   // no popup, just a background eth_accounts check. Runs on load regardless of
@@ -330,7 +291,6 @@ function AppInner() {
       if (!next) { localStorage.removeItem("flowfi-last-wallet-rdns"); setWallet(null); return; }
       if (walletAddressRef.current && walletAddressRef.current.toLowerCase() !== next.toLowerCase()) {
         // Never show the old account's balances under the new address, even for a moment.
-        setBalances({ usdc: null, eurc: null, usyc: null, cirbtc: null, native: null });
         setMainnetBalances({ usdc: null, eurc: null, usyc: null, cirbtc: null, native: null });
       }
       setWallet((w) => (w && w.address.toLowerCase() !== next.toLowerCase() ? { ...w, address: next } : w));
@@ -351,7 +311,6 @@ function AppInner() {
       const next = accounts?.[0];
       if (!next || !/^0x[0-9a-fA-F]{40}$/.test(next)) return;
       if (wallet && wallet.address.toLowerCase() !== next.toLowerCase()) {
-        setBalances({ usdc: null, eurc: null, usyc: null, cirbtc: null, native: null });
         setMainnetBalances({ usdc: null, eurc: null, usyc: null, cirbtc: null, native: null });
         setWallet((w) => (w ? { ...w, address: next } : w));
         showToast("Account switched", "success");
@@ -393,33 +352,7 @@ function AppInner() {
   }
 
   // Only the newest balance request may show: an old account's slow answer must not overwrite the new one.
-  const balanceReq = useRef(0);
   const mainnetBalanceReq = useRef(0);
-  async function loadBalances(address: string) {
-    const req = ++balanceReq.current;
-    try {
-      const client = createPublicClient({ chain: arcTestnet, transport: http() });
-      const [usdc, eurc, usyc, cirbtc, native] = await Promise.all([
-        client.readContract({ address: ARC_USDC, abi: erc20Abi, functionName: "balanceOf", args: [address as `0x${string}`] }).catch(() => 0n),
-        client.readContract({ address: ARC_EURC, abi: erc20Abi, functionName: "balanceOf", args: [address as `0x${string}`] }).catch(() => 0n),
-        client.readContract({ address: ARC_USYC, abi: erc20Abi, functionName: "balanceOf", args: [address as `0x${string}`] }).catch(() => 0n),
-        client.readContract({ address: ARC_CIRBTC, abi: erc20Abi, functionName: "balanceOf", args: [address as `0x${string}`] }).catch(() => 0n),
-        client.getBalance({ address: address as `0x${string}` }).catch(() => 0n),
-      ]);
-      if (req !== balanceReq.current) return;
-      setBalances({
-        usdc: formatUsdcErc20(usdc as bigint).toFixed(2),
-        eurc: Number(formatUnits(eurc as bigint, 6)).toFixed(2),
-        usyc: Number(formatUnits(usyc as bigint, 6)).toFixed(2),
-        cirbtc: Number(formatUnits(cirbtc as bigint, 8)).toFixed(6),
-        native: formatArcNative(native as bigint).toFixed(4),
-      });
-    } catch {
-      if (req !== balanceReq.current) return;
-      setBalances({ usdc: "—", eurc: "—", usyc: "—", cirbtc: "—", native: "—" });
-    }
-  }
-
   // Same EOA address works on Arc mainnet as on testnet (both are just
   // EVM chains) -- only USDC has a confirmed mainnet contract address
   // today, so that's the only real figure here; the rest are left at 0
@@ -455,7 +388,6 @@ function AppInner() {
 
   useEffect(() => {
     if (wallet) {
-      loadBalances(wallet.address);
       loadMainnetBalances(wallet.address);
     }
   }, [wallet]);
@@ -477,7 +409,6 @@ function AppInner() {
     setTimeout(() => setCopied(false), 1500);
   }
 
-  const activeVariant = TAB_GROUPS.find((g) => g.tabs.some((t) => t.id === tab))?.variant ?? "mainnet";
   const shortAddr = wallet ? wallet.address.slice(0, 6) + "..." + wallet.address.slice(-4) : "";
 
   const sharedStyle = (
@@ -692,7 +623,7 @@ function AppInner() {
       {sharedStyle}
       {/* Laptop-sized screens show the app at 85%, so it looks as roomy as on a large monitor. */}
       <style>{"@media (min-width: 861px) and (max-width: 1599px) { :root { zoom: 0.85; --ff-zoom: 0.85; } }"}</style>
-      <PastelBackground mainnet={activeVariant === "mainnet"} />
+      <PastelBackground mainnet />
       <ToastContainer />
       {isMobile && mobileMenuOpen && (
         <div onClick={() => setMobileMenuOpen(false)} style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,0.4)", zIndex: 3 }} />
@@ -711,9 +642,9 @@ function AppInner() {
         </div>
         <div style={{ flex: 1, padding: "0 0.75rem", display: "flex", flexDirection: "column", overflowY: "auto" }}>
           {(() => {
-            const renderGroup = ({ group, variant, tabs }: (typeof TAB_GROUPS)[number]) => (
+            const renderGroup = ({ group, tabs }: (typeof TAB_GROUPS)[number]) => (
             <div key={group} style={{ marginBottom: 4 }}>
-              {(variant === "testnet" || group !== "Mainnet") && <div className="ff-side-group">{group}</div>}
+              {group !== "Mainnet" && <div className="ff-side-group">{group}</div>}
               {tabs.map(({ id, label, Icon }) => {
                 const active = tab === id;
                 const locked = !wallet && !GUEST_SAFE_TABS.includes(id);
@@ -730,7 +661,7 @@ function AppInner() {
             );
             return (
               <>
-                {TAB_GROUPS.filter((g) => (g.variant ?? "testnet") === activeVariant).map(renderGroup)}
+                {TAB_GROUPS.map(renderGroup)}
                 <div style={{ marginBottom: 4 }}>
                   <div className="ff-side-group">Resources</div>
                   <a href={docsLink("/")} target="_blank" rel="noopener noreferrer" className="ff-side-row ff-side-docs">
@@ -766,11 +697,6 @@ function AppInner() {
                   style={{ display: "block", maxWidth: "100%", padding: 0, background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#FFFFFF", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textAlign: "left" }}>
                   {nickname || shortAddr}
                 </button>
-                {activeVariant === "testnet" && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 2, fontSize: 11.5, color: "#E0E6FF", whiteSpace: "nowrap" }}>
-                    <Sparkles size={11} color="#FFFFFF" /> {points} pts
-                  </div>
-                )}
               </div>
               <button onClick={disconnectWallet} title="Disconnect" aria-label="Disconnect"
                 style={{ width: 30, height: 30, borderRadius: 8, border: "none", background: "transparent", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
@@ -824,15 +750,15 @@ function AppInner() {
             <span style={{ position: "absolute", top: -7, right: -9, fontSize: 7, fontWeight: 800, background: "linear-gradient(135deg, #f59e0b, #f97316)", color: "#fff", padding: "2px 4px", borderRadius: 6, boxShadow: "0 0 8px rgba(245,158,11,0.5)" }}>SOON</span>
           </button>
           <div style={{ width: 1, height: 18, background: "rgba(61,90,241,0.12)" }} />
-          <div style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 10px", borderRadius: 999, background: (TAB_GROUPS.find((g) => g.tabs.some((t) => t.id === tab))?.variant ?? "testnet") === "mainnet" ? "rgba(61,90,241,0.1)" : "rgba(34,197,94,0.1)" }}>
-            <span className="flowfi-live-dot" style={{ width: 6, height: 6, borderRadius: "50%", background: (TAB_GROUPS.find((g) => g.tabs.some((t) => t.id === tab))?.variant ?? "testnet") === "mainnet" ? "#3D5AF1" : "#22C55E" }} />
-            <span style={{ fontSize: 11, fontWeight: 800, color: (TAB_GROUPS.find((g) => g.tabs.some((t) => t.id === tab))?.variant ?? "testnet") === "mainnet" ? "#3D5AF1" : "#16A34A" }}>
-              {(TAB_GROUPS.find((g) => g.tabs.some((t) => t.id === tab))?.variant ?? "testnet") === "mainnet" ? "Arc Mainnet" : "Arc Testnet"}
+          <div style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 10px", borderRadius: 999, background: "rgba(61,90,241,0.1)" }}>
+            <span className="flowfi-live-dot" style={{ width: 6, height: 6, borderRadius: "50%", background: "#3D5AF1" }} />
+            <span style={{ fontSize: 11, fontWeight: 800, color: "#3D5AF1" }}>
+              Arc Mainnet
             </span>
           </div>
           {wallet ? (
             <>
-              <a href={`${(TAB_GROUPS.find((g) => g.tabs.some((t) => t.id === tab))?.variant ?? "testnet") === "mainnet" ? "https://arc.etherscan.io" : "https://testnet.arcscan.app"}/address/${wallet.address}`} target="_blank" rel="noopener noreferrer"
+              <a href={`https://arc.etherscan.io/address/${wallet.address}`} target="_blank" rel="noopener noreferrer"
                 className="flowfi-mono"
                 style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 10px", borderRadius: 999, background: "rgba(61,90,241,0.1)", color: "#3D5AF1", fontSize: 11, fontWeight: 700, textDecoration: "none" }}>
                 {shortAddr}
@@ -855,84 +781,44 @@ function AppInner() {
             </button>
           )}
         </header>
-        {tab !== "pools" && tab !== "history" && <MarketTicker />}
+        <MarketTicker />
 
-        {activeVariant === "testnet" && (
-          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: isMobile ? "0.6rem 1rem" : "0.6rem 2.5rem", background: "#FFF4E0", borderTop: "1px solid #F1DDB5", borderBottom: "1px solid #F1DDB5", fontSize: 13, color: "#6A4308" }}>
-            <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#C77B12", flexShrink: 0 }} />
-            You're on Arc Testnet. Tokens here have no real value — practice freely.
-          </div>
-        )}
         {wallet && <div style={{ padding: isMobile ? "0 1rem" : "0 2.5rem" }}><DelegationGuard address={wallet.address} provider={wallet.provider} /></div>}
         <div style={{ padding: isMobile ? "1rem" : isShort ? "1.25rem 2.5rem" : "2.5rem" }}>
-          <div key={`${tab}-${wallet?.address ?? ""}`} className="flowfi-page" style={{ maxWidth: isMobile ? "100%" : (tab === "home" || tab === "bridge" ? 1200 : tab === "dashboardmainnet" || tab === "mainnethistory" ? 1120 : tab === "gatewaymainnet" ? 1040 : tab === "pools" || tab === "swap" || tab === "dashboard" || tab === "mainnetswap" || tab === "mainnetbridge" || tab === "morphomainnet" ? 900 : 520), margin: "0 auto" }}>
+          <div key={`${tab}-${wallet?.address ?? ""}`} className="flowfi-page" style={{ maxWidth: isMobile ? "100%" : (tab === "home" ? 1200 : tab === "dashboardmainnet" || tab === "mainnethistory" ? 1120 : tab === "gatewaymainnet" ? 1040 : 900), margin: "0 auto" }}>
             {/* Bridge and Swap open straight on the action box (no page title), like Relay. */}
             {tab !== "home" && !(["mainnetbridge", "mainnetswap", "morphomainnet"] as string[]).includes(tab) && <div style={{ marginBottom: isShort ? "1rem" : "2rem" }}>
               <h1 className="flowfi-display" style={{ fontSize: isShort ? 24 : 32, fontWeight: 600, color: "#16151C", marginBottom: isShort ? 2 : 6, letterSpacing: "-0.02em" }}>
-                {tab === "gatewaymainnet" ? <span className="flowfi-shimmer-title">Gateway</span> : tab === "morphomainnet" ? <span className="flowfi-shimmer-title">Earn & Borrow</span> : tab === "dashboard" ? <span className="flowfi-shimmer-title">Dashboard</span> : tab === "dashboardmainnet" ? <span className="flowfi-shimmer-title">Dashboard</span> : tab === "mainnethistory" ? <span className="flowfi-shimmer-title">History</span> : tab === "analytics" ? "Stablecoin Analytics" : tab === "swap" ? <span className="flowfi-shimmer-title">FlowFi Swap</span> : tab === "mainnetswap" ? <span className="flowfi-shimmer-title">FlowFi Swap</span> : tab === "pools" ? "Liquidity Pools" : tab === "launch" ? "Launch Token" : tab === "history" ? "History" : <span className="flowfi-shimmer-title">FlowFi Bridge</span>}
+                <span className="flowfi-shimmer-title">{tab === "gatewaymainnet" ? "Gateway" : tab === "dashboardmainnet" ? "Dashboard" : "History"}</span>
               </h1>
               <p style={{ fontSize: 13, color: "#6B7280" }}>
-               {tab === "gatewaymainnet" ? "One balance for USDC, EURC and cirBTC across chains, powered by Circle Gateway" : tab === "morphomainnet" ? "Earn on USDC and EURC with Morpho and Aave, or borrow against cirBTC" : tab === "dashboard" ? "Asset allocation and activity broken down by type" : tab === "dashboardmainnet" ? "Balances and activity on Arc and other chains" : tab === "mainnethistory" ? "Recent transactions on Arc and other chains" : tab === "analytics" ? "Platform-wide stablecoin TVL and distribution" : tab === "swap" ? "Swap USDC and EURC instantly" : tab === "mainnetswap" ? "Swap tokens on Arc instantly — real funds, real fees" : tab === "pools" ? "Add or remove liquidity in any FlowFi-curated pool" : tab === "launch" ? "Deploy your own ERC20 token on Arc" : tab === "history" ? "Recent transactions on Arc Testnet" : tab === "mainnetbridge" ? "Bridge USDC and other assets onto Arc, via LI.FI or Circle's native CCTP" : "Move USDC across chains — one-off bridge or instant Gateway transfer"}
+               {tab === "gatewaymainnet" ? "One balance for USDC, EURC and cirBTC across chains, powered by Circle Gateway" : tab === "dashboardmainnet" ? "Balances and activity on Arc and other chains" : "Recent transactions on Arc and other chains"}
               </p>
             </div>}
-{activeVariant === "mainnet" && <DocsHint tab={tab} />}
+<DocsHint tab={tab} />
 <Suspense fallback={<div role="status" aria-label="Loading" style={{ padding: "3rem 0", display: "flex", justifyContent: "center" }}><FlowFiMark size={44} loading /></div>}>
 {tab === "home" && wallet && <CopilotHomeMainnet address={wallet.address} balances={mainnetBalances} onNavigate={(t) => setTab(t)} provider={wallet.provider} />}
 
             {tab === "mainnetbridge" && <MainnetBridge address={wallet?.address} provider={wallet?.provider} onConnect={() => setShowConnectModal(true)} />}
             {tab === "mainnetswap" && <MainnetSwap address={wallet?.address} provider={wallet?.provider} onConnect={() => setShowConnectModal(true)} />}
-            {tab === "dashboard" && wallet && <Dashboard address={wallet.address} balances={balances} />}
             {tab === "mainnethistory" && wallet && <TxHistoryMainnet address={wallet.address} />}
             {tab === "morphomainnet" && <MorphoMainnet browserAddress={wallet?.address} provider={wallet?.provider} onConnect={() => setShowConnectModal(true)} />}
             {tab === "gatewaymainnet" && <GatewayMainnet browserAddress={wallet?.address} provider={wallet?.provider} onConnect={() => setShowConnectModal(true)} onOpenNativeBridge={() => { try { sessionStorage.setItem("flowfi-bridge-mode", "cctp"); } catch { /* ignore */ } goToTab("mainnetbridge"); }} />}
             {tab === "dashboardmainnet" && wallet && <DashboardMainnet address={wallet.address} balances={mainnetBalances} provider={wallet.provider} onNavigate={(t) => setTab(t as Tab)} />}
-            {tab === "analytics" && <StablecoinAnalytics onNavigate={(t) => setTab(t)} />}
-            {tab === "history" && wallet && <TxHistory address={wallet.address} />}
-            {tab === "bridge" && wallet && (
-              <TransferHub
-                provider={wallet.provider}
-                address={wallet.address}
-                walletName={wallet.walletName}
-                onNavigate={(t) => setTab(t)}
-              />
-            )}
-            {tab === "swap" && wallet && (
-              <SwapForm
-                provider={wallet.provider}
-                address={wallet.address}
-                balances={balances}
-                onRefresh={() => loadBalances(wallet.address)}
-              />
-            )}
-            {tab === "pools" && (
-              <LiquidityPools
-                provider={wallet ? wallet.provider : GUEST_PROVIDER}
-                address={wallet ? wallet.address : GUEST_ADDRESS}
-                balances={wallet ? balances : { usdc: null, eurc: null, usyc: null, native: null }}
-                onRefresh={() => wallet && loadBalances(wallet.address)}
-              />
-            )}
-          {tab === "launch" && wallet && <TokenLaunch provider={wallet.provider} address={wallet.address} />}
           </Suspense>
           </div>
         </div>
         </div>
 
-        {tab !== "pools" && tab !== "history" && (
         <SiteFooter mark={<FlowFiMark size={106} />} product={[
           { label: "Swap", onClick: () => setTab("mainnetswap") },
           { label: "Bridge", onClick: () => setTab("mainnetbridge") },
           { label: "Earn", onClick: () => setTab("morphomainnet") },
         ]} />
-        )}
       </main>
 
       <Suspense fallback={null}>
-      {wallet && tab !== "home" && ((tab === "mainnetbridge" || tab === "mainnetswap" || tab === "dashboardmainnet" || tab === "mainnethistory" || tab === "gatewaymainnet" || tab === "morphomainnet") ? (
-        <AiCopilotMainnet onNavigate={(t) => setTab(t)} />
-      ) : (
-        <AiCopilot provider={wallet.provider} address={wallet.address} balances={balances} onRefresh={() => loadBalances(wallet.address)} onNavigate={(t) => setTab(t)} />
-      ))}
+      {wallet && tab !== "home" && <AiCopilotMainnet onNavigate={(t) => setTab(t)} />}
       </Suspense>
       {showOnboarding && <OnboardingModal onClose={() => setShowOnboarding(false)} />}
       {showConnectModal && <ConnectModal onClose={() => setShowConnectModal(false)} onConnected={handleConnected} />}

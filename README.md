@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://flowfi.finance"><img alt="Live on Arc Mainnet" src="https://img.shields.io/badge/Arc_Mainnet-live-22C55E?style=flat-square" /></a>
   <a href="./CHANGELOG.md"><img alt="Version 1.1.1" src="https://img.shields.io/badge/version-1.1.1-3D5AF1?style=flat-square" /></a>
-  <a href="./SECURITY.md"><img alt="3 security audits" src="https://img.shields.io/badge/security_audits-3-22C55E?style=flat-square" /></a>
+  <a href="./SECURITY.md"><img alt="3 independent security reviews" src="https://img.shields.io/badge/independent_security_reviews-3-22C55E?style=flat-square" /></a>
   <a href="https://docs.flowfi.finance"><img alt="Docs" src="https://img.shields.io/badge/docs-docs.flowfi.finance-3D5AF1?style=flat-square" /></a>
   <a href="https://agent.flowfi.finance"><img alt="Agent API" src="https://img.shields.io/badge/Agent_API-x402-6A85FF?style=flat-square" /></a>
   <img alt="Circle Alliance member" src="https://img.shields.io/badge/Circle_Alliance-member-0B1437?style=flat-square" />
@@ -22,7 +22,7 @@ FlowFi is a complete DeFi home for Arc, live on **Arc Mainnet**. Bring USDC, EUR
 **App:** [flowfi.finance](https://flowfi.finance) · **Docs:** [docs.flowfi.finance](https://docs.flowfi.finance) · **Agent API:** [agent.flowfi.finance](https://agent.flowfi.finance) · **Technical walkthrough:** [youtu.be/ECRQsVKIiNM](https://youtu.be/ECRQsVKIiNM) · **Demo:** [youtu.be/Icu8qTiYMqw](https://youtu.be/Icu8qTiYMqw) · **Contracts:** [all addresses](./ADDRESSES.md) · **Changelog:** [v1.1.1](./CHANGELOG.md)
 
 - **Certified member of the Circle Alliance Program**
-- **Three independent security audits**
+- **Three independent security reviews**
 - **Self-custodial by design:** FlowFi never holds your assets or your keys
 - Built and maintained by the **FlowFi team**
 
@@ -45,7 +45,7 @@ FlowFi is a complete DeFi home for Arc, live on **Arc Mainnet**. Bring USDC, EUR
 
 Security is part of every FlowFi feature, not an afterthought.
 
-- **Independently audited.** FlowFi has passed three independent security audits.
+- **Independently reviewed.** The FlowFi app has been through three independent security reviews.
 - **Your keys, your assets.** Every transaction is signed in the user's own wallet. FlowFi never takes custody and has no signing authority over any user wallet.
 - **Proven infrastructure.** Bridge, swap, Gateway and Earn & Borrow run on established, already-live contracts from Circle, Morpho, Aave, KyberSwap, De¹, Uniswap, LI.FI, Relay and Eco.
 - **Minimal FlowFi contracts.** FlowFiSplitRouter splits one swap across several sources in a single transaction and checks the total output onchain; FlowFiMultiSend sends batch payments. Neither charges a fee or holds user funds between transactions. Both are verified on the Arc explorer and covered by Foundry tests, including fuzz tests, compiled with the exact settings of the deployed bytecode.
@@ -302,7 +302,7 @@ npm test                               # FlowFi route
 - [`TERMS.md`](./TERMS.md): what you're agreeing to by using FlowFi
 - [`PRIVACY.md`](./PRIVACY.md): what data is collected, by whom, and why
 - [`RISK.md`](./RISK.md): what to know before using mainnet features
-- [`SECURITY.md`](./SECURITY.md): security audits, how FlowFi protects users, and how to report a vulnerability
+- [`SECURITY.md`](./SECURITY.md): independent security reviews, how FlowFi protects users, and how to report a vulnerability
 
 These are also linked from the app itself (sidebar footer).
 

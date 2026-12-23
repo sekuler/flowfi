@@ -156,7 +156,7 @@ function protocolAction(tx: Tx): ProtoAction | null {
   }
 }
 
-// CCTP domain IDs -> human-readable chain names (must match BridgeForm.tsx's CHAINS map).
+// CCTP domain IDs -> human-readable chain names (Circle's CCTP domain list).
 const DOMAIN_NAMES: Record<number, string> = {
   0: "Ethereum Sepolia",
   3: "Arbitrum Sepolia",

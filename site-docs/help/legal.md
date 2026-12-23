@@ -7,7 +7,7 @@ The full documents are kept with the source code and linked from the app's foote
 | [Terms of Use](https://github.com/sekuler/flowfi/blob/main/TERMS.md) | What FlowFi is and what you agree to by using it |
 | [Privacy Policy](https://github.com/sekuler/flowfi/blob/main/PRIVACY.md) | What data is collected, by whom and why |
 | [Risk Disclosure](https://github.com/sekuler/flowfi/blob/main/RISK.md) | What to know before using Arc Mainnet features |
-| [Security](https://github.com/sekuler/flowfi/blob/main/SECURITY.md) | Audits, how FlowFi protects users, reporting a vulnerability |
+| [Security](https://github.com/sekuler/flowfi/blob/main/SECURITY.md) | Independent security reviews, how FlowFi protects users, reporting a vulnerability |
 
 ## In short
 

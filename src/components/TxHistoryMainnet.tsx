@@ -5,7 +5,7 @@ import { useIsMobile } from "../useIsMobile";
 import { loadLifiDiamond, shortHash, metaFor, describeTx, amountCell, fetchAllActivity, txLink, type Tx } from "./txUtils";
 import { T, glass, pill, iconBtn } from "./mainnetTheme";
 
-// Arc MAINNET history (the testnet page keeps using TxHistory.tsx, untouched).
+// Arc MAINNET history.
 // Same data and labelling as before (txUtils), new look: filter pills, one glass panel,
 // a round direction icon per row, green "Success" pill, copy + explorer buttons.
 const EXPLORER = "https://arc.etherscan.io";

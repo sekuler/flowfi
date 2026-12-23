@@ -24,7 +24,7 @@ No. Rates are variable and move with borrower demand. The rate shown is today's 
 
 If the LTV reaches the market's liquidation threshold (86% on the cirBTC markets), part of your collateral is liquidated. FlowFi caps new borrows at 70% to leave a buffer. Watch the liquidation price shown on your loan and repay or add collateral if the price approaches it.
 
-## Has FlowFi been audited?
+## Has FlowFi been independently reviewed?
 
 Yes, by three independent security reviews. See [Security](/technical/security).
 
