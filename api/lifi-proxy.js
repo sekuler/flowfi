@@ -10,6 +10,7 @@
 // spends the key's quota on anything else.
 const { Ratelimit } = require('@upstash/ratelimit');
 const { allow } = require('./_lib/allow');
+const { handleFlows } = require('./_lib/flows');
 const { Redis } = require('@upstash/redis');
 
 const LIFI_ORIGIN = 'https://li.quest/v1';
@@ -161,6 +162,9 @@ async function readBody(req) {
 
 module.exports = async function handler(req, res) {
   const method = req.method;
+  // FlowFi Live map (vercel.json rewrites /api/flows to ?provider=flows). Here because of the 12-function cap.
+  // Answered before the per-IP limit on purpose: its RPC use is capped by time, see _lib/flows.js.
+  if (req.query?.provider === 'flows' || /^\/api\/flows(\?|$)/.test(req.url || '')) return handleFlows(req, res, redis);
   if (method !== 'GET' && method !== 'POST') {
     return res.status(405).json({ message: 'Method not allowed' });
   }

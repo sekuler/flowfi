@@ -32,16 +32,18 @@ const DashboardMainnet = lazy(() => import("./components/DashboardMainnet"));
 const MainnetSwap = lazy(() => import("./components/MainnetSwap"));
 const AiCopilotMainnet = lazy(() => import("./components/AiCopilotMainnet"));
 const MainnetBridge = lazy(() => import("./components/MainnetBridge"));
+const FlowFiLive = lazy(() => import("./components/live/FlowFiLive"));
 import { getNickname, setNickname as saveNickname, clearNickname } from "./nickname";
 import { showToast } from "./toast";
 import { capturePayLink } from "./payLink";
+import { setCopilotPrefill } from "./copilotPrefill";
 import {
   Home, Repeat,
   Rocket, Hexagon, Layers, LayoutDashboard, History as HistoryIcon,
   Sparkles, PiggyBank, Moon, Power, HelpCircle, Check, Lock, Mail, Zap, ShieldCheck as ShieldCheckIcon,
   ArrowLeftRight,
   BarChart3,
-  BookOpen, ArrowUpRight,
+  BookOpen, ArrowUpRight, Radio,
 } from "lucide-react";
 import HelpMenu from "./components/HelpMenu";
 import DocsHint from "./components/DocsHint";
@@ -61,7 +63,7 @@ interface Balances {
   native: string | null;
 }
 
-type Tab = "home" | "mainnetbridge" | "dashboardmainnet" | "mainnetswap" | "mainnethistory" | "gatewaymainnet" | "morphomainnet";
+type Tab = "home" | "mainnetbridge" | "dashboardmainnet" | "mainnetswap" | "mainnethistory" | "gatewaymainnet" | "morphomainnet" | "live";
 
 // Arc mainnet USDC -- the only mainnet stablecoin address confirmed so
 // far (EURC/USYC/cirBTC mainnet addresses aren't verified yet, so
@@ -76,7 +78,10 @@ const queryClient = new QueryClient();
 // Payment request link (?pay=…): stored for Home's Send screen, URL cleaned right away.
 const PAY_LINK_STATUS = capturePayLink();
 
-const GUEST_SAFE_TABS: Tab[] = ["mainnetbridge", "mainnetswap", "morphomainnet", "gatewaymainnet"];
+const GUEST_SAFE_TABS: Tab[] = ["mainnetbridge", "mainnetswap", "morphomainnet", "gatewaymainnet", "live"];
+// flowfi.finance/live opens the live map directly, so it can be shared as a link.
+const LIVE_PATH = "/live";
+const OPENED_LIVE = typeof window !== "undefined" && window.location.pathname.replace(/\/+$/, "") === LIVE_PATH;
 
 const TAB_GROUPS: { group: string; tabs: { id: Tab; label: string; Icon: any }[] }[] = [
  {
@@ -86,6 +91,7 @@ const TAB_GROUPS: { group: string; tabs: { id: Tab; label: string; Icon: any }[]
     { id: "mainnetbridge", label: "Bridge", Icon: Zap },
     { id: "mainnetswap", label: "Swap", Icon: Repeat },
     { id: "morphomainnet", label: "Earn & Borrow", Icon: PiggyBank },
+    { id: "live", label: "Live map", Icon: Radio },
   ],
 },
 {
@@ -214,7 +220,7 @@ function AppInner() {
   useFlowFiFonts();
 
   const [wallet, setWallet] = useState<WalletInfo | null>(null);
-  const [guestMode, setGuestMode] = useState(false);
+  const [guestMode, setGuestMode] = useState(OPENED_LIVE);
   const [showConnectModal, setShowConnectModal] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth <= 860);
@@ -227,11 +233,17 @@ function AppInner() {
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
-  const [tab, setTab] = useState<Tab>("home");
+  const [tab, setTab] = useState<Tab>(OPENED_LIVE ? "live" : "home");
   useEffect(() => {
     if (PAY_LINK_STATUS === "invalid") showToast("This payment link isn't valid. Ask the sender for a new one.", "error");
     else if (PAY_LINK_STATUS === "ok") showToast("Payment request received. It opens in Send once your wallet is connected.", "info");
   }, []);
+  // Keep the address bar in step with the live map (the other pages have no link of their own).
+  useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    const wanted = tab === "live" ? LIVE_PATH : pathname.replace(/\/+$/, "") === LIVE_PATH ? "/" : pathname;
+    if (wanted !== pathname) window.history.replaceState(null, "", wanted + search + hash);
+  }, [tab]);
   const [mainnetBalances, setMainnetBalances] = useState<Balances>({ usdc: null, eurc: null, usyc: null, cirbtc: null, native: null });
   const [copied, setCopied] = useState(false);
   const [nickname, setNicknameState] = useState<string | null>(null);
@@ -331,7 +343,7 @@ function AppInner() {
   setWallet({ provider: withTxTracking(provider), address, walletName });
   setGuestMode(false);
   setShowConnectModal(false);
-  setTab("home");
+  setTab((t) => (t === "live" ? t : "home")); // someone who opened the live map stays on it
   showToast("Wallet connected", "success");
   if (!hasSeenOnboarding()) setShowOnboarding(true);
 }
@@ -349,6 +361,15 @@ function AppInner() {
     }
     setTab(id);
     if (isMobile) setMobileMenuOpen(false);
+  }
+
+  // From the live map to the Bridge, with the chain already chosen when the Bridge supports it as a source.
+  function bringFrom(chain?: { bridgeKey?: string }) {
+    if (chain?.bridgeKey === "sui") { try { sessionStorage.setItem("flowfi-bridge-mode", "sui"); } catch { /* ignore */ } }
+    else if (chain?.bridgeKey) setCopilotPrefill({ kind: "bridge", fromChain: chain.bridgeKey, amount: "" });
+    if (!wallet) setGuestMode(true);
+    setTab("mainnetbridge");
+    window.scrollTo(0, 0);
   }
 
   // Only the newest balance request may show: an old account's slow answer must not overwrite the new one.
@@ -590,6 +611,7 @@ function AppInner() {
         </div>
       </div>
 
+      <LandingLive onBring={bringFrom} onOpen={() => { exploreAs("live"); window.scrollTo(0, 0); }} />
       <WhyFlowFi />
       <HowItWorks />
       {SHOW_SMALL_FEATURE_CARDS && (
@@ -785,9 +807,9 @@ function AppInner() {
 
         {wallet && <div style={{ padding: isMobile ? "0 1rem" : "0 2.5rem" }}><DelegationGuard address={wallet.address} provider={wallet.provider} /></div>}
         <div style={{ padding: isMobile ? "1rem" : isShort ? "1.25rem 2.5rem" : "2.5rem" }}>
-          <div key={`${tab}-${wallet?.address ?? ""}`} className="flowfi-page" style={{ maxWidth: isMobile ? "100%" : (tab === "home" ? 1200 : tab === "dashboardmainnet" || tab === "mainnethistory" ? 1120 : tab === "gatewaymainnet" ? 1040 : 900), margin: "0 auto" }}>
+          <div key={`${tab}-${wallet?.address ?? ""}`} className="flowfi-page" style={{ maxWidth: isMobile ? "100%" : (tab === "home" ? 1200 : tab === "dashboardmainnet" || tab === "mainnethistory" ? 1120 : tab === "gatewaymainnet" ? 1040 : tab === "live" ? 1240 : 900), margin: "0 auto" }}>
             {/* Bridge and Swap open straight on the action box (no page title), like Relay. */}
-            {tab !== "home" && !(["mainnetbridge", "mainnetswap", "morphomainnet"] as string[]).includes(tab) && <div style={{ marginBottom: isShort ? "1rem" : "2rem" }}>
+            {tab !== "home" && !(["mainnetbridge", "mainnetswap", "morphomainnet", "live"] as string[]).includes(tab) && <div style={{ marginBottom: isShort ? "1rem" : "2rem" }}>
               <h1 className="flowfi-display" style={{ fontSize: isShort ? 24 : 32, fontWeight: 600, color: "#16151C", marginBottom: isShort ? 2 : 6, letterSpacing: "-0.02em" }}>
                 <span className="flowfi-shimmer-title">{tab === "gatewaymainnet" ? "Gateway" : tab === "dashboardmainnet" ? "Dashboard" : "History"}</span>
               </h1>
@@ -801,6 +823,7 @@ function AppInner() {
 
             {tab === "mainnetbridge" && <MainnetBridge address={wallet?.address} provider={wallet?.provider} onConnect={() => setShowConnectModal(true)} />}
             {tab === "mainnetswap" && <MainnetSwap address={wallet?.address} provider={wallet?.provider} onConnect={() => setShowConnectModal(true)} />}
+            {tab === "live" && <FlowFiLive onBring={bringFrom} />}
             {tab === "mainnethistory" && wallet && <TxHistoryMainnet address={wallet.address} />}
             {tab === "morphomainnet" && <MorphoMainnet browserAddress={wallet?.address} provider={wallet?.provider} onConnect={() => setShowConnectModal(true)} />}
             {tab === "gatewaymainnet" && <GatewayMainnet browserAddress={wallet?.address} provider={wallet?.provider} onConnect={() => setShowConnectModal(true)} onOpenNativeBridge={() => { try { sessionStorage.setItem("flowfi-bridge-mode", "cctp"); } catch { /* ignore */ } goToTab("mainnetbridge"); }} />}
@@ -814,6 +837,7 @@ function AppInner() {
           { label: "Swap", onClick: () => setTab("mainnetswap") },
           { label: "Bridge", onClick: () => setTab("mainnetbridge") },
           { label: "Earn", onClick: () => setTab("morphomainnet") },
+          { label: "Live map", onClick: () => { setTab("live"); window.scrollTo(0, 0); } },
         ]} />
       </main>
 
@@ -822,6 +846,27 @@ function AppInner() {
       </Suspense>
       {showOnboarding && <OnboardingModal onClose={() => setShowOnboarding(false)} />}
       {showConnectModal && <ConnectModal onClose={() => setShowConnectModal(false)} onConnected={handleConnected} />}
+    </div>
+  );
+}
+
+// The live map on the front page. Its code and data load only when a visitor gets near it.
+function LandingLive({ onBring, onOpen }: { onBring: (chain?: { bridgeKey?: string }) => void; onOpen: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!box.current) return;
+    const watch = new IntersectionObserver(([e]) => { if (e.isIntersecting) { setNear(true); watch.disconnect(); } }, { rootMargin: "400px" });
+    watch.observe(box.current);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div ref={box} style={{ position: "relative", zIndex: 1, maxWidth: 1320, margin: "0 auto", padding: "0 clamp(1rem, 4vw, 3rem) 4rem" }}>
+      <h2 className="flowfi-display" style={{ fontSize: "clamp(28px, 4vw, 46px)", fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1.1, color: "#0F1B3D", textAlign: "center", marginBottom: 10 }}>Watch USDC move to Arc</h2>
+      <p style={{ fontSize: 16, color: "#4B5563", textAlign: "center", marginBottom: 26 }}>The last 24 hours of real transfers, replayed in a minute.</p>
+      <div style={{ minHeight: 500 }}>
+        {near && <Suspense fallback={null}><FlowFiLive variant="landing" onBring={onBring} onOpen={onOpen} /></Suspense>}
+      </div>
     </div>
   );
 }
@@ -844,6 +889,12 @@ const SIDEBAR_CSS = `
 .ff-side-card { padding: 12px; border-radius: 17px; color: #fff; background: radial-gradient(130% 150% at 0% 0%, #5B78FF, #3D5AF1 45%, #2035BE); box-shadow: 0 14px 24px -16px rgba(36,56,190,0.8); }
 .ff-side-card-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; margin-bottom: 3px; }
 .ff-side-card-sub { font-size: 11.5px; opacity: 0.82; margin-bottom: 9px; }
+/* Large but not tall screens (no 85% zoom there): slightly tighter rows, so the menu never needs a scrollbar. */
+@media (min-width: 1600px) and (min-height: 761px) and (max-height: 900px) {
+  .ff-side-brand { padding-bottom: 14px; }
+  .ff-side-group { padding: 8px 12px 3px; }
+  .ff-side-row { padding-block: 3px; margin-bottom: 2px; }
+}
 /* Short laptop screens: tighten so the whole menu stays visible. */
 @media (max-height: 760px) {
   .ff-side-brand { padding-bottom: 8px; }

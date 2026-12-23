@@ -1,6 +1,14 @@
 {
   "rewrites": [
     {
+      "source": "/live",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/api/flows",
+      "destination": "/api/lifi-proxy?provider=flows"
+    },
+    {
       "source": "/api/zerion",
       "destination": "/api/lifi-proxy?provider=zerion"
     },

@@ -36,6 +36,7 @@ FlowFi is a complete DeFi home for Arc, live on **Arc Mainnet**. Bring USDC, EUR
 | **Earn & Borrow** | Curated Morpho vaults and the Aave V4 USDC market, compared side by side; deposit USDC from another chain straight into a Morpho vault with one signature; borrow USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 |
 | **Send & batch payments** | Send any token on Arc, or pay many addresses at once in a single transaction |
 | **Multi-chain portfolio** | FlowFi shows your net worth on Arc and other chains, including DeFi positions |
+| **Live map** | Native USDC moving between Arc and other chains over Circle CCTP, read from Circle's contracts on Arc. Replays the last 24 hours in a minute, then follows new transfers live. Open to everyone at [flowfi.finance/live](https://flowfi.finance/live), no wallet needed |
 | **AI Copilot** | Tell Copilot what you want to do and it opens the right screen with your tokens and amount already filled in. You just review and confirm. Ask about any token for its price, trend and unlock schedule |
 | **Agent API** | Best swap price on Arc for AI agents, paid per request in USDC on Arc or Base via x402 and settled by Circle's Facilitator Service |
 
