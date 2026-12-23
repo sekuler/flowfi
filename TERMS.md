@@ -1,6 +1,6 @@
 # Terms of Use
 
-Last updated: December 11, 2026
+Last updated: December 23, 2026
 
 This is a plain-English summary of how FlowFi works and what you're agreeing to by using it. It isn't a substitute for reading it carefully, and it isn't legal advice — if anything here matters to you materially, talk to your own lawyer.
 
@@ -8,8 +8,7 @@ This is a plain-English summary of how FlowFi works and what you're agreeing to 
 
 FlowFi is a **frontend and router**, not a bank, exchange, or counterparty to any trade.
 
-- **Arc Mainnet features** (Bridge, Swap, Earn & Borrow, Gateway, Dashboard, History, the mainnet AI Copilot) move real funds. These transactions are signed by **your own connected wallet** — FlowFi never holds its keys and never takes the other side of a trade. Bridge and Swap route through third-party infrastructure (**LI.FI** and **Circle's CCTP**) that FlowFi does not operate, own, or control. Their terms and conduct are their own, not FlowFi's.
-- **Arc Testnet features** (Token Launch, Liquidity Pools, Bridge and Gateway) use test assets with **no monetary value**. They exist to demonstrate FlowFi's own contracts and product ideas — nothing there involves real money.
+FlowFi runs on **Arc Mainnet** and its features (Bridge, Swap, Earn & Borrow, Gateway, Dashboard, History, AI Copilot) move real funds. These transactions are signed by **your own connected wallet** — FlowFi never holds its keys and never takes the other side of a trade. Bridge and Swap route through third-party infrastructure (such as **LI.FI** and **Circle's CCTP**) that FlowFi does not operate, own, or control. Their terms and conduct are their own, not FlowFi's.
 
 ## No investment advice
 
@@ -17,7 +16,7 @@ Nothing on FlowFi — including AI Copilot's summaries, market analysis, or any 
 
 ## Third-party services
 
-FlowFi integrates services it doesn't operate: LI.FI and Relay (mainnet routing), Circle (CCTP, Gateway), Morpho (Earn & Borrow), CoinGecko and DropsTab (market data), Anthropic (the AI models behind Copilot and market analysis), and Upstash (backend storage, caching and rate-limiting). Each has its own terms, and FlowFi isn't responsible for their availability, accuracy, or conduct.
+FlowFi integrates services it doesn't operate, such as LI.FI and Relay (mainnet routing), Circle (CCTP, Gateway), Morpho (Earn & Borrow), CoinGecko and DropsTab (market data), Anthropic (the AI models behind Copilot and market analysis), and Upstash (backend storage, caching and rate-limiting). Each has its own terms, and FlowFi isn't responsible for their availability, accuracy, or conduct.
 
 ## Your responsibility
 
