@@ -9,13 +9,20 @@ import { ShieldAlert, X } from "lucide-react";
 // We check the connected address and warn if it points to a contract that
 // isn't one of the major wallets' own official delegators.
 
-// Official wallet delegators (same address on every chain, CREATE2).
-// Verified 2026-10-05 against Etherscan labels / official GitHub repos.
-const KNOWN_DELEGATES: Record<string, string> = {
+// Official wallet delegators (same address on every chain, CREATE2), lowercase.
+// Verified 2026-10-05 and 2026-12-23 against Etherscan labels / the wallets' own docs and GitHub repos.
+// Alchemy and Uniswap wallets can be on either of two versions, so both are listed.
+export const KNOWN_DELEGATES: Record<string, string> = {
   "0x63c0c19a282a1b52b07dd5a65b58948a07dae32b": "MetaMask", // Etherscan: "MetaMask: EIP-7702 Delegator"
   "0x7702cb554e6bfb442cb743a7df23154544a7176c": "Coinbase", // base/eip-7702-proxy: EIP7702Proxy
   "0x80296ff8d1ed46f8e3c7992664d13b833504c2bb": "OKX", // Etherscan: "OKX: EIP-7702 Delegator"
   "0xe40ccb2d94975c51bff0c004efdfd9b3a5796fa4": "OKX", // okxlabs/okx-smart-wallet-evm: SmartWalletEntry
+  "0x69007702764179f14f51cdce752f4f775d74e139": "Alchemy", // alchemyplatform/modular-account: SemiModularAccount7702 v1.0.0
+  "0x77021100bd87b7008e5e1989d0eb38555d0d0000": "Alchemy", // alchemy.com/docs/wallets: Modular Account v2 v1.1.0 (default)
+  "0x000000009b1d0af20d8c6d0a44e162d11f9b8f00": "Uniswap", // Etherscan: "Uniswap: EIP-7702 Delegator 1" (Calibur v1.0.0)
+  "0x000000005c84f8fd50b21cac312528a64437030e": "Uniswap", // Uniswap/calibur: v1.1.0
+  "0xd2e28229f6f2c235e57de2ebc727025a1d0530fb": "Trust Wallet", // Etherscan: "Trust Wallet: EIP-7702 Delegator 1"
+  "0x5a7fc11397e9a8ad41bf10bf13f22b0a63f96f6d": "Ambire", // AmbireTech/ambire-common: EIP_7702_AMBIRE_ACCOUNT
 };
 
 const CHAINS: { id: number; name: string; rpc: string; explorer: string }[] = [

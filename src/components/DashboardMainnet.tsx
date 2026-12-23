@@ -139,6 +139,7 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
       <img src={logo} alt="" width={34} height={34} style={{ width: 34, height: 34, borderRadius: "50%", boxShadow: "0 4px 10px -4px rgba(39,117,202,0.55)" }} /> {sym}
     </div>
   );
+  const flat = !!change && Math.abs(change.abs) < 0.005; // rounds to $0.00: neither a gain nor a loss
   const up = !change || change.abs >= 0;
   const legendRow = (color: string, label: string, right: ReactNode) => (
     <div key={label} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
@@ -209,17 +210,17 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
           {tokenRow(EURC_LOGO, "EURC")}
         </div>
 
-        <div style={{ ...card, padding: kpiPad, gridColumn: isMobile ? "1 / -1" : undefined, ...(change ? (up
+        <div style={{ ...card, padding: kpiPad, gridColumn: isMobile ? "1 / -1" : undefined, ...(change && !flat ? (up
           ? { background: "linear-gradient(160deg, rgba(246,252,248,0.9) 0%, rgba(214,244,226,0.85) 100%)", border: "1.5px solid rgba(34,197,94,0.35)", boxShadow: "0 16px 36px -20px rgba(22,163,74,0.5), inset 0 1px 0 rgba(255,255,255,0.95)" }
           : { background: "linear-gradient(160deg, rgba(255,248,248,0.9) 0%, rgba(252,224,224,0.85) 100%)", border: "1.5px solid rgba(220,38,38,0.3)" }) : {}) }}>
           <div style={kpiLabel}>7-day change</div>
           {change ? (
             <>
-              <div style={{ ...bigNum, ...(Math.abs(change.abs) >= 1000 ? { fontSize: 26 } : {}), whiteSpace: "nowrap", marginTop: 10, color: up ? "#15803D" : "#DC2626" }}>
-                {up ? "+" : "−"}${money(Math.abs(change.abs))}
+              <div style={{ ...bigNum, ...(Math.abs(change.abs) >= 1000 ? { fontSize: 26 } : {}), whiteSpace: "nowrap", marginTop: 10, color: flat ? undefined : up ? "#15803D" : "#DC2626" }}>
+                {flat ? "" : up ? "+" : "−"}${money(Math.abs(change.abs))}
               </div>
-              <div style={{ marginTop: 20, fontSize: 15, fontWeight: 600, color: up ? "#15803D" : "#DC2626" }}>
-                {up ? "▲" : "▼"} On Arc and in Gateway
+              <div style={{ marginTop: 20, fontSize: 15, fontWeight: 600, color: flat ? T.faint : up ? "#15803D" : "#DC2626" }}>
+                {flat ? "" : up ? "▲ " : "▼ "}On Arc and in Gateway
               </div>
             </>
           ) : (

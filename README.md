@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://flowfi.finance"><img alt="Live on Arc Mainnet" src="https://img.shields.io/badge/Arc_Mainnet-live-22C55E?style=flat-square" /></a>
-  <a href="./CHANGELOG.md"><img alt="Version 1.1.1" src="https://img.shields.io/badge/version-1.1.1-3D5AF1?style=flat-square" /></a>
+  <a href="./CHANGELOG.md"><img alt="Version 1.2.0" src="https://img.shields.io/badge/version-1.2.0-3D5AF1?style=flat-square" /></a>
   <a href="./SECURITY.md"><img alt="3 independent security reviews" src="https://img.shields.io/badge/independent_security_reviews-3-22C55E?style=flat-square" /></a>
   <a href="https://docs.flowfi.finance"><img alt="Docs" src="https://img.shields.io/badge/docs-docs.flowfi.finance-3D5AF1?style=flat-square" /></a>
   <a href="https://agent.flowfi.finance"><img alt="Agent API" src="https://img.shields.io/badge/Agent_API-x402-6A85FF?style=flat-square" /></a>
