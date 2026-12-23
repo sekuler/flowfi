@@ -29,6 +29,7 @@ Most mainnet features run on Circle, Morpho, Aave and LI.FI contracts that were 
 | EURC *(Circle, 6 decimals)* | [`0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1`](https://arc.etherscan.io/address/0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1) |
 | cirBTC *(Circle, 8 decimals)* | [`0x171A4217b86A807A64eB94757Db6849fb4bDbAA0`](https://arc.etherscan.io/address/0x171A4217b86A807A64eB94757Db6849fb4bDbAA0) |
 | USYC *(6 decimals)* | [`0x8a5D989Bbb96929F689B0200f435f53dA42bF490`](https://arc.etherscan.io/address/0x8a5D989Bbb96929F689B0200f435f53dA42bF490) |
+| WETH *(18 decimals)* | [`0x128cC466B61f542da60c70e3aA11c10e19B84EDB`](https://arc.etherscan.io/address/0x128cC466B61f542da60c70e3aA11c10e19B84EDB) |
 
 ### Circle (Bridge, Gateway)
 
@@ -39,6 +40,8 @@ Most mainnet features run on Circle, Morpho, Aave and LI.FI contracts that were 
 | CCTP for non-USDC: CrossChainTokenService *(EURC & cirBTC bridging)* | [`0x431871229103b780868f8C6BB820cd16ECf942BC`](https://arc.etherscan.io/address/0x431871229103b780868f8C6BB820cd16ECf942BC) |
 | Gateway Wallet | [`0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE`](https://arc.etherscan.io/address/0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE) |
 | Gateway Minter | [`0x2222222d7164433c4C09B0b0D809a9b52C04C205`](https://arc.etherscan.io/address/0x2222222d7164433c4C09B0b0D809a9b52C04C205) |
+| GenericExecutor *(post-mint actions)* | [`0xFa7be2f04F3Ad4ca969260729c6d45B5625984A7`](https://arc.etherscan.io/address/0xFa7be2f04F3Ad4ca969260729c6d45B5625984A7) |
+| DepositForHandler *(post-mint actions)* | [`0x16529813203f77E036576666336554a1210dce4D`](https://arc.etherscan.io/address/0x16529813203f77E036576666336554a1210dce4D) |
 
 The CCTP V2, CrossChainTokenService and Gateway contracts use the same address on every mainnet chain Circle supports, not just Arc.
 

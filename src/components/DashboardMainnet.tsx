@@ -220,11 +220,11 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
           <div style={kpiLabel}>7-day change</div>
           {change ? (
             <>
-              <div style={{ ...bigNum, marginTop: 10, color: up ? "#15803D" : "#DC2626" }}>
+              <div style={{ ...bigNum, ...(Math.abs(change.abs) >= 1000 ? { fontSize: 26 } : {}), whiteSpace: "nowrap", marginTop: 10, color: up ? "#15803D" : "#DC2626" }}>
                 {up ? "+" : "−"}${money(Math.abs(change.abs))}
               </div>
-              <div style={{ marginTop: 20, fontSize: 18, fontWeight: 600, color: up ? "#15803D" : "#DC2626" }}>
-                {up ? "▲" : "▼"} {Math.abs(change.pct).toFixed(1)}%
+              <div style={{ marginTop: 20, fontSize: 15, fontWeight: 600, color: up ? "#15803D" : "#DC2626" }}>
+                {up ? "▲" : "▼"} Change in your balance
               </div>
             </>
           ) : (

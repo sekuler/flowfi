@@ -1,6 +1,6 @@
 # Earn from another chain
 
-You can deposit USDC from Base, Ethereum, Arbitrum or another CCTP chain straight into a Morpho vault on Arc, with one signature on the chain where your USDC is. There is no separate bridge step and you don't need any USDC on Arc first.
+You can deposit USDC from Base, Ethereum, Arbitrum or another CCTP chain straight into a Morpho vault on Arc, signing only on the chain where your USDC is. There is no separate bridge step and you don't need any USDC on Arc first.
 
 This uses Circle's CCTP post-mint actions and only Circle's own contracts.
 
@@ -9,7 +9,7 @@ This uses Circle's CCTP post-mint actions and only Circle's own contracts.
 1. Open **Earn & Borrow** and pick a USDC Morpho vault.
 2. Under **Deposit from**, choose **From another chain** and select the source chain.
 3. Enter the amount. FlowFi shows Circle's fee, which is paid in USDC on the source chain, and checks that the vault will accept the deposit before you sign.
-4. Sign once on the source chain.
+4. Sign on the source chain. The first time, your wallet also asks you to approve USDC.
 5. Circle delivers the USDC on Arc and deposits it into the vault in the same transaction. The vault shares go straight to your wallet.
 
 ## What happens behind the scenes
@@ -22,7 +22,7 @@ sequenceDiagram
     participant C as Circle
     participant A as Circle contracts on Arc
     participant V as Morpho vault
-    U->>S: One signature: burn USDC with deposit instructions
+    U->>S: Burn USDC with deposit instructions
     S-->>C: Burn confirmed, Circle attests
     C->>A: Forwarding Service submits the Arc transaction
     A->>A: GenericExecutor mints native USDC

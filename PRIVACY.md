@@ -1,8 +1,8 @@
 # Privacy Policy
 
-Last updated: December 10, 2026
+Last updated: December 23, 2026
 
-FlowFi is built to need as little of your data as possible. This page lists exactly what's collected, why, and who else sees it.
+FlowFi is built to need as little of your data as possible. This page explains how your data is handled.
 
 ## What FlowFi collects
 
@@ -29,7 +29,7 @@ None of these third parties are chosen or controlled by FlowFi beyond the integr
 
 ## What FlowFi doesn't do
 
-FlowFi doesn't sell your data, doesn't run advertising, and doesn't use your data for anything beyond making the specific feature you're using work.
+FlowFi doesn't sell your data and doesn't run advertising.
 
 ## Blockchain data
 

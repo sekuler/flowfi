@@ -64,12 +64,12 @@ const CSS = `
 
 type Ico = ComponentType<{ size?: number }>;
 const STEPS: { title: string; text: string; tiles: { Icon: Ico; label: string; main?: boolean }[] }[] = [
-  { title: "Connect", text: "Connect your own wallet. Your keys stay with you.",
-    tiles: [{ Icon: Wallet, label: "Wallet", main: true }] },
-  { title: "Choose", text: "Bridge USDC to Arc, swap between tokens, or earn with Morpho and Aave. Everything sits in one app.",
-    tiles: [{ Icon: Zap, label: "Bridge" }, { Icon: ArrowLeftRight, label: "Swap", main: true }, { Icon: BarChart3, label: "Earn" }] },
-  { title: "Sign", text: "Check the details and sign. Nothing moves until you approve it.",
-    tiles: [{ Icon: PenLine, label: "Sign", main: true }] },
+  { title: "Bring", text: "Move USDC, EURC and cirBTC to Arc with Circle CCTP, or almost any token with routes from LI.FI, Relay and Eco.",
+    tiles: [{ Icon: Zap, label: "Bridge", main: true }] },
+  { title: "Swap", text: "See quotes from FlowFi's own router, KyberSwap, De¹, Uniswap and LI.FI side by side, and choose one.",
+    tiles: [{ Icon: ArrowLeftRight, label: "Swap", main: true }] },
+  { title: "Earn", text: "Put your assets to work with Morpho and Aave on Arc, or borrow against them.",
+    tiles: [{ Icon: BarChart3, label: "Earn", main: true }] },
 ];
 
 // #147 Stacking cards: each step sticks a little lower than the one before and covers it;
@@ -103,7 +103,7 @@ export function HowItWorks() {
       <style>{CSS}</style>
       <div className="ff-sec-head">
         <span className="ff-sec-kicker">How it works</span>
-        <h2>Three steps. That's it.</h2>
+        <h2>Bring. Swap. Earn.</h2>
       </div>
       {STEPS.map((s, i) => (
         <article key={s.title} className="ff-stack-card" style={{ top: 96 + i * 16 }}>
@@ -157,7 +157,7 @@ export function SecuritySection() {
 }
 
 const FAQS = [
-  { q: "What is FlowFi?", a: "FlowFi is an app on Arc where you can bridge, swap, send and earn with USDC, EURC and other tokens, all in one place." },
+  { q: "What is FlowFi?", a: "FlowFi brings your assets to Arc from the chain you're on and puts them to work there. You can bridge, swap, earn, borrow and send from one app, and you sign every step in your own wallet." },
   { q: "Does FlowFi charge a fee?", a: "No. FlowFi adds no fee of its own on bridge, swap or Earn. You only pay the network gas and any fee set by the route or protocol you choose, and you see it before you sign." },
   { q: "Who holds my assets?", a: "You do. You connect your own wallet and sign every transaction, and FlowFi never holds your keys." },
   { q: "Which chains can I bridge from?", a: "Ethereum, Base, Arbitrum, Solana, Sui and many more, through LI.FI and Circle's CCTP." },

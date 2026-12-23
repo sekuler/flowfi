@@ -14,7 +14,7 @@ FlowFi is a certified member of the Circle Alliance Program.
 | [Bridge](/use/bridge) | Native USDC from 18 chains, EURC, cirBTC and WETH with Circle Bridge Kit, USDC from Sui, and any token through LI.FI, Relay and Eco |
 | [Gateway](/use/gateway) | One balance for USDC, EURC and cirBTC across six chains, sendable in seconds |
 | [Earn](/use/earn) | Morpho vaults and the Aave V4 USDC market, compared side by side |
-| [Earn from another chain](/use/earn-from-another-chain) | Deposit USDC from Base, Ethereum or another chain into an Arc vault with one signature |
+| [Earn from another chain](/use/earn-from-another-chain) | Deposit USDC from Base, Ethereum or another chain straight into an Arc vault |
 | [Borrow](/use/borrow) | Borrow USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 |
 | [Send and batch payments](/use/send) | Send any token on Arc, request a payment with a link, or pay many addresses in one transaction |
 | [Portfolio and history](/use/portfolio) | Net worth on Arc and other chains, including DeFi positions, and every past transaction |

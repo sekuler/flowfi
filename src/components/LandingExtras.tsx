@@ -113,29 +113,29 @@ export function WhyFlowFi() {
     <section className="ff-why">
       <style>{CSS}</style>
       <h2>Built for <em>USDC</em>. Live on <em>Arc</em>.</h2>
-      <p className="ff-why-sub">Move, swap and earn from one simple app, with your own wallet.</p>
+      <p className="ff-why-sub">Three things FlowFi built itself.</p>
       <div className="ff-why-grid">
         <article className="ff-why-card" onPointerMove={tilt} onPointerLeave={untilt}>
           <div className="ff-why-art">
-            {[["Base", "Arc"], ["Ethereum", "Arc"], ["Sui", "Arc"]].map(([a, b], i) => (
+            {[["Base", "Vault on Arc"], ["Ethereum", "Vault on Arc"], ["Arbitrum", "Vault on Arc"]].map(([a, b], i) => (
               <div key={a} className="ff-route" style={{ ["--d" as string]: `${i * 1.5}s` }}>
                 <span className="ff-chip">{a}</span>
                 <span className="ff-track"><ArrowRight size={15} /><i className="ff-coin" /></span>
-                <span className="ff-chip">{b}</span>USDC<span className="ff-route-end">Native</span>
+                <span className="ff-chip">{b}</span><span className="ff-route-end">1 step</span>
               </div>
             ))}
           </div>
-          <div className="ff-why-body"><h3>Move USDC natively</h3><p>Bring USDC to Arc through Circle's own protocol, with no wrapped tokens.</p></div>
+          <div className="ff-why-body"><h3>From another chain straight to a vault</h3><p>Your USDC goes into a Morpho vault on Arc over Circle CCTP, with no separate bridge step and nothing to sign on Arc.</p></div>
         </article>
         <article className="ff-why-card" onPointerMove={tilt} onPointerLeave={untilt}>
           <div className="ff-why-art"><FlowArt /></div>
-          <div className="ff-why-body"><h3>You stay in control</h3><p>You sign every transaction with your own wallet. Your keys stay with you.</p></div>
+          <div className="ff-why-body"><h3>Checked before you sign</h3><p>FlowFi tests swaps, deposits and batch payments onchain first. You sign with your own wallet, and your keys stay with you.</p></div>
         </article>
         <article className="ff-why-card" onPointerMove={tilt} onPointerLeave={untilt}>
           <div className="ff-why-art"><div className="ff-logos">
-            <img src="/logos/ecosystem/morpho.jpg" alt="Morpho" /><img src="/logos/ecosystem/aave.png" alt="Aave" /><img src="/logos/ecosystem/lifi.png" alt="LI.FI" />
+            <img src="/logos/ecosystem/uniswap.jpg" alt="Uniswap" /><img src="/logos/de1.png" alt="De¹" /><img src="/logos/ecosystem/lifi.png" alt="LI.FI" />
           </div></div>
-          <div className="ff-why-body"><h3>All in one place</h3><p>Earn with Morpho and Aave, and swap or bridge through LI.FI from one app.</p></div>
+          <div className="ff-why-body"><h3>Our own swap router</h3><p>It can split one swap across several sources in a single transaction, and it cancels if you would get less than your minimum.</p></div>
         </article>
       </div>
     </section>

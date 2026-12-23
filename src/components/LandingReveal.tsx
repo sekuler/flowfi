@@ -9,6 +9,7 @@ const TARGETS = [
   ".ff-why-card",
   ".ff-sec-head",
   ".ff-safe-item",
+  ".ff-agent > *",
   ".ff-faq-item",
   ".ff-show > *",
   ".ff-cta > h2",

@@ -6,6 +6,7 @@ import HeroVisual from "./components/HeroVisual";
 import LandingReveal from "./components/LandingReveal";
 import LandingFx, { RollText } from "./components/LandingFx";
 import { HowItWorks, SecuritySection, Faq } from "./components/LandingSections";
+import { AgentSection } from "./components/LandingAgents";
 import { WhyFlowFi, ClosingCta } from "./components/LandingExtras";
 import ProductShowcase from "./components/ProductShowcase";
 import SiteFooter from "./components/SiteFooter";
@@ -520,7 +521,7 @@ function AppInner() {
           <div className="flowfi-display" style={{ fontSize: 19, fontWeight: 700, lineHeight: 1.1, color: "#111827" }}>Flow<span style={{ color: "#3D5AF1" }}>Fi</span></div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "6px 14px", borderRadius: 999, border: "1px solid #E5DEFA", fontSize: 11.5, fontWeight: 700, color: "#374151" }}>
+          <div style={{ display: isMobile ? "none" : "inline-flex", alignItems: "center", gap: 7, padding: "6px 14px", borderRadius: 999, border: "1px solid #E5DEFA", fontSize: 11.5, fontWeight: 700, whiteSpace: "nowrap", color: "#374151" }}>
             <span className="flowfi-live-dot" style={{ width: 6, height: 6, borderRadius: "50%", background: "#22C55E" }} />
             ARC MAINNET LIVE
           </div>
@@ -540,7 +541,7 @@ function AppInner() {
             <span style={{ background: "linear-gradient(90deg, #7C3AED, #3B82F6)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", backgroundClip: "text" }}>All in one flow.</span>
           </h1>
           <p style={{ fontSize: isMobile ? 18 : 20, color: "#4B5563", lineHeight: 1.65, maxWidth: 520, marginBottom: 30 }}>
-            Bring USDC to Arc from Ethereum, Base, Solana, Sui and more. Swap it, or earn with Morpho and Aave. You sign every transaction.
+            Bring your assets to Arc from Ethereum, Base, Solana, Sui and more, and put them to work there. You sign every step in your own wallet.
           </p>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 20, marginBottom: 28 }}>
             <button className="ff-magnet" onClick={() => setShowConnectModal(true)}
@@ -594,7 +595,7 @@ function AppInner() {
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "2.5rem 3rem", paddingTop: 24, borderTop: "1px solid #E5DEFA" }}>
           {[
             { title: "Fast Transactions", sub: "Seconds, not minutes", Icon: Zap },
-            { title: "Multi-Route Aggregation", sub: "LI.FI + Circle CCTP V2", Icon: Repeat },
+            { title: "Routes compared for you", sub: "LI.FI, Relay, Eco and Circle CCTP", Icon: Repeat },
             { title: "Secure & Transparent", sub: "Self-custody by default", Icon: ShieldCheckIcon },
             { title: "Easy to Use", sub: "DeFi for everyone", Icon: Sparkles },
           ].map((f) => (
@@ -624,6 +625,7 @@ function AppInner() {
       )}
       <ProductShowcase onOpen={() => exploreAs("mainnetbridge")} />
       <SecuritySection />
+      <AgentSection />
       <Faq />
       <ClosingCta onConnect={() => setShowConnectModal(true)} onExplore={() => exploreAs("mainnetbridge")} />
       <LandingReveal />

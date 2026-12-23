@@ -5,7 +5,7 @@ const SLIDES = [
   { src: "/screenshots/2-Home.jpg", label: "Home", alt: "FlowFi home screen" },
   { src: "/screenshots/3-Bridge.jpg", label: "Bridge", alt: "FlowFi Bridge screen" },
   { src: "/screenshots/4-Swap.jpg", label: "Swap", alt: "FlowFi Swap screen" },
-  { src: "/screenshots/5-earn-borrow.jpg", label: "Earn", alt: "FlowFi Earn screen" },
+  { src: "/screenshots/5-earn-borrow.jpg", label: "Earn & Borrow", alt: "FlowFi Borrow screen" },
   { src: "/screenshots/7-gateway.jpg", label: "Gateway", alt: "FlowFi Gateway screen" },
   { src: "/screenshots/8-dashboard.jpg", label: "Dashboard", alt: "FlowFi Dashboard screen" },
 ];

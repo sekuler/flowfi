@@ -305,9 +305,9 @@ export default function CopilotHomeMainnet({ address, balances, onNavigate, prov
           <span style={{ fontSize: isMobile ? 46 : 62, fontWeight: 700, lineHeight: 1, letterSpacing: "-0.035em", fontVariantNumeric: "tabular-nums" }}>
             {balancesLoading ? "…" : hidden ? "••••" : fmtUsd(total)}
           </span>
-          {change && !hidden && (
-            <span style={{ fontSize: 15, fontWeight: 600, color: change.pct >= 0 ? "#7CF2B4" : "#FFB4B4" }}>
-              {change.pct >= 0 ? "↑ +" : "↓ "}{change.pct.toFixed(1)}% <span style={{ fontWeight: 500, opacity: 0.75 }}>7 days</span>
+          {change && Math.abs(change.abs) >= 0.01 && !hidden && (
+            <span style={{ fontSize: 15, fontWeight: 600, color: change.abs >= 0 ? "#7CF2B4" : "#FFB4B4" }}>
+              {change.abs >= 0 ? "↑ +" : "↓ −"}{fmtUsd(Math.abs(change.abs))} <span style={{ fontWeight: 500, opacity: 0.75 }}>7 days</span>
             </span>
           )}
         </div>
