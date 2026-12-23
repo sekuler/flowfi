@@ -32,6 +32,7 @@ export const sidebar = [
       { text: "Borrow", link: "/use/borrow" },
       { text: "Send and batch payments", link: "/use/send" },
       { text: "Portfolio and history", link: "/use/portfolio" },
+      { text: "Live map", link: "/use/live-map" },
       { text: "Flow Print", link: "/use/flow-print" },
       { text: "Copilot", link: "/use/copilot" },
     ],

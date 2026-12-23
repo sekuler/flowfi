@@ -70,7 +70,7 @@ export async function printCard(story: Story, seed: string, until: number, text:
 
   g.font = `500 21px ${TEXT}`;
   let at = left;
-  for (const k of kindsIn(story).slice(0, 6)) {
+  for (const k of kindsIn(story)) {
     const wide = g.measureText(KIND_NAMES[k]).width + 46;
     if (at + wide > W - 50) { at = left; line += 36; }
     g.fillStyle = `rgb(${COLORS[k]})`;
