@@ -96,6 +96,14 @@ const b32 = (a: string) => pad(a as `0x${string}`, { size: 32 });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const toJSON = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
 
+class NothingSent extends Error {}
+// Errors that prove the transfer didn't happen: refused in the wallet, refused by Circle before it was accepted, or
+// reported by Circle as failed. Anything else (a timeout, a lost connection) may have gone through.
+function nothingWasSent(e: unknown): boolean {
+  const { type, message } = e as { type?: string; message?: string };
+  return e instanceof NothingSent || isUserRejection(e) || ["INPUT", "BALANCE", "LIQUIDITY", "ONCHAIN"].includes(type ?? "") || /insufficient total maxfee/i.test(message ?? "");
+}
+
 async function switchTo(provider: EIP1193Provider, chain: Chain) {
   const want = `0x${chain.id.toString(16)}`;
   const cur = (await provider.request({ method: "eth_chainId" })) as string;
@@ -288,12 +296,14 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
       setDMsg(kitDeposit && !isUserRejection(e)
         ? "We couldn't confirm whether your deposit went through. Check your wallet's activity and your Gateway balance before trying again."
         : friendlyTxError(e, "Deposit failed."));
+      if (kitDeposit && !isUserRejection(e)) setDepAmount(""); // so one more tap can't deposit twice
     }
   }
 
   async function transfer() {
     if (!owner) return;
     setTStep("busy"); setTMsg("Getting Circle's fee quote...");
+    let submitting = false; // from here on, an error doesn't prove that nothing was sent
     try {
      let transferId: string;
      if (USE_KIT) {
@@ -308,6 +318,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
         to: { chain: KIT_CHAIN[to.key], recipientAddress: (tab === "withdraw" ? owner : recipient).trim(), useForwarder: true },
       });
       let res: Awaited<ReturnType<typeof doSpend>>;
+      submitting = true;
       try {
         res = await doSpend();
       } catch (e: unknown) {
@@ -370,18 +381,23 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
       setTMsg(`Circle is delivering your ${token} on ${to.name}...`);
       const start = Date.now();
       while (Date.now() - start < 300000) {
-        const sRes = await fetch(`${GATEWAY_API}/v1/transfer/${transferId}`, { cache: "no-store" });
-        const st = await sRes.json().catch(() => ({}));
+        // The transfer is already with Circle: a connection error here only means asking again.
+        const st = await fetch(`${GATEWAY_API}/v1/transfer/${transferId}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({}));
         const status = String(st?.status ?? "").toLowerCase();
         if (status === "confirmed" || status === "finalized") {
           setTStep("done"); setTMsg(`${tAmount} ${token} delivered on ${to.name}.`); setTAmount(""); setTimeout(refresh, 2000);
           return;
         }
-        if (status === "failed" || status === "expired") throw new Error(`Transfer ${status}. Your Gateway balance was not spent.`);
+        if (status === "failed" || status === "expired") throw new NothingSent(`Transfer ${status}. Your Gateway balance was not spent.`);
         await sleep(3000);
       }
-      setTStep("pending"); setTMsg("Submitted, but delivery isn't confirmed yet. Check your balance on the destination in a few minutes before trying again.");
+      setTStep("pending"); setTMsg("Submitted, but delivery isn't confirmed yet. Check your balance on the destination in a few minutes before trying again."); setTAmount("");
     } catch (e: unknown) {
+      if (submitting && !nothingWasSent(e)) {
+        setTStep("pending"); setTMsg("We couldn't confirm whether your transfer went through. Check your Gateway balance and the destination before trying again.");
+        setTAmount(""); // so one more tap can't send twice
+        return;
+      }
       setTStep("error"); setTMsg(friendlyTxError(e, "Transfer failed."));
     }
   }
@@ -476,7 +492,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
       {([["deposit", "Deposit"], ["send", "Send"], ["withdraw", "Withdraw"]] as const).map(([k, t]) => {
         const on = tab === k;
         return (
-          <button key={k} type="button" role="tab" aria-selected={on} onClick={() => { setTab(k); setTStep("idle"); setTMsg(null); }}
+          <button key={k} type="button" role="tab" aria-selected={on} disabled={tStep === "busy" || dStep === "busy"} onClick={() => { setTab(k); setTStep("idle"); setTMsg(null); }}
             style={{ flex: 1, height: 48, border: "none", background: "transparent", cursor: "pointer", fontSize: 16, fontWeight: on ? 600 : 500, color: on ? BLUE : MUTED, borderBottom: on ? `2.5px solid ${BLUE}` : "2.5px solid transparent", marginBottom: -1 }}>
             {t}
           </button>

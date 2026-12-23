@@ -10,6 +10,7 @@ import { SOURCE_CHAINS } from "./cctpSourceChains";
 import { BridgeKit } from "@circle-fin/bridge-kit";
 import { createKitAdapter } from "../kitAdapter";
 import { isUserRejection, friendlyTxError } from "./UnconfirmedTx";
+import { minedTx, pendingStore, TxReplaced, UNFINISHED_ELSEWHERE } from "../pendingTransfer";
 
 // Native EURC, cirBTC and WETH into Arc Mainnet via Circle's "CCTP for non-USDC" (CrossChainTokenService).
 // Sources (verified 2026-09-23 and re-checked 2026-12-19 against developers.circle.com and Iris):
@@ -37,7 +38,8 @@ const TOKENS: Record<TokenKey, { id: `0x${string}`; symbol: string; decimals: nu
 const ARC_MESSAGE_TRANSMITTER_V2 = "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64" as const;
 const ARC_DOMAIN = 26;
 const IRIS_API = "https://iris-api.circle.com";
-const PENDING_KEY = "flowfi-eurc-pending";
+type Pending = { hash?: string; srcIdx?: number; address?: string; amount?: string; token?: TokenKey };
+const pendingFor = (address: string) => pendingStore<Pending>("flowfi-eurc-pending", address);
 
 // Circle Bridge Kit (CCTPx provider) runs new EURC / cirBTC transfers: approve, signed fee quote,
 // crossChainTransfer and Circle's forwarded delivery on Arc. Resume keeps the manual path below.
@@ -135,21 +137,17 @@ export default function NativeEurcBridge({ address, provider }: { address: strin
   const [maybeSent, setMaybeSent] = useState(false);
 
   function savePending(hash: string, idx: number, amt: string) {
-    try { localStorage.setItem(PENDING_KEY, JSON.stringify({ hash, srcIdx: idx, address, amount: amt, token: tokenKey })); } catch { /* ignore */ }
+    pendingFor(address).save({ hash, srcIdx: idx, address, amount: amt, token: tokenKey });
   }
-  function clearPending() { try { localStorage.removeItem(PENDING_KEY); } catch { /* ignore */ } }
+  function clearPending() { pendingFor(address).clear(); }
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(PENDING_KEY);
-      if (!raw) return;
-      const p = JSON.parse(raw) as { hash?: string; srcIdx?: number; address?: string; amount?: string; token?: TokenKey };
-      if (!p.hash || typeof p.srcIdx !== "number" || !SOURCES[p.srcIdx] || p.address?.toLowerCase() !== address.toLowerCase()) return;
-      setTxHash(p.hash); setPendingSrc(p.srcIdx); setSrcIdx(p.srcIdx); setAmount(p.amount ?? "");
-      if (p.token && TOKENS[p.token]) setTokenKey(p.token);
-      setStep("error");
-      setError("You have an unfinished transfer: it was sent, but we haven't confirmed delivery on Arc yet.");
-    } catch { /* ignore */ }
+    const p = pendingFor(address).read();
+    if (!p?.hash || typeof p.srcIdx !== "number" || !SOURCES[p.srcIdx]) return;
+    setTxHash(p.hash); setPendingSrc(p.srcIdx); setSrcIdx(p.srcIdx); setAmount(p.amount ?? "");
+    if (p.token && TOKENS[p.token]) setTokenKey(p.token);
+    setStep("error");
+    setError("You have an unfinished transfer: it was sent, but we haven't confirmed delivery on Arc yet.");
   }, [address]);
 
   // EURC balance on the selected source chain (token address resolved from Circle's service).
@@ -238,6 +236,8 @@ export default function NativeEurcBridge({ address, provider }: { address: strin
   async function send() {
     if (!provider || !amount.trim()) return;
     setError(null); setTxHash(null); setMintHash(null); setPendingSrc(null); setMaybeSent(false);
+    // A second transfer must not replace the recovery record of one that isn't finished (another tab, say).
+    if (pendingFor(address).read()) { setError(UNFINISHED_ELSEWHERE); setStep("error"); return; }
     const s = SOURCES[srcIdx];
     try {
       await switchTo(provider, s.chain);
@@ -265,7 +265,7 @@ export default function NativeEurcBridge({ address, provider }: { address: strin
       if (allowed < amountRaw) {
         setStep("approving");
         const approveHash = await wc.sendTransaction({ to: token, data: encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [tokenManager, amountRaw] }) });
-        const ar = await pc.waitForTransactionReceipt({ hash: approveHash });
+        const ar = await minedTx(pc, approveHash);
         if (ar.status === "reverted") throw new Error("The approval reverted. Nothing was sent.");
       }
 
@@ -286,11 +286,16 @@ export default function NativeEurcBridge({ address, provider }: { address: strin
         }),
       });
       setTxHash(hash); setPendingSrc(srcIdx); savePending(hash, srcIdx, amount.trim());
-      const r = await pc.waitForTransactionReceipt({ hash });
+      const r = await minedTx(pc, hash).catch((e: unknown) => {
+        if (e instanceof TxReplaced) { clearPending(); setTxHash(null); setPendingSrc(null); }
+        throw e;
+      });
+      const landed = r.transactionHash ?? hash; // a new hash if the wallet sped it up
+      if (landed !== hash) { setTxHash(landed); savePending(landed, srcIdx, amount.trim()); }
       if (r.status === "reverted") { clearPending(); setTxHash(null); setPendingSrc(null); throw new Error("The transfer reverted on the source chain. Nothing was sent."); }
 
       setStep("delivering");
-      const out = await waitDelivered(hash, s, q.fast ? 5 : s.stdMaxMin);
+      const out = await waitDelivered(landed, s, q.fast ? 5 : s.stdMaxMin);
       if (out.fwd) setMintHash(out.fwd);
       if (!out.delivered) throw new Error(`Circle hasn't delivered on Arc yet. Your ${tok.symbol} was sent, so don't send again. Use Resume to check again.`);
       clearPending(); setStep("done");
@@ -466,7 +471,7 @@ export default function NativeEurcBridge({ address, provider }: { address: strin
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <input className="ff-eurc-amt" type="text" inputMode="decimal" value={amount} placeholder="0.00" disabled={busy || unfinished} aria-label={`${tok.symbol} amount`}
-            onChange={(e) => { if (/^\d*\.?\d*$/.test(e.target.value)) setAmount(e.target.value); }}
+            onChange={(e) => { if (new RegExp(`^\\d*\\.?\\d{0,${tok.decimals}}$`).test(e.target.value)) setAmount(e.target.value); }}
             style={{ flex: 1, minWidth: 0, fontSize: 30, fontWeight: 700, color: INK, padding: 0 }} />
           <span style={{ display: "flex", alignItems: "center", gap: 6, background: "#fff", borderRadius: 999, padding: "5px 12px 5px 6px", fontSize: 13, fontWeight: 700, color: INK, boxShadow: "0 1px 3px rgba(17,24,39,0.06)" }}>
             {tokenKey === "eurc"

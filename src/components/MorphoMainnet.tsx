@@ -950,7 +950,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
           {withdrawLimited && earnAction === "withdraw" && <p style={{ margin: 0, fontSize: 12, color: "#B45309" }}>The vault's funds are mostly lent out right now, so only part of your deposit can be withdrawn at once.</p>}
           {xChain && segmented([{ k: "arc", t: "From Arc" }, { k: "chain", t: "From another chain" }], depositFrom, setDepositFrom, "Deposit from")}
           {xChain && depositFrom === "chain" ? (
-            <CrossChainEarnDeposit key={vault.address} owner={owner} provider={provider!} vault={vault.address as `0x${string}`} vaultName={vault.name} onDone={() => setTick((t) => t + 1)} />
+            <CrossChainEarnDeposit key={`${owner}-${vault.address}`} owner={owner} provider={provider!} vault={vault.address as `0x${string}`} vaultName={vault.name} onDone={() => setTick((t) => t + 1)} />
           ) : (<>
           {amountBox()}
           {earnAction === "deposit" && (

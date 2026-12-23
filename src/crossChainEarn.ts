@@ -1,6 +1,6 @@
 import {
   createPublicClient, http, encodeAbiParameters, encodeFunctionData, parseAbiParameters, parseAbi, parseEventLogs, concat, pad, size, stringToHex, numberToHex,
-  type Hex, type PublicClient,
+  type Hex, type Log, type PublicClient,
 } from "viem";
 import type { SourceChain } from "./components/cctpSourceChains";
 
@@ -27,6 +27,8 @@ export const IRIS_API = "https://iris-api.circle.com";
 export const TOKEN_MESSENGER_WITH_FEES = "0x71f54F818671cD0D7ea140Da213e5C8b5C92a408" as const;
 export const GENERIC_EXECUTOR = "0xFa7be2f04F3Ad4ca969260729c6d45B5625984A7" as const;
 export const DEPOSIT_FOR_HANDLER = "0x16529813203f77E036576666336554a1210dce4D" as const;
+const MESSAGE_TRANSMITTER = "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64" as const;
+const USED_NONCES_ABI = parseAbi(["function usedNonces(bytes32 nonce) view returns (uint256)"]);
 // Set to false to hide "From another chain" in Earn.
 const ENABLED = true;
 export const crossChainEarnReady = () => ENABLED;
@@ -148,6 +150,17 @@ export async function forwardStatus(src: SourceChain, burnTx: Hex): Promise<Forw
 export async function depositConfirmed(arc: PublicClient, arcTx: Hex): Promise<boolean> {
   const rc = await arc.getTransactionReceipt({ hash: arcTx });
   if (rc.status !== "success") return false;
-  const logs = parseEventLogs({ abi: EXECUTOR_EVENTS, logs: rc.logs.filter((l) => l.address.toLowerCase() === GENERIC_EXECUTOR.toLowerCase()) });
+  return ranDeposit(rc.logs);
+}
+
+/** True when these logs show Circle's executor running its deposit handler. */
+export function ranDeposit(all: Log[]): boolean {
+  const logs = parseEventLogs({ abi: EXECUTOR_EVENTS, logs: all.filter((l) => l.address.toLowerCase() === GENERIC_EXECUTOR.toLowerCase()) });
   return logs.some((l) => l.args.handler.toLowerCase() === DEPOSIT_FOR_HANDLER.toLowerCase());
+}
+
+/** True when Arc has already received this CCTP message. */
+export async function messageUsed(arc: PublicClient, message: Hex): Promise<boolean> {
+  const used = await arc.readContract({ address: MESSAGE_TRANSMITTER, abi: USED_NONCES_ABI, functionName: "usedNonces", args: [`0x${message.slice(26, 90)}`] });
+  return used > 0n;
 }

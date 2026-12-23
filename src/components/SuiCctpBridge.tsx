@@ -8,6 +8,8 @@ import type { Wallet, WalletAccount } from "@mysten/wallet-standard";
 import { ArrowRight, Check } from "lucide-react";
 import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { USDC_LOGO } from "./tokenLogos";
+import { friendlyTxError, isUserRejection } from "./UnconfirmedTx";
+import { pendingStore, UNFINISHED_ELSEWHERE } from "../pendingTransfer";
 
 // Native USDC from Sui into Arc Mainnet over Circle CCTP V2 (Sui domain 8 -> Arc domain 26).
 // Sources (verified 2026-10-20 against developers.circle.com):
@@ -35,7 +37,8 @@ const STANDARD_FINALITY = 2000;
 
 const ARC_MESSAGE_TRANSMITTER_V2 = "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64" as const;
 const IRIS_API = "https://iris-api.circle.com";
-const PENDING_KEY = "flowfi-sui-pending";
+type Pending = { digest?: string; address?: string; amount?: string };
+const pendingFor = (address: string) => pendingStore<Pending>("flowfi-sui-pending", address);
 const WALLET_KEY = "flowfi-sui-wallet";
 // receiveMessage on Arc uses roughly 150-200k gas; this is the budget we check the Arc balance against.
 const ARC_MINT_GAS = 300_000n;
@@ -91,15 +94,19 @@ async function switchToArc(provider: EIP1193Provider) {
 
 type IrisResult = { message: `0x${string}`; attestation: `0x${string}`; minted: boolean } | null;
 
+// Has this message already been received on Arc?
+async function nonceUsed(message: string): Promise<boolean> {
+  const nonce = `0x${message.slice(26, 90)}` as `0x${string}`;
+  return Number(await arcPc.readContract({ address: ARC_MESSAGE_TRANSMITTER_V2, abi: USED_NONCES_ABI, functionName: "usedNonces", args: [nonce] })) > 0;
+}
+
 // One look at Iris for this Sui digest. null = not attested yet.
 async function checkIris(digest: string): Promise<IrisResult> {
   const res = await fetch(`${IRIS_API}/v2/messages/${SUI_DOMAIN}?transactionHash=${digest}`);
   if (res.status === 404 || !res.ok) return null;
   const msg = (await res.json())?.messages?.[0];
   if (!msg?.message || msg.message === "0x" || !msg.attestation || msg.attestation === "PENDING") return null;
-  const nonce = `0x${(msg.message as string).slice(26, 90)}` as `0x${string}`;
-  const used = await arcPc.readContract({ address: ARC_MESSAGE_TRANSMITTER_V2, abi: USED_NONCES_ABI, functionName: "usedNonces", args: [nonce] });
-  return { message: msg.message, attestation: msg.attestation, minted: Number(used) > 0 };
+  return { message: msg.message, attestation: msg.attestation, minted: await nonceUsed(msg.message) };
 }
 
 export default function SuiCctpBridge({ address, provider }: { address: string; provider?: EIP1193Provider }) {
@@ -115,6 +122,7 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
   const [error, setError] = useState<string | null>(null);
   const [digest, setDigest] = useState<string | null>(null);
   const [mintHash, setMintHash] = useState<string | null>(null);
+  const [maybeSent, setMaybeSent] = useState(false);
 
   const busy = step === "building" || step === "burning" || step === "attesting" || step === "minting";
   const unfinished = step === "error" && !!digest;
@@ -208,21 +216,15 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
 
   // Unfinished transfer from an earlier visit.
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(PENDING_KEY);
-      if (!raw) return;
-      const p = JSON.parse(raw) as { digest?: string; address?: string; amount?: string };
-      if (!p.digest || p.address?.toLowerCase() !== address.toLowerCase()) return;
-      setDigest(p.digest); setAmount(p.amount ?? "");
-      setStep("error");
-      setError("You have an unfinished transfer from Sui: the USDC left Sui, but it hasn't been received on Arc yet.");
-    } catch { /* ignore */ }
+    const p = pendingFor(address).read();
+    if (!p?.digest) return;
+    setDigest(p.digest); setAmount(p.amount ?? "");
+    setStep("error");
+    setError("You have an unfinished transfer from Sui: the USDC left Sui, but it hasn't been received on Arc yet.");
   }, [address]);
 
-  function savePending(d: string, amt: string) {
-    try { localStorage.setItem(PENDING_KEY, JSON.stringify({ digest: d, address, amount: amt })); } catch { /* ignore */ }
-  }
-  function clearPending() { try { localStorage.removeItem(PENDING_KEY); } catch { /* ignore */ } }
+  function savePending(d: string, amt: string) { pendingFor(address).save({ digest: d, address, amount: amt }); }
+  function clearPending() { pendingFor(address).clear(); }
 
   // Wait for Circle's attestation, then mint on Arc with the user's EVM wallet.
   async function finish(d: string, maxMin: number) {
@@ -244,12 +246,17 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
     setMintHash(h);
     const rr = await arcPc.waitForTransactionReceipt({ hash: h });
     if (rr.status === "reverted") throw new Error("Receiving on Arc didn't go through. Use Resume to try again.");
+    // Trust the chain, not the hash the wallet returned: a transaction cancelled in the wallet also gets a "success"
+    // receipt. The recovery record is only erased once this message is really used.
+    if (!(await nonceUsed(att.message))) throw new Error("We couldn't confirm your USDC on Arc yet. Use Resume to check again.");
     clearPending(); setStep("done");
   }
 
   async function send() {
     if (!wallet || !account || !provider || !amount.trim()) return;
-    setError(null); setDigest(null); setMintHash(null);
+    setError(null); setDigest(null); setMintHash(null); setMaybeSent(false);
+    // A second transfer must not replace the recovery record of one that isn't finished (another tab, say).
+    if (pendingFor(address).read()) { setError(UNFINISHED_ELSEWHERE); setStep("error"); return; }
     try {
       const amountRaw = parseUnits(amount.trim(), 6);
       setStep("building");
@@ -298,7 +305,11 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
       const built = Transaction.from(await tx.build({ client: sui }));
 
       setStep("burning");
-      const out = await signAndExecuteTransaction(wallet, { transaction: built, account, chain: SUI_MAINNET_CHAIN });
+      const out = await signAndExecuteTransaction(wallet, { transaction: built, account, chain: SUI_MAINNET_CHAIN }).catch((e: unknown) => {
+        if (isUserRejection(e)) throw e;
+        setMaybeSent(true);
+        throw new Error("We couldn't confirm whether your transfer went through. Check your Sui wallet's activity before trying again.", { cause: e });
+      });
       setDigest(out.digest); savePending(out.digest, amount.trim());
       const r = await sui.waitForTransaction({ digest: out.digest });
       if (r.$kind === "FailedTransaction") {
@@ -308,9 +319,7 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
 
       await finish(out.digest, 30);
     } catch (e: unknown) {
-      const err = e as { shortMessage?: string; message?: string };
-      const msg = err.shortMessage || err.message || "Something went wrong.";
-      setError(/reject|denied|cancel/i.test(msg) ? "You cancelled in your wallet." : msg);
+      setError(isUserRejection(e) ? "You cancelled in your wallet." : friendlyTxError(e));
       setStep("error");
     }
   }
@@ -319,8 +328,7 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
     if (!digest) return;
     setError(null);
     try { await finish(digest, 1); } catch (e: unknown) {
-      const err = e as { shortMessage?: string; message?: string };
-      setError(err.shortMessage || err.message || "Something went wrong.");
+      setError(friendlyTxError(e));
       setStep("error");
     }
   }
@@ -344,7 +352,7 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
   if (busy) { cta = "Processing..."; ctaOn = false; }
   if (step === "done") { cta = "Send another"; ctaOn = true; ctaFn = reset; }
   if (unfinished) { cta = "Resume"; ctaOn = !!provider; ctaFn = resume; }
-  else if (step === "error") { cta = "Try again"; ctaOn = true; ctaFn = () => { setStep("idle"); setError(null); }; }
+  else if (step === "error") { cta = maybeSent ? "I checked my wallet. Send again" : "Try again"; ctaOn = true; ctaFn = () => { setStep("idle"); setError(null); }; }
 
   const statusText = {
     idle: "",

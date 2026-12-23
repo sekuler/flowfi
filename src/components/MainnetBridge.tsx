@@ -116,7 +116,7 @@ export default function MainnetBridge({ address, provider, onConnect }: { addres
         <>
           {mode === "cctp" && address && (
             <Suspense fallback={<div style={{ maxWidth: 480, margin: "0 auto", height: 420, background: "#fff", border: "1px solid #E7E4DD", borderRadius: 28 }} />}>
-              <NativeCctpBridge address={address} provider={provider} />
+              <NativeCctpBridge key={address} address={address} provider={provider} />
             </Suspense>
           )}
           {mode === "cctp" && !address && (
@@ -127,7 +127,7 @@ export default function MainnetBridge({ address, provider, onConnect }: { addres
 
           {mode === "eurc" && address && (
             <Suspense fallback={<div style={{ maxWidth: 480, margin: "0 auto", height: 420, background: "#fff", border: "1px solid #E7E4DD", borderRadius: 28 }} />}>
-              <NativeEurcBridge address={address} provider={provider} />
+              <NativeEurcBridge key={address} address={address} provider={provider} />
             </Suspense>
           )}
           {mode === "eurc" && !address && (
@@ -138,7 +138,7 @@ export default function MainnetBridge({ address, provider, onConnect }: { addres
 
           {mode === "sui" && address && (
             <Suspense fallback={<div style={{ maxWidth: 480, margin: "0 auto", height: 420, background: "#fff", border: "1px solid #E7E4DD", borderRadius: 28 }} />}>
-              <SuiCctpBridge address={address} provider={provider} />
+              <SuiCctpBridge key={address} address={address} provider={provider} />
             </Suspense>
           )}
           {mode === "sui" && !address && (

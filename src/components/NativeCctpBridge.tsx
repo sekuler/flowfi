@@ -8,6 +8,7 @@ import { useIsMobile } from "../useIsMobile";
 import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX, USDC_ERC20_DECIMALS } from "../chains";
 import { USDC_LOGO, ARC_LOGO } from "./tokenLogos";
 import { isUserRejection, friendlyTxError } from "./UnconfirmedTx";
+import { minedTx, pendingStore, TxReplaced, UNFINISHED_ELSEWHERE } from "../pendingTransfer";
 import { SOURCE_CHAINS, type SourceChain } from "./cctpSourceChains";
 
 // Native Circle CCTP V2 bridge into Arc Mainnet -- burn on the source
@@ -191,8 +192,8 @@ function UsdcLogo({ size }: { size: number }) {
 type Step = "idle" | "approving" | "burning" | "waiting-attestation" | "minting" | "done" | "error";
 
 // Older versions kept one shared record here. It is still read, so a transfer saved by one isn't lost.
-const LEGACY_PENDING_KEY = "flowfi-cctp-pending";
-const pendingKeyFor = (address: string) => `flowfi-cctp-pending-${address.toLowerCase()}`;
+type Pending = { hash?: string; sourceIdx?: number; address?: string; amount?: string; forwarded?: boolean };
+const pendingFor = (address: string) => pendingStore<Pending>("flowfi-cctp-pending", address);
 // Thrown when a burn may or may not have reached the chain.
 const MAYBE_SENT = "We couldn't confirm whether your transfer went through. Check your wallet's activity on the source chain before trying again.";
 
@@ -229,35 +230,24 @@ export default function NativeCctpBridge({ address, provider }: { address: strin
   const forwarding = forwardFeeRaw !== null;
 
   function savePending(hash: string, idx: number, amt: string, forwarded: boolean) {
-    try { localStorage.setItem(pendingKeyFor(address), JSON.stringify({ hash, sourceIdx: idx, address, amount: amt, forwarded })); } catch { /* ignore */ }
+    pendingFor(address).save({ hash, sourceIdx: idx, address, amount: amt, forwarded });
   }
-  function clearPending() {
-    try {
-      localStorage.removeItem(pendingKeyFor(address));
-      const legacy = JSON.parse(localStorage.getItem(LEGACY_PENDING_KEY) ?? "null") as { address?: string } | null;
-      if (legacy?.address?.toLowerCase() === address.toLowerCase()) localStorage.removeItem(LEGACY_PENDING_KEY);
-    } catch { /* ignore */ }
-  }
+  function clearPending() { pendingFor(address).clear(); }
 
   // An earlier transfer whose burn went through but whose mint on Arc never finished.
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(pendingKeyFor(address)) ?? localStorage.getItem(LEGACY_PENDING_KEY);
-      if (!raw) return;
-      const p = JSON.parse(raw) as { hash?: string; sourceIdx?: number; address?: string; amount?: string; forwarded?: boolean };
-      if (!p.hash || typeof p.sourceIdx !== "number" || !SOURCE_CHAINS[p.sourceIdx]) return;
-      if (p.address?.toLowerCase() !== address.toLowerCase()) return;
-      setBurnTxHash(p.hash);
-      setBurnSourceIdx(p.sourceIdx);
-      setSourceIdx(p.sourceIdx);
-      setAmount(p.amount ?? "");
-      setBurnForwarded(!!p.forwarded);
-      setStep("error");
-      setError(p.forwarded
-        ? "You have an unfinished transfer: the burn is confirmed, but we haven't seen Circle's delivery on Arc yet."
-        : "You have an unfinished transfer: the burn is confirmed, but the USDC hasn't been minted on Arc yet.");
-      setView("review");
-    } catch { /* ignore */ }
+    const p = pendingFor(address).read();
+    if (!p?.hash || typeof p.sourceIdx !== "number" || !SOURCE_CHAINS[p.sourceIdx]) return;
+    setBurnTxHash(p.hash);
+    setBurnSourceIdx(p.sourceIdx);
+    setSourceIdx(p.sourceIdx);
+    setAmount(p.amount ?? "");
+    setBurnForwarded(!!p.forwarded);
+    setStep("error");
+    setError(p.forwarded
+      ? "You have an unfinished transfer: the burn is confirmed, but we haven't seen Circle's delivery on Arc yet."
+      : "You have an unfinished transfer: the burn is confirmed, but the USDC hasn't been minted on Arc yet.");
+    setView("review");
   }, [address]);
 
   async function fetchBalance(c: SourceChain): Promise<string | null> {
@@ -462,14 +452,10 @@ export default function NativeCctpBridge({ address, provider }: { address: strin
     if (!resume && !amount.trim()) return;
     setError(null); setMaybeSent(false);
     // A second transfer must not replace the recovery record of one that isn't finished (another tab, say).
-    if (!resume) {
-      try {
-        if (localStorage.getItem(pendingKeyFor(address))) {
-          setError("You already have an unfinished transfer. Refresh this page and finish it first.");
-          setStep("error");
-          return;
-        }
-      } catch { /* ignore */ }
+    if (!resume && pendingFor(address).read()) {
+      setError(UNFINISHED_ELSEWHERE);
+      setStep("error");
+      return;
     }
     try {
       const src = resume ? burnSource : source;
@@ -524,7 +510,7 @@ export default function NativeCctpBridge({ address, provider }: { address: strin
           to: source.usdc,
           data: encodeFunctionData({ abi: ERC20_APPROVE_ABI, functionName: "approve", args: [CCTP_TOKEN_MESSENGER_V2, amountRaw] }),
         });
-        const approveReceipt = await publicClient.waitForTransactionReceipt({ hash: approveHash });
+        const approveReceipt = await minedTx(publicClient, approveHash);
         if (approveReceipt.status === "reverted") throw new Error("The approval transaction reverted. Nothing was sent.");
 
         setStep("burning");
@@ -548,7 +534,10 @@ export default function NativeCctpBridge({ address, provider }: { address: strin
         setBurnForwarded(forwardedBurn);
         savePending(burnHash, sourceIdx, amount.trim(), forwardedBurn);
         // If the wallet sped the burn up, it landed under a new hash, and Circle only knows that one.
-        const burnReceipt = await publicClient.waitForTransactionReceipt({ hash: burnHash as `0x${string}` });
+        const burnReceipt = await minedTx(publicClient, burnHash as `0x${string}`).catch((e: unknown) => {
+          if (e instanceof TxReplaced) { clearPending(); setBurnTxHash(null); setBurnSourceIdx(null); }
+          throw e;
+        });
         if (burnReceipt.transactionHash && burnReceipt.transactionHash !== burnHash) {
           burnHash = burnReceipt.transactionHash;
           setBurnTxHash(burnHash);
@@ -821,7 +810,7 @@ export default function NativeCctpBridge({ address, provider }: { address: strin
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <input className="ff-amount" type="text" inputMode="decimal" value={amount} placeholder="0.00"
-                onChange={(e) => { if (/^\d*\.?\d*$/.test(e.target.value)) setAmount(e.target.value); }}
+                onChange={(e) => { if (/^\d*\.?\d{0,6}$/.test(e.target.value)) setAmount(e.target.value); }}
                 style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 30, fontWeight: 700, color: "#111827", padding: 0 }} />
               <span style={{ display: "flex", alignItems: "center", gap: 6, background: "#fff", borderRadius: 999, padding: "5px 12px 5px 6px", fontSize: 13, fontWeight: 700, color: "#111827", boxShadow: "0 1px 3px rgba(17,24,39,0.06)" }}>
                 <UsdcLogo size={24} />

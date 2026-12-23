@@ -4,9 +4,10 @@ import { ExternalLink } from "lucide-react";
 import { arcMainnet } from "../chains";
 import { SOURCE_CHAINS, type SourceChain } from "./cctpSourceChains";
 import { friendlyTxError, isUserRejection } from "./UnconfirmedTx";
+import { minedTx, TxReplaced } from "../pendingTransfer";
 import {
   ARC_DOMAIN, GENERIC_EXECUTOR, TOKEN_MESSENGER_WITH_FEES, TMWF_ABI, EXECUTOR_ABI,
-  buildEarnHook, vaultAccepts, fetchEarnQuote, checkQuoteOnchain, quoteFresh, forwardStatus, depositConfirmed,
+  buildEarnHook, vaultAccepts, fetchEarnQuote, checkQuoteOnchain, quoteFresh, forwardStatus, depositConfirmed, ranDeposit, messageUsed,
   type EarnQuote,
 } from "../crossChainEarn";
 
@@ -16,6 +17,7 @@ const MUTED = "#5E5B6B";
 const LINE = "#DCE2F7";
 const arc = createPublicClient({ chain: arcMainnet, transport: http() });
 const pendingKey = (a: string) => `flowfi-xearn-${a.toLowerCase()}`;
+const hasPending = (a: string) => { try { return localStorage.getItem(pendingKey(a)) !== null; } catch { return false; } };
 type Pending = { src: string; burnTx: Hex; amount: string; vault: string; vaultName: string };
 type Step = "idle" | "working" | "delivering" | "done" | "failed";
 
@@ -131,6 +133,8 @@ export default function CrossChainEarnDeposit({ owner, provider, vault, vaultNam
           return;
         }
         if (st.state === "failed") {
+          // Already finished by hand on an earlier visit: only Circle's executor can use this message, and it deposits.
+          if (st.message && (await messageUsed(arc, st.message))) { savePending(null); setStep("done"); setMsg(null); onDone(); return; }
           setRelay(st.message && st.attestation ? { message: st.message, attestation: st.attestation } : null);
           setStep("failed");
           setMsg("Circle couldn't finish the deposit on Arc yet. Your USDC isn't lost: the transfer is signed by Circle and can be completed on Arc.");
@@ -144,7 +148,11 @@ export default function CrossChainEarnDeposit({ owner, provider, vault, vaultNam
 
   async function go() {
     if (!quote) return;
-    setStep("working"); setMsg(null); setArcTx(null); setRelay(null);
+    setBurnTx(null); setArcTx(null); setRelay(null);
+    // A second deposit must not replace the recovery record of one that isn't finished (another tab, say).
+    if (hasPending(owner)) { setStep("failed"); setMsg("You already have an unfinished deposit. Refresh this page to check on it first."); return; }
+    setStep("working"); setMsg(null);
+    let signing = false; // the wallet has the burn: an error doesn't prove that nothing was sent
     try {
       await switchTo(provider, src.chain);
       const spc = createPublicClient({ chain: src.chain, transport: http() });
@@ -161,7 +169,7 @@ export default function CrossChainEarnDeposit({ owner, provider, vault, vaultNam
       if (allowance < amt + q.fee) {
         setMsg(`Approve USDC on ${src.name} in your wallet...`);
         const h = await wc.writeContract({ address: src.usdc, abi: erc20Abi, functionName: "approve", args: [TOKEN_MESSENGER_WITH_FEES, amt + q.fee] });
-        const rc = await spc.waitForTransactionReceipt({ hash: h });
+        const rc = await minedTx(spc, h);
         if (rc.status !== "success") throw new Error("The approval failed. Nothing was sent.");
       }
       if (!quoteFresh(q, 25)) { setMsg("Refreshing Circle's fee..."); q = await newQuote(amt); setQuote(q); await checkQuoteOnchain(src, q); }
@@ -171,15 +179,27 @@ export default function CrossChainEarnDeposit({ owner, provider, vault, vaultNam
         account: owner, address: TOKEN_MESSENGER_WITH_FEES, abi: TMWF_ABI, functionName: "depositForBurnWithHookAndFees",
         args: [amt, ARC_DOMAIN, pad(GENERIC_EXECUTOR), src.usdc, pad(GENERIC_EXECUTOR), q.hook, { signedQuote: q.signedQuote, refundAddress: owner }],
       });
+      signing = true;
       const h = await wc.writeContract(request);
+      signing = false;
       setBurnTx(h);
-      const p: Pending = { src: src.key, burnTx: h, amount, vault, vaultName };
+      let p: Pending = { src: src.key, burnTx: h, amount, vault, vaultName };
       savePending(p);
-      const rc = await spc.waitForTransactionReceipt({ hash: h });
+      const rc = await minedTx(spc, h).catch((e: unknown) => {
+        if (e instanceof TxReplaced) { savePending(null); setBurnTx(null); }
+        throw e;
+      });
+      // If the wallet sped it up, it landed under a new hash, and Circle only knows that one.
+      if (rc.transactionHash !== h) { p = { ...p, burnTx: rc.transactionHash }; setBurnTx(p.burnTx); savePending(p); }
       if (rc.status !== "success") { savePending(null); throw new Error("The transaction reverted on the source chain. Nothing was sent."); }
       await track(p);
     } catch (e) {
       if (!alive.current) return;
+      if (signing && !isUserRejection(e)) {
+        setStep("failed"); setMsg("We couldn't confirm whether your deposit went through. Check your wallet's activity before trying again.");
+        setAmount(""); // so one more tap can't deposit twice
+        return;
+      }
       setStep(isUserRejection(e) ? "idle" : "failed");
       setMsg(isUserRejection(e) ? null : friendlyTxError(e, "The deposit didn't go through."));
     }
@@ -194,9 +214,10 @@ export default function CrossChainEarnDeposit({ owner, provider, vault, vaultNam
       const wc = createWalletClient({ account: owner, chain: arcMainnet, transport: custom(provider) });
       const { request } = await arc.simulateContract({ account: owner, address: GENERIC_EXECUTOR, abi: EXECUTOR_ABI, functionName: "execute", args: [relay.message, relay.attestation] });
       const h = await wc.writeContract(request);
-      const rc = await arc.waitForTransactionReceipt({ hash: h });
+      const rc = await minedTx(arc, h);
       if (rc.status !== "success") throw new Error("The transaction reverted on Arc.");
-      setArcTx(h); savePending(null); setStep("done"); setMsg(null); onDone();
+      if (!ranDeposit(rc.logs)) throw new Error("We couldn't confirm the deposit on Arc yet. Try again in a few minutes.");
+      setArcTx(rc.transactionHash); savePending(null); setStep("done"); setMsg(null); onDone();
     } catch (e) {
       setStep("failed"); setMsg(isUserRejection(e) ? "Cancelled. You can finish it anytime from this page." : friendlyTxError(e, "Couldn't finish on Arc yet. Try again in a few minutes."));
     }
