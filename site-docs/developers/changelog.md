@@ -14,6 +14,7 @@ What changed on FlowFi, newest first.
 - **More chains for EURC, plus WETH.** Bridge EURC to Arc from World Chain and Ink as well as Base, Ethereum and Avalanche, and bridge WETH from Ethereum, all with Circle's CCTP for non-USDC tokens. [Details](/use/bridge#eurc-cirbtc-and-weth)
 - **Earn from another chain.** Deposit USDC from Base, Ethereum or another CCTP chain straight into an Arc Morpho vault with one signature, using Circle's CCTP post-mint actions and Circle's own contracts. [Details](/use/earn-from-another-chain)
 - **FlowFi route.** Best price can now split one swap across KyberSwap, De¹, Uniswap and LI.FI in a single transaction through FlowFiSplitRouter, with the total output checked onchain. [Details](/technical/swap-routing)
+- **Agent API `/v1/earn`.** Agents can look up three large USDC vaults on Arc and their own deposits for free, and get ready-to-sign deposits and withdrawals for their own wallet. [Details](/developers/agent-api#safety-of-v1-earn)
 - **Agent API `/v1/swap`.** Agents can get a ready-to-sign, dry-run swap for their own wallet, in addition to quotes.
 - **Agent API.** Best swap price on Arc for AI agents at [agent.flowfi.finance](https://agent.flowfi.finance), paid per request with x402 and settled by Circle's Facilitator Service. [Details](/developers/agent-api)
 - **Any token, rebuilt.** Bridge → Any token and FlowFi Swap now compare routes from LI.FI, Relay and Eco in one list.

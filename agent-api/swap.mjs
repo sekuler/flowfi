@@ -115,10 +115,10 @@ export async function priceImpactBps(f, t, amt, out, TOKENS) {
 
 // Checks that need no payment: the agent must hold the amount it wants to swap.
 // When swapping USDC, gas (and the API fee, if paid from the same wallet) comes out of the same balance.
-export async function precheck(from, amt, taker, feeDue = 0n) {
+export async function precheck(from, amt, taker, feeDue = 0n, what = "swap") {
   try {
     const bal = await pc.readContract({ address: from.address, abi: erc20Abi, functionName: "balanceOf", args: [taker] });
-    if (bal < amt) return `taker holds ${formatUnits(bal, from.decimals)}, less than the amount to swap`;
+    if (bal < amt) return `taker holds ${formatUnits(bal, from.decimals)}, less than the amount to ${what}`;
     if (from.address.toLowerCase() === USDC) {
       const gas = ((await pc.getGasPrice()) * GAS_RESERVE_UNITS) / 10n ** 12n + 1n; // 18 -> 6 decimals
       const need = amt + feeDue + gas;

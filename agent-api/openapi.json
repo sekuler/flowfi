@@ -3,7 +3,7 @@
   "info": {
     "title": "FlowFi Agent API",
     "version": "1.0.0",
-    "description": "Best swap price on Arc, ready-to-sign swaps, and transfers of USDC, EURC and cirBTC to and from Arc for AI agents, paid per request with x402. Each quote costs 0.01 USDC on Arc or Base, settled by Circle's Facilitator Service. Quotes are compared live across the FlowFi route (FlowFi's own split router on Arc, which can split one swap across KyberSwap, Uniswap and LI.FI in a single transaction), KyberSwap, Uniswap and LI.FI. If no route exists, the agent is not charged.",
+    "description": "Best swap price on Arc, ready-to-sign swaps, transfers of USDC, EURC and cirBTC to and from Arc, and deposits into large USDC vaults on Arc for AI agents, paid per request with x402. Each quote costs 0.01 USDC on Arc or Base, settled by Circle's Facilitator Service. Quotes are compared live across the FlowFi route (FlowFi's own split router on Arc, which can split one swap across KyberSwap, Uniswap and LI.FI in a single transaction), KyberSwap, Uniswap and LI.FI. If no route exists, the agent is not charged.",
     "contact": {
       "name": "FlowFi",
       "url": "https://flowfi.finance",
@@ -731,6 +731,471 @@
         ]
       }
     },
+    "/v1/earn": {
+      "get": {
+        "summary": "USDC vaults on Arc",
+        "description": "Free. Three large USDC lending vaults on Arc, read from their contracts: size, how much can be withdrawn now, and what deposits gained or lost over the last 7 days. Alphabetical order, not a ranking and not advice. A deposit can lose value and the rate is not guaranteed.",
+        "operationId": "earnVaults",
+        "responses": {
+          "200": {
+            "description": "The vaults",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarnList"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit reached, too many requests at once, or too many unpaid attempts from one wallet. Not charged. Wait for Retry-After seconds, or a minute if it isn't set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Arc could not be read right now. Try again shortly.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "earn",
+          "vault",
+          "arc",
+          "usdc"
+        ]
+      }
+    },
+    "/v1/earn/position": {
+      "get": {
+        "summary": "What does a wallet have in the vaults?",
+        "description": "Free.",
+        "operationId": "earnPosition",
+        "parameters": [
+          {
+            "name": "wallet",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The wallet's deposits and what they are worth now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarnPositions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit reached, too many requests at once, or too many unpaid attempts from one wallet. Not charged. Wait for Retry-After seconds, or a minute if it isn't set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Arc could not be read right now. Try again shortly.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "earn",
+          "vault",
+          "arc",
+          "usdc"
+        ]
+      }
+    },
+    "/v1/earn/deposit": {
+      "get": {
+        "summary": "Deposit USDC into a vault on Arc",
+        "description": "Same x402 flow as /v1/quote. Returns the transactions that deposit USDC from the agent's wallet into Aave V4 or a Morpho vault, for the wallet to sign and send itself. FlowFi never holds funds or keys, and only the wallet can withdraw. Refused if the amount is more than 10% of the vault, or if ten times the amount couldn't be withdrawn right now. Approvals are exact, and the deposit is dry-run first. A deposit can lose value and the rate is not guaranteed.",
+        "operationId": "earnDeposit",
+        "parameters": [
+          {
+            "name": "vault",
+            "in": "query",
+            "required": true,
+            "description": "An id from /v1/earn.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "aave-usdc",
+                "galaxy-usdc",
+                "keyrock-usdc"
+              ]
+            }
+          },
+          {
+            "name": "amount",
+            "in": "query",
+            "required": true,
+            "description": "Amount of USDC in normal units, at most 6 decimals, e.g. 100",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taker",
+            "in": "query",
+            "required": true,
+            "description": "The agent's wallet on Arc. It signs, and it owns the deposit. Must be the wallet that signs the payment, unless allowOtherTaker=true.",
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            }
+          },
+          {
+            "name": "allowOtherTaker",
+            "in": "query",
+            "required": false,
+            "description": "Set to true only if the taker is a different wallet of your own than the one paying.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "PAYMENT-SIGNATURE",
+            "in": "header",
+            "required": false,
+            "description": "Base64 JSON x402 v2 payment payload (EIP-3009 authorization signed by the payer)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paid. Transactions to send from the wallet, in order.",
+            "headers": {
+              "PAYMENT-RESPONSE": {
+                "description": "Base64 JSON: success, transaction, network, payer",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarnAction"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment required: 0.01 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64 JSON x402 v2 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRequired"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters, not enough balance or gas, no deposit to withdraw, or taker is not the paying wallet. Not charged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The vault is closed for deposits, the amount is too large for it or can't leave right now, or the onchain dry run failed. Not charged. Or: the same payment is already being processed. Retry shortly with the same PAYMENT-SIGNATURE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit reached, too many requests at once, or too many unpaid attempts from one wallet. Not charged. Wait for Retry-After seconds, or a minute if it isn't set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Arc could not be read (not charged), or the payment is still settling. Retry the same request with the SAME PAYMENT-SIGNATURE. Do not sign a new payment.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "earn",
+          "vault",
+          "arc",
+          "usdc"
+        ]
+      }
+    },
+    "/v1/earn/withdraw": {
+      "get": {
+        "summary": "Take USDC out of a vault on Arc",
+        "description": "Same x402 flow as /v1/quote. Returns the transaction that takes USDC out of a vault, to the wallet that owns the deposit, after a dry run. Never refused for how the vault is doing. If most of the vault is lent out, the answer says how much can leave now.",
+        "operationId": "earnWithdraw",
+        "parameters": [
+          {
+            "name": "vault",
+            "in": "query",
+            "required": true,
+            "description": "An id from /v1/earn.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "aave-usdc",
+                "galaxy-usdc",
+                "keyrock-usdc"
+              ]
+            }
+          },
+          {
+            "name": "amount",
+            "in": "query",
+            "required": true,
+            "description": "Amount of USDC in normal units, or \"all\"",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taker",
+            "in": "query",
+            "required": true,
+            "description": "The agent's wallet on Arc. It signs, and it owns the deposit. Must be the wallet that signs the payment, unless allowOtherTaker=true.",
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{40}$"
+            }
+          },
+          {
+            "name": "allowOtherTaker",
+            "in": "query",
+            "required": false,
+            "description": "Set to true only if the taker is a different wallet of your own than the one paying.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "PAYMENT-SIGNATURE",
+            "in": "header",
+            "required": false,
+            "description": "Base64 JSON x402 v2 payment payload (EIP-3009 authorization signed by the payer)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paid. Transaction to send from the wallet.",
+            "headers": {
+              "PAYMENT-RESPONSE": {
+                "description": "Base64 JSON: success, transaction, network, payer",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarnAction"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment required: 0.01 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64 JSON x402 v2 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRequired"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters, not enough balance or gas, no deposit to withdraw, or taker is not the paying wallet. Not charged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The vault is closed for deposits, the amount is too large for it or can't leave right now, or the onchain dry run failed. Not charged. Or: the same payment is already being processed. Retry shortly with the same PAYMENT-SIGNATURE.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit reached, too many requests at once, or too many unpaid attempts from one wallet. Not charged. Wait for Retry-After seconds, or a minute if it isn't set.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Arc could not be read (not charged), or the payment is still settling. Retry the same request with the SAME PAYMENT-SIGNATURE. Do not sign a new payment.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "earn",
+          "vault",
+          "arc",
+          "usdc"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "operationId": "health",
@@ -1181,6 +1646,284 @@
           },
           "note": {
             "type": "string"
+          }
+        }
+      },
+      "EarnList": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string"
+          },
+          "chainId": {
+            "type": "integer"
+          },
+          "vaults": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "aave-usdc",
+                    "galaxy-usdc",
+                    "keyrock-usdc"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "protocol": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                },
+                "contract": {
+                  "type": "string"
+                },
+                "totalDeposits": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "USDC. null: could not be read."
+                },
+                "withdrawableNowAtLeast": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "USDC that could leave the vault right now, as a lower bound."
+                },
+                "last7Days": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "description": "What a deposit gained or lost over the last 7 days, after the vault's fees. Says nothing about the future. null: could not be read.",
+                  "properties": {
+                    "growthPercent": {
+                      "type": "number"
+                    },
+                    "asYearlyRatePercent": {
+                      "type": "number"
+                    }
+                  }
+                },
+                "openForDeposits": {
+                  "type": "boolean"
+                },
+                "closed": {
+                  "type": "string",
+                  "enum": [
+                    "liquidity",
+                    "contract",
+                    "unknown"
+                  ],
+                  "description": "Only when deposits are closed. Withdrawals are always open."
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "order": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "warning": {
+            "type": "string",
+            "description": "Show this to the user."
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EarnPositions": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string"
+          },
+          "chainId": {
+            "type": "integer"
+          },
+          "wallet": {
+            "type": "string"
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "aave-usdc",
+                    "galaxy-usdc",
+                    "keyrock-usdc"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "protocol": {
+                  "type": "string"
+                },
+                "contract": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string",
+                  "description": "What the deposit is worth now, in USDC."
+                }
+              }
+            }
+          },
+          "note": {
+            "type": "string"
+          },
+          "warning": {
+            "type": "string",
+            "description": "Show this to the user."
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EarnAction": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string"
+          },
+          "chainId": {
+            "type": "integer"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "deposit",
+              "withdraw"
+            ]
+          },
+          "vault": {
+            "type": "string",
+            "enum": [
+              "aave-usdc",
+              "galaxy-usdc",
+              "keyrock-usdc"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "wallet": {
+            "type": "string",
+            "description": "Owner of the deposit, sender and receiver."
+          },
+          "amount": {
+            "type": "string"
+          },
+          "receive": {
+            "type": "string",
+            "description": "Withdrawals: USDC that arrives in the wallet."
+          },
+          "left": {
+            "type": "string",
+            "description": "Withdrawals: USDC that stays in the vault."
+          },
+          "last7Days": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "What a deposit gained or lost over the last 7 days, after the vault's fees. Says nothing about the future. null: could not be read.",
+            "properties": {
+              "growthPercent": {
+                "type": "number"
+              },
+              "asYearlyRatePercent": {
+                "type": "number"
+              }
+            }
+          },
+          "steps": {
+            "type": "array",
+            "description": "Transactions to send in order from the wallet. Wait for each to confirm before the next.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "enum": [
+                    "approve",
+                    "deposit",
+                    "withdraw"
+                  ]
+                },
+                "token": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "string"
+                },
+                "tx": {
+                  "$ref": "#/components/schemas/Tx"
+                }
+              }
+            }
+          },
+          "circleCli": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The same steps as Circle CLI commands (1.2.3 or newer) for a Circle agent wallet, in order. Wait for each to complete before the next."
+          },
+          "exit": {
+            "type": "object",
+            "description": "Deposits: the request that takes everything out again.",
+            "properties": {
+              "request": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            }
+          },
+          "simulated": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string"
+          },
+          "warning": {
+            "type": "string",
+            "description": "Show this to the user."
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

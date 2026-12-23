@@ -49,6 +49,11 @@ test("a payment stuck without an outcome is reported once", () => {
   const s = newState(), ledger = `P ${key(C, 9)} h\n`; let n = 0; for (let i = 0; i < 60; i++) n += evaluate(s, good({ ledger }), T0 + i * MIN).messages.length; assert.equal(n, 1);
 });
 test("a ledger that shrank is reported", () => assert.match(rounds([{ ledger: paid(A, 1) + paid(A, 2) }, { ledger: paid(A, 1) }]).flat().join(), /küçülmüş/));
+test("a vault that closes or opens is reported once; what can't be read isn't news", () => {
+  const v = (closed) => ({ earn: [{ id: "galaxy-usdc", name: "Galaxy USDC", openForDeposits: !closed, closed }] });
+  const m = rounds([v("liquidity"), v("liquidity"), {}, v(), v("unknown"), v(), v("liquidity"), v("liquidity"), v("contract")]);
+  assert.deepEqual(m.map((x) => x.length), [0, 0, 0, 1, 0, 0, 1, 0, 1]); assert.match(m[3][0], /yeniden yatırmaya açıldı/); assert.match(m[6][0], /🔴.*az para çekilebiliyor.*Çekme açık/); assert.match(m[8][0], /🔴.*hemen bakılmalı/);
+});
 test("daily summary: once a day, after 10:00 Istanbul", () => {
   const s = newState(); const at = (iso, o) => { const r = evaluate(s, good(o), Date.parse(iso)); if (r.daily) s.lastDaily = "2026-12-22"; return r.daily; };
   assert.equal(at("2026-12-22T06:59:00Z"), null); evaluate(s, good({ ledger: paid(A, 1) + paid(A, 2) }), Date.parse("2026-12-22T06:59:30Z"));

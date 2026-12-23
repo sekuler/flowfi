@@ -11,8 +11,9 @@ import { fileURLToPath } from "node:url";
 import { harness, sleep, PAY_TO } from "../../agent-api/test/harness.mjs";
 import { generatePrivateKey, privateKeyToAccount } from "../../agent-api/node_modules/viem/_esm/accounts/index.js";
 import { createLimits, ipBucket } from "../limits.mjs";
-import { TOKENS, CHAINS } from "../tools.mjs";
+import { TOKENS, CHAINS, VAULTS } from "../tools.mjs";
 import * as bridge from "../../agent-api/bridge.mjs";
+import { VAULTS as API_VAULTS, WARNING } from "../../agent-api/earn.mjs";
 
 const API_PORT = 8611, PORT = 8612, URL_ = `http://127.0.0.1:${PORT}`;
 const api = harness(API_PORT);
@@ -50,9 +51,9 @@ after(async () => { await stop(); await api.stop(); rmSync(dir, { recursive: tru
 beforeEach(() => { api.set(); mock(); api.clearCalls(); rmSync(MCP_LOG, { force: true }); });
 
 // ---------- what an assistant sees ----------
-test("five tools, and none of them can loosen a limit or name another receiver", async () => {
+test("nine tools, and none of them can loosen a limit or name another receiver", async () => {
   const { tools } = (await rpc("tools/list", {})).result;
-  assert.deepEqual(tools.map((t) => t.name), ["estimate_swap", "estimate_transfer", "track_transfer", "prepare_swap", "prepare_transfer"]);
+  assert.deepEqual(tools.map((t) => t.name), ["estimate_swap", "estimate_transfer", "track_transfer", "prepare_swap", "prepare_transfer", "earn_vaults", "earn_position", "prepare_deposit", "prepare_withdrawal"]);
   assert.doesNotMatch(JSON.stringify(tools), /allowOtherTaker|maxImpact|maxFee|recipient|receiver/i);
   for (const t of tools) { assert.equal(t.inputSchema.additionalProperties, false); assert.ok(t.description.length < 500); }
 });
@@ -60,16 +61,17 @@ test("the tool texts change only on purpose", async () => {
   // Assistants trust these texts, so a silent change is what an attacker would want. Update the hash together with the texts.
   const { tools } = (await rpc("tools/list", {})).result;
   const init = (await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } })).result;
-  assert.equal(createHash("sha256").update(JSON.stringify([tools.map((t) => [t.name, t.title, t.description, t.inputSchema, t.annotations]), init.instructions])).digest("hex").slice(0, 16), "d83f6ba3c8eb77a1");
+  assert.equal(createHash("sha256").update(JSON.stringify([tools.map((t) => [t.name, t.title, t.description, t.inputSchema, t.annotations]), init.instructions])).digest("hex").slice(0, 16), "15606c222299787f");
 });
-test("tokens and chains are the same as in the Agent API", () => {
+test("tokens, chains and vaults are the same as in the Agent API", () => {
+  assert.deepEqual(VAULTS, Object.keys(API_VAULTS));
   for (const [k, t] of Object.entries(TOKENS)) { const a = bridge.ASSETS[k.toUpperCase()]; assert.equal(a.symbol, k); assert.equal(a.on.arc, t.address); assert.equal(a.decimals, t.decimals); }
   assert.deepEqual(CHAINS, Object.keys(bridge.CHAINS));
 });
 test("clients of the 2026 protocol are served too", async () => {
   const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "t", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {} };
   const r = await post({ jsonrpc: "2.0", id: 1, method: "tools/list", params: { _meta: meta } }, { headers: { "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/list" } });
-  assert.equal(r.status, 200); assert.equal((await read(r)).result.tools.length, 5);
+  assert.equal(r.status, 200); assert.equal((await read(r)).result.tools.length, 9);
 });
 
 // ---------- free ----------
@@ -169,6 +171,25 @@ test("two-step requests name the next tool", async () => {
   assert.equal(t.next.tool, "prepare_swap"); assert.equal(t.next.arguments.wallet, b.address); assert.deepEqual(t.track, { tool: "track_transfer", arguments: { from: "base", wallet: b.address }, note: "Free. Add tx: the hash of the transfer transaction." });
   assert.equal((await call(t.next.tool, t.next.arguments)).structuredContent.x402Version, 2);
 });
+// ---------- vaults ----------
+test("the vaults and a wallet's deposits: free, with the warning, no ranking", async () => {
+  api.set({ earn: { deposit: "5000000" } }); const r = (await call("earn_vaults", {})).structuredContent; assert.deepEqual(r.vaults.map((v) => v.id), VAULTS); assert.equal(r.warning, WARNING); assert.match(r.order, /not a ranking/);
+  const p = (await call("earn_position", { wallet: newWallet().address })).structuredContent; assert.equal(p.positions[0].value, "5"); assert.equal(p.warning, WARNING); assert.equal(money(), 0);
+  const { tools } = (await rpc("tools/list", {})).result; for (const t of tools.filter((x) => /earn|deposit/.test(x.name))) assert.doesNotMatch(t.description, /best|safe|profit|guarantee|earn money/i);
+});
+test("a paid deposit names the way out, and that is a valid call", async () => {
+  api.set({ earn: { deposit: "5000000" } }); const a = newWallet(), r = (await call("prepare_deposit", { vault: "galaxy-usdc", amount: "100", wallet: a.address }, { meta: await pay(a) })).structuredContent;
+  assert.equal(r.wallet, a.address); assert.equal(r.warning, WARNING); assert.deepEqual(r.exit.arguments, { vault: "galaxy-usdc", amount: "all", wallet: a.address }); assert.equal(r.exit.tool, "prepare_withdrawal"); assert.equal(money(), 1);
+  assert.equal((await call(r.exit.tool, r.exit.arguments)).structuredContent.x402Version, 2);
+  assert.equal((await call("prepare_withdrawal", { vault: "galaxy-usdc", amount: "all", wallet: a.address }, { meta: await pay(a) })).structuredContent.receive, "5");
+});
+test("vault tools: another wallet, another contract or extra options never get through", async () => {
+  api.set({ earn: { deposit: "5000000" } }); const a = newWallet(), args = { vault: "galaxy-usdc", amount: "1", wallet: a.address };
+  assert.match((await call("prepare_deposit", { ...args, wallet: newWallet().address }, { meta: await pay(a) })).content[0].text, /must be the wallet that signs/);
+  for (const [name, o] of [["prepare_deposit", { vault: newWallet().address }], ["prepare_deposit", { vault: "bitwise-usdc" }], ["prepare_deposit", { amount: "all" }], ["prepare_deposit", { allowOtherTaker: "true" }], ["prepare_withdrawal", { amount: "1&taker=0x1" }], ["prepare_withdrawal", { receiver: a.address }]])
+    assert.match((await call(name, { ...args, ...o })).content[0].text, /^Input validation error/, JSON.stringify(o));
+  assert.equal(money(), 0);
+});
 test("with the Agent API down, nothing is charged and free prices go on", async () => {
   await restart({ API_URL: "http://127.0.0.1:1" });
   assert.match((await call("prepare_swap", swapArgs(newWallet().address))).content[0].text, /Nothing was charged/);
@@ -227,7 +248,7 @@ test("the Agent API sees the caller's address, not this server's", async () => {
 });
 test("senders that never finish don't block the others", async () => {
   const socks = Array.from({ length: 60 }, (_, i) => { const s = net.connect(PORT, "127.0.0.1"); s.on("error", () => {}); s.write(`POST /mcp HTTP/1.1\r\nHost: x\r\nX-Forwarded-For: 10.8.0.${i % 6}\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{`); return s; });
-  await sleep(200); assert.equal((await rpc("tools/list", {})).result.tools.length, 5); socks.forEach((s) => s.destroy());
+  await sleep(200); assert.equal((await rpc("tools/list", {})).result.tools.length, 9); socks.forEach((s) => s.destroy());
 });
 test("nothing a caller sends is written to the log", () => { assert.doesNotMatch(out, /evil|x402|0x[0-9a-f]{20}/i); });
 

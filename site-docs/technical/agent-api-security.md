@@ -64,6 +64,22 @@ Answers from outside services are treated as untrusted input. A quote, a route o
 | A delivery fee that eats the amount | Above 10% the transfer is refused, unless the agent raises the limit |
 | Losing track of funds on the way | Status is free, and delivery is confirmed on the destination chain itself. If automatic delivery fails, the agent gets the transaction that claims the funds |
 
+## Vault threats
+
+A deposit stays in a vault, so these rules are about getting it back. FlowFi can't prevent a loss inside a vault, and every answer says so.
+
+| Threat | What stops it |
+|---|---|
+| A fake vault | Only three contracts, fixed in the code, are ever called. What they hold is checked onchain every time |
+| A deposit or a withdrawal that goes to somebody else | The owner and the receiver are always the wallet that signs, written into the transaction |
+| Not knowing how a vault is doing | What a share is worth is compared with a week ago, on the contract itself, and shown before the deposit, whether it rose or fell |
+| Money that can't get out again | Before a deposit, a withdrawal of ten times the amount is tried on the live vault. One deposit can be at most 10% of the vault |
+| A deposit that is worth less than what went in | The dry run compares both, and stops the deposit |
+| Numbers that can't be read | They are reported as unknown, and deposits wait. Unknown is never shown as zero |
+| An assistant that promises a return or picks a vault | There is no ranking and no "best" in the answers, the warning is part of each one, and assistants are told to leave the choice to the user |
+| A loan that is liquidated while nobody watches | There is no borrowing |
+| FlowFi being offline | It isn't needed: the vault's contract and flowfi.finance give the deposit back |
+
 ## AI assistant threats
 
 These apply to the [MCP server](/developers/mcp), where a language model chooses the calls.
@@ -99,13 +115,20 @@ An agent doesn't have to take FlowFi's word for any of this. Before signing:
 1. **Payment:** `payTo` matches the address on [`/health`](https://agent.flowfi.finance/health), and the amount is `10000` (0.01 USDC).
 2. **Approval, if there is one:** `approval.amount` equals the amount being swapped, and `approval.spender` equals `tx.to`.
 3. **Transfer:** every step comes from the agent's own wallet, and the last one calls Circle's [`TokenMessengerV2`](https://developers.circle.com/cctp/references/contract-addresses) (USDC) or [`CrossChainTokenService`](https://developers.circle.com/cctp/expanded-assets/references/contract-addresses) (EURC, cirBTC) with that wallet as recipient.
-4. **Swap:** `taker` and `tx.from` are the agent's own wallet, `tx.to` is one of the routers below, `tx.value` is `0` and `chainId` is `5042`.
+4. **Vault:** the last step calls one of the vaults below, with the agent's own wallet as owner and receiver. An approval, if there is one, is for exactly the deposited amount.
+5. **Swap:** `taker` and `tx.from` are the agent's own wallet, `tx.to` is one of the routers below, `tx.value` is `0` and `chainId` is `5042`.
 
 | Source | Router on Arc |
 |---|---|
 | FlowFi | [`0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6`](https://arc.etherscan.io/address/0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6) |
 | KyberSwap | [`0x6131B5fae19EA4f9D964eAc0408E4408b66337b5`](https://arc.etherscan.io/address/0x6131B5fae19EA4f9D964eAc0408E4408b66337b5) |
 | LI.FI | [`0xA4072583658Fae592A3506A42431cb6316a8d40b`](https://arc.etherscan.io/address/0xA4072583658Fae592A3506A42431cb6316a8d40b) |
+
+| Vault on Arc | Contract |
+|---|---|
+| Aave USDC (Main Spoke) | [`0xB843bdC3a87A05E77E07Df9FE48928b3A34b134d`](https://arc.etherscan.io/address/0xB843bdC3a87A05E77E07Df9FE48928b3A34b134d) |
+| Galaxy USDC | [`0x8E357432CC12ff425c36432F312968aEb16112AF`](https://arc.etherscan.io/address/0x8E357432CC12ff425c36432F312968aEb16112AF) |
+| Keyrock Prime USDC | [`0x5bEfAb92a5A3D60F578Cb51EEb4e4FD50a1e3123`](https://arc.etherscan.io/address/0x5bEfAb92a5A3D60F578Cb51EEb4e4FD50a1e3123) |
 
 The server and its tests are open source: [`agent-api/`](https://github.com/sekuler/flowfi/tree/main/agent-api) and [`agent-mcp/`](https://github.com/sekuler/flowfi/tree/main/agent-mcp).
 

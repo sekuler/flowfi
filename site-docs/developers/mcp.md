@@ -1,6 +1,6 @@
 # MCP server
 
-The FlowFi MCP server lets an AI assistant use FlowFi as a tool. Ask it for a price, and it answers with live data from Arc. Ask it to prepare a swap or a transfer, and it returns a transaction that only your own wallet can sign.
+The FlowFi MCP server lets an AI assistant use FlowFi as a tool. Ask it for a price, and it answers with live data from Arc. Ask it to prepare a swap, a transfer or a vault deposit, and it returns a transaction that only your own wallet can sign.
 
 - **Address:** `https://agent.flowfi.finance/mcp`
 - **Sign-in:** none
@@ -17,10 +17,16 @@ This is the only MCP server FlowFi runs. If you see another one with FlowFi's na
 | `estimate_swap` | Estimates what a swap on Arc pays, and the price impact | Free |
 | `estimate_transfer` | Estimates Circle's delivery fee for moving USDC to or from Arc | Free |
 | `track_transfer` | Tells where a transfer is | Free |
+| `earn_vaults` | Lists the USDC vaults on Arc, with what deposits gained or lost over the last 7 days | Free |
+| `earn_position` | Tells what a wallet has in them | Free |
 | `prepare_swap` | Ready-to-sign swap at the best checked price, with a guaranteed minimum | 0.01 USDC |
 | `prepare_transfer` | Ready-to-sign transfer of USDC, EURC or cirBTC between Arc and Base, Ethereum or Arbitrum over Circle's CCTP | 0.01 USDC |
+| `prepare_deposit` | Ready-to-sign deposit of USDC into the vault you choose | 0.01 USDC |
+| `prepare_withdrawal` | Ready-to-sign withdrawal to your own wallet | 0.01 USDC |
 
 Swaps cover USDC, EURC and cirBTC on Arc. The prepare tools call the [Agent API](/developers/agent-api), so the same checks and the same rule apply: a request that fails is not charged.
+
+A vault deposit can lose value, and the rate is not guaranteed. The server doesn't rank vaults or recommend one: the choice is yours.
 
 ## Connect
 
@@ -42,6 +48,7 @@ Then ask, for example:
 
 - "How much EURC do I get for 100 USDC on Arc?"
 - "What does it cost to move 500 USDC from Base to Arc?"
+- "Which USDC vaults are there on Arc, and how did they do last week?"
 - "Where is my transfer? It left Base in transaction 0x..."
 
 ## Paying for the prepare tools
@@ -68,6 +75,6 @@ Give your assistant wallet addresses, amounts and chains yourself. Don't let it 
 | Requests per IP | 120 per minute |
 | Price estimates per IP | 15 per minute |
 | Price estimates for everybody together | 40 per minute, 4,000 per day |
-| Prepare and track | The [Agent API limits](/developers/errors-and-limits#limits) |
+| Prepare, track and vault lookups | The [Agent API limits](/developers/errors-and-limits#limits) |
 
 The server is stateless. It speaks the 2026-07-28 version of the protocol and also serves older clients. Its code and tests are open source: [`agent-mcp/`](https://github.com/sekuler/flowfi/tree/main/agent-mcp).

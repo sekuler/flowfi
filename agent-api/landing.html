@@ -63,6 +63,14 @@ button{background:#3D5AF1;color:#fff;border:0;font-weight:600;cursor:pointer}but
 <li>Free tracking: <code>/v1/bridge/status</code></li>
 <li>Add <code>swapTo=EURC</code> to get the next step, a swap on Arc, along with the transfer</li></ol></div>
 
+<div class="card"><h2>Deposit USDC on Arc: <code>/v1/earn</code></h2>
+<p class="muted" style="margin-top:0">Large USDC vaults on Aave and Morpho. The list and an agent's own deposits are free to look up. A ready-to-sign deposit or withdrawal costs the same 0.01 USDC. Rates change and are not guaranteed, and a deposit can lose value.</p>
+<pre>GET /v1/earn/deposit?vault=galaxy-usdc&amp;amount=100&amp;taker=0xYourAgentWallet</pre>
+<ol style="margin-top:12px">
+<li>The wallet deals with the vault directly: FlowFi has no contract in between, and only the wallet can withdraw</li>
+<li>Before a deposit, a withdrawal of ten times the amount is tried on the live vault</li>
+<li>Onchain dry run and exact approval, every time</li></ol></div>
+
 <div class="card"><h2>Try it live: step 1 (the 402 an agent receives)</h2>
 <div class="row"><select id="f"><option>USDC</option><option>EURC</option><option>cirBTC</option><option>USYC</option></select>
 <span>→</span><select id="t"><option>EURC</option><option>USDC</option><option>cirBTC</option><option>USYC</option></select>
@@ -71,7 +79,7 @@ button{background:#3D5AF1;color:#fff;border:0;font-weight:600;cursor:pointer}but
 <pre id="out">Click "Request a quote".</pre></div>
 
 <div class="card"><h2>Use it from an AI assistant: <code>/mcp</code></h2>
-<p class="muted" style="margin-top:0">Add this address to your assistant as a remote MCP server, with no sign-in. Price estimates and transfer tracking are free. Preparing a swap or a transfer costs the same 0.01 USDC, and only your own wallet can sign it.</p>
+<p class="muted" style="margin-top:0">Add this address to your assistant as a remote MCP server, with no sign-in. Price estimates, transfer tracking and vault lookups are free. Preparing a swap, a transfer or a deposit costs the same 0.01 USDC, and only your own wallet can sign it.</p>
 <pre>https://agent.flowfi.finance/mcp</pre>
 <p class="muted">How to connect: <a href="https://docs.flowfi.finance/developers/mcp">docs.flowfi.finance/developers/mcp</a></p></div>
 

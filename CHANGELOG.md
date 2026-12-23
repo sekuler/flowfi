@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Agent API: `/v1/earn` lists three large USDC vaults on Arc (Aave, Galaxy, Keyrock) and a wallet's deposits for free, and prepares deposits and withdrawals for the agent's own wallet. Before a deposit, a withdrawal of ten times the amount is tried on the live vault. The MCP server has the same as `earn_vaults`, `earn_position`, `prepare_deposit` and `prepare_withdrawal`.
 - Automated tests for every Circle screen: native USDC, EURC / cirBTC / WETH and Sui bridges, Gateway, and Earn deposits from another chain.
 
 ### Changed

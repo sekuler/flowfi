@@ -71,7 +71,7 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Payment and swap safety tests
-        # Replays, unclear settlements, abuse limits and swap calldata checks. All outside services are faked.
+        # Replays, unclear settlements, abuse limits, swap calldata checks, transfers and vault deposits. All outside services are faked.
         working-directory: agent-api
         run: npm test
 

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "FlowFi MCP server: lets an AI assistant look up prices and prepare swaps and transfers through the FlowFi Agent API",
+  "description": "FlowFi MCP server: lets an AI assistant look up prices and prepare swaps, transfers and vault deposits through the FlowFi Agent API",
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test test/mcp.test.mjs"

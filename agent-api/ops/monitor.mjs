@@ -1,6 +1,7 @@
 // Watches the FlowFi Agent API from the server it runs on and reports to Telegram. Started every minute by
 // flowfi-monitor.timer, as its own user: it can't write the payment ledger and never sees the API's keys.
 //  - alerts when something breaks (after two failed checks in a row, so a restart doesn't count) and when it recovers
+//  - tells when a vault in /v1/earn closes or opens for deposits, or when little can be withdrawn from it
 //  - tells when a new customer pays
 //  - once a day sends a short summary with a verified backup of the payment ledger attached
 // A dead server can't report itself: .github/workflows/agent-uptime.yml checks from the outside.
@@ -84,6 +85,18 @@ export function evaluate(state, seen, now, price = 0.01) {
     state.mcp = { started: mcp.started, calls: mcp.calls };
   }
   state.mcpEvents = (state.mcpEvents || []).filter(([t]) => now - t < DAY);
+
+  // ---------- vaults (looked at every ten minutes; null: not this time) ----------
+  if (seen.earn) {
+    const was = state.earn || {}, now_ = {};
+    for (const v of seen.earn) {
+      if (v.closed === "unknown") { now_[v.id] = was[v.id]; continue; } // couldn't be read: not news
+      const why = v.openForDeposits ? "open" : v.closed; now_[v.id] = why;
+      if (was[v.id] && was[v.id] !== why) out.push(why === "open" ? `ℹ️ Earn: ${v.name} yeniden yatırmaya açıldı`
+        : `🔴 Earn: ${v.name} yatırmaya kapandı (${{ liquidity: "şu an az para çekilebiliyor", contract: "kontrat kontrolünden geçmedi, hemen bakılmalı" }[why] || "nedeni belirsiz"}). Çekme açık.`);
+    }
+    state.earn = now_;
+  }
 
   // ---------- log ----------
   for (const [re, text] of CRITICAL) {
@@ -194,7 +207,8 @@ async function checkMcp(state, base) {
 async function check(state) {
   const unit = "flowfi-agent", base = env.PUBLIC_URL || "https://agent.flowfi.finance";
   const ok = (r) => r?.status === 200 && r.body?.ok === true;
-  const [local, pub, arc, circle, cert, mcp] = await Promise.all([
+  const earnNow = new Date().getMinutes() % 10 === 0;
+  const [local, pub, arc, circle, cert, mcp, earn] = await Promise.all([
     quiet(() => getJson(env.LOCAL_URL || "http://127.0.0.1:8402/health")),
     quiet(() => getJson(`${base}/health`)),
     quiet(() => getJson(env.ARC_RPC_URL || "https://rpc.mainnet.arc.io", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }) })),
@@ -202,6 +216,7 @@ async function check(state) {
     quiet(() => fetch("https://api.circle.com/v1/facilitator/x402/status/health-check", { signal: AbortSignal.timeout(10000) }).then((r) => r.status)),
     certDays(new URL(base).hostname),
     checkMcp(state, base),
+    earnNow ? quiet(() => getJson(new URL("/v1/earn", env.LOCAL_URL || "http://127.0.0.1:8402"))) : null,
   ]);
   const sd = systemd(unit), fs = statfsSync("/");
   const block = /^0x[0-9a-f]+$/i.test(arc?.body?.result || "") ? Number(arc.body.result) : null;
@@ -214,6 +229,7 @@ async function check(state) {
     payToOk: payTo.length && env.EXPECTED_PAY_TO ? payTo.every((a) => a === env.EXPECTED_PAY_TO.toLowerCase()) : null,
     arcOk, circleOk: typeof circle === "number" && ![502, 503, 504].includes(circle), certDays: cert,
     diskPct: Math.round(100 * (1 - fs.bavail / (fs.blocks - fs.bfree + fs.bavail))), log: journal(unit, state), ledger, mcp,
+    earn: earn?.status === 200 && Array.isArray(earn.body?.vaults) ? earn.body.vaults : null,
   };
 }
 

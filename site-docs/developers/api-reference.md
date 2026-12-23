@@ -139,6 +139,53 @@ Give `wallet` whenever you can. One transaction can hold the transfers of severa
 | `claim` | Automatic delivery failed. The funds are safe: send the `claim` transaction on the destination chain to receive them |
 | `failed` | The source transaction reverted. Nothing moved |
 
+## `GET /v1/earn`
+
+Free. Lists the supported USDC vaults on Arc in alphabetical order. This is not a ranking.
+
+| Field | Description |
+|---|---|
+| `id` | `aave-usdc`, `galaxy-usdc` or `keyrock-usdc`: the `vault` value for the requests below |
+| `totalDeposits` | USDC in the vault |
+| `withdrawableNowAtLeast` | How much could leave the vault right now, as a lower bound |
+| `last7Days` | What a deposit gained or lost, after the vault's fees, read from the contract: `growthPercent`, and the same as a yearly rate in `asYearlyRatePercent`. It says nothing about the future |
+| `openForDeposits` | `false` if less than 10% can be withdrawn (`closed: liquidity`), if it failed the contract check (`contract`), or if it could not be read (`unknown`) |
+
+## `GET /v1/earn/position`
+
+Free. Parameter: `wallet`. Returns `positions`: each vault the wallet has a deposit in, and its `value` in USDC now.
+
+## `GET /v1/earn/deposit`
+
+Deposits USDC on Arc into a vault, from the agent's wallet. Paid: 0.01 USDC via x402.
+
+| Name | Required | Description |
+|---|---|---|
+| `vault` | Yes | An `id` from `/v1/earn` |
+| `amount` | Yes | USDC in normal units, at most 6 decimals |
+| `taker` | Yes | The agent's wallet. It signs, owns the deposit, and must be the wallet that signs the payment |
+| `allowOtherTaker` | No | `true` only if `taker` is a different wallet of your own than the one paying |
+
+| Response field | Description |
+|---|---|
+| `steps` | Transactions to send in order from the wallet: an exact approval if one is needed, then the deposit |
+| `last7Days` | As in `/v1/earn` |
+| `exit.request` | The request that takes everything out again |
+| `circleCli` | The same steps as commands for a Circle agent wallet |
+| `warning` | Show this to the user |
+
+## `GET /v1/earn/withdraw`
+
+Takes USDC out of a vault, to the wallet that owns the deposit. Paid: 0.01 USDC via x402. Same parameters; `amount` can also be `all`. The response has one step, `receive` (the USDC that arrives) and `left` (what stays in the vault).
+
+A complete agent is in the repository: [`circle-earn.mjs`](https://github.com/sekuler/flowfi/blob/main/agent-api/examples/circle-earn.mjs).
+
+```bash
+node circle-earn.mjs vaults
+node circle-earn.mjs deposit 0xYourAgentWallet galaxy-usdc 10
+node circle-earn.mjs withdraw 0xYourAgentWallet galaxy-usdc all
+```
+
 ## `GET /health`
 
 Free. Returns `ok`, the payment `networks`, `payTo` and `priceUsdc`.

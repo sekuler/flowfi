@@ -1,6 +1,6 @@
-// FlowFi Agent API: swaps on Arc and transfers to and from Arc, sold to AI agents per request over x402 (USDC on Arc or Base).
+// FlowFi Agent API: swaps on Arc, transfers to and from Arc, and deposits into large USDC vaults on Arc, sold to AI agents per request over x402 (USDC on Arc or Base).
 // Sources: the FlowFi route (FlowFi's own split router, see swap.mjs / flowfiRoute.mjs), KyberSwap, Uniswap and LI.FI.
-// Payments are settled by Circle's Facilitator Service. No user funds are touched: /v1/quote returns prices, /v1/swap and /v1/bridge return transactions the agent signs itself.
+// Payments are settled by Circle's Facilitator Service. No user funds are touched: /v1/quote returns prices, /v1/swap, /v1/bridge and /v1/earn return transactions the agent signs itself.
 import http from "node:http";
 import { isIPv6 } from "node:net";
 import { readFileSync } from "node:fs";
@@ -9,6 +9,7 @@ import { keccak256, toBytes, toHex, parseUnits, formatUnits, getAddress } from "
 import { privateKeyToAccount } from "viem/accounts";
 import { parseTaker, precheck, buildSwap, flowfiQuoteOut, priceImpactBps, usdcValue } from "./swap.mjs";
 import { parseBridge, buildBridge, parseStatus, bridgeStatus, ASSETS, CHAINS } from "./bridge.mjs";
+import { parseEarn, parseWallet, earnList, earnPositions, buildDeposit, buildWithdraw } from "./earn.mjs";
 import { readPayment, verifyPayment, requestHash, openLedger, paymentId, settledOnchain, findSettlement } from "./payments.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -198,7 +199,11 @@ function requirements() {
   }));
 }
 function paymentRequired(resourceUrl, error = "Payment required") {
-  const description = resourceUrl.endsWith("/v1/bridge")
+  const description = resourceUrl.endsWith("/v1/earn/deposit")
+    ? "Ready-to-sign deposit of USDC into a large Morpho vault or Aave on Arc, for the agent's own wallet"
+    : resourceUrl.endsWith("/v1/earn/withdraw")
+    ? "Ready-to-sign withdrawal of USDC from a Morpho vault or Aave on Arc, to the agent's own wallet"
+    : resourceUrl.endsWith("/v1/bridge")
     ? "Ready-to-sign transfer of USDC, EURC or cirBTC between Arc and Base, Ethereum or Arbitrum over Circle CCTP, from the agent's own wallet"
     : resourceUrl.endsWith("/v1/swap")
     ? "Ready-to-sign swap transaction on Arc at the best verified price (FlowFi route, KyberSwap or LI.FI), for the agent's own wallet"
@@ -275,19 +280,33 @@ function checkPayload(p, req) {
 const statuses = new Map(); // from:tx -> { at, body }
 const STATUS_TTL = 4000, STATUS_PER_MINUTE = 240;
 let statusCalls = [];
+function lookupsUsedUp(now = Date.now()) {
+  statusCalls = statusCalls.filter((t) => now - t < 60000);
+  if (statusCalls.length >= STATUS_PER_MINUTE) return true;
+  statusCalls.push(now);
+  return false;
+}
 async function status(res, url) {
   const q = parseStatus(url);
   if (q.error) return send(res, 400, { error: q.error });
   const key = `${q.from}:${q.tx}:${q.wallet}`, now = Date.now(), hit = statuses.get(key);
   if (hit && now - hit.at < (hit.body.state === "delivered" ? 600000 : STATUS_TTL)) return send(res, 200, hit.body);
-  statusCalls = statusCalls.filter((t) => now - t < 60000);
-  if (statusCalls.length >= STATUS_PER_MINUTE) return send(res, 429, { error: "Too many status requests right now. Try again shortly." }, { "Retry-After": "15" });
-  statusCalls.push(now);
+  if (lookupsUsedUp(now)) return send(res, 429, { error: "Too many status requests right now. Try again shortly." }, { "Retry-After": "15" });
   const body = await bridgeStatus(q).catch(() => null);
   if (!body) return send(res, 503, { error: "The transfer could not be looked up right now. Try again shortly." }, { "Retry-After": "10" });
   if (statuses.size > 5000) statuses.clear();
   statuses.set(key, { at: now, body });
   return send(res, 200, body);
+}
+
+// ---------- vaults and positions (free) ----------
+async function earn(res, url) {
+  const wallet = url.pathname.endsWith("/position") ? parseWallet(url) : null;
+  if (wallet?.error) return send(res, 400, { error: wallet.error });
+  // The list is kept for a minute, so only positions count towards the shared limit.
+  if (wallet && lookupsUsedUp()) return send(res, 429, { error: "Too many lookups right now. Try again shortly." }, { "Retry-After": "15" });
+  const body = await (wallet ? earnPositions(wallet) : earnList()).catch(() => null);
+  return body ? send(res, 200, body) : send(res, 503, { error: "Arc could not be read right now. Try again shortly." }, { "Retry-After": "10" });
 }
 
 // ---------- routes ----------
@@ -308,12 +327,15 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === "/health") return send(res, 200, { ok: true, network: NETWORK, networks: PAY_NETWORKS.map((n) => n.network), payTo: PAY_TO, priceUsdc: formatUnits(BigInt(PRICE), 6) });
     const isSwap = url.pathname === "/v1/swap", isBridge = url.pathname === "/v1/bridge", isStatus = url.pathname === "/v1/bridge/status";
-    if ((url.pathname !== "/v1/quote" && !isSwap && !isBridge && !isStatus) || req.method !== "GET") return send(res, 404, { error: "Not found. Use GET /v1/quote?from=USDC&to=EURC&amount=100, /v1/swap?from=USDC&to=EURC&amount=100&taker=0x... or /v1/bridge?token=USDC&from=base&to=arc&amount=100&taker=0x..." });
+    const isEarn = url.pathname === "/v1/earn" || url.pathname === "/v1/earn/position"; // free
+    const earnAction = url.pathname === "/v1/earn/deposit" ? "deposit" : url.pathname === "/v1/earn/withdraw" ? "withdraw" : null;
+    if ((url.pathname !== "/v1/quote" && !isSwap && !isBridge && !isStatus && !isEarn && !earnAction) || req.method !== "GET") return send(res, 404, { error: "Not found. Use GET /v1/quote?from=USDC&to=EURC&amount=100, /v1/swap?from=USDC&to=EURC&amount=100&taker=0x..., /v1/bridge?token=USDC&from=base&to=arc&amount=100&taker=0x... or /v1/earn (free)" });
     if (limited(ip)) return send(res, 429, { error: "Too many requests, try again in a minute." });
     if (isStatus) return status(res, url);
+    if (isEarn) return earn(res, url);
 
-    const tk = isSwap || isBridge ? parseTaker(url) : {};
-    const q = isBridge ? parseBridge(url, tk.taker) : parseQuery(url);
+    const tk = isSwap || isBridge || earnAction ? parseTaker(url) : {};
+    const q = earnAction ? parseEarn(url, earnAction) : isBridge ? parseBridge(url, tk.taker) : parseQuery(url);
     if (q.error || tk.error) return send(res, 400, { error: q.error || tk.error });
     if (tk.bridgeTo && (!isSwap || tk.bridgeTo === "arc" || !Object.hasOwn(CHAINS, tk.bridgeTo) || !ASSETS[q.t]?.on[tk.bridgeTo])) return send(res, 400, { error: `bridgeTo works only on /v1/swap, for a chain that ${SYMBOL[q.t] || "the token"} can be moved to: ${Object.keys(ASSETS[q.t]?.on || {}).filter((c) => c !== "arc").join(", ") || "none"}` });
     const resourceUrl = `${PUBLIC_URL}${url.pathname}`;
@@ -364,12 +386,18 @@ const server = http.createServer(async (req, res) => {
       // Do the work first: if it fails, the agent is not charged.
       let quote;
       worked = true;
-      if (isSwap || isBridge) {
+      if (isSwap || isBridge || earnAction) {
         // The output goes to the taker, so a swap built for somebody else's address is how an agent gets robbed.
         // A payer who really uses a separate trading wallet has to say so.
         if (String(pay.auth.from).toLowerCase() !== tk.taker.toLowerCase() && !tk.otherTaker) {
           worked = false;
           return send(res, 400, { error: `taker is not the wallet that signed the payment. The funds would go to taker. If you own both wallets, add allowOtherTaker=true.${retry ? "" : " You were not charged."}` });
+        }
+        if (earnAction) {
+          const feeDue = !retry && payer === tk.taker.toLowerCase() && reqs.network === `eip155:${ARC_MAINNET}` ? BigInt(PRICE) : 0n;
+          const b = earnAction === "deposit" ? await buildDeposit(q, tk.taker, () => precheck(TOKENS.USDC, q.amt, tk.taker, feeDue, "deposit")) : await buildWithdraw(q, tk.taker, feeDue);
+          if (!b.ok) return send(res, b.status, { error: retry ? b.error : `${b.error} You were not charged.` });
+          quote = b.result;
         }
         if (isBridge) {
           const feeDue = !retry && payer === tk.taker.toLowerCase() && reqs.network === `eip155:${CHAINS[q.from].id}` ? BigInt(PRICE) : 0n;
@@ -386,7 +414,7 @@ const server = http.createServer(async (req, res) => {
         if (!b.ok) return send(res, b.status, { error: retry ? b.error : `${b.error} You were not charged.` });
         quote = b.result;
         if (tk.bridgeTo) quote.next = { when: "confirmed", request: `/v1/bridge?token=${quote.to}&from=arc&to=${tk.bridgeTo}&amount=${quote.minOut}&taker=${tk.taker}`, note: "The amount is the guaranteed minimum. Use the received amount from the swap's receipt to move all of it." };
-      } else if (!isBridge) {
+      } else if (!isBridge && !earnAction) {
         quote = await bestQuote(q);
         if (!quote) return send(res, 404, { error: `No route found for this pair and amount.${retry ? "" : " You were not charged."}` });
       }
@@ -427,7 +455,7 @@ const server = http.createServer(async (req, res) => {
       ledger.markUsed(pay.key);
       const headers = { "PAYMENT-RESPONSE": b64({ success: true, transaction: s.tx, network: reqs.network, payer: s.payer }) };
       served.set(hash, { at: Date.now(), body: quote, headers });
-      console.log(`paid ${formatUnits(BigInt(PRICE), 6)} USDC on ${reqs.network} by ${s.payer} tx ${s.tx} | ${isBridge ? `bridge ${q.a} ${q.token} ${q.from}->${q.to}` : `${isSwap ? "swap" : "quote"} ${q.a} ${q.f}->${q.t} via ${isSwap ? quote.source : quote.best.source}`}`);
+      console.log(`paid ${formatUnits(BigInt(PRICE), 6)} USDC on ${reqs.network} by ${s.payer} tx ${s.tx} | ${earnAction ? `earn ${earnAction} ${q.a} USDC ${q.vault}` : isBridge ? `bridge ${q.a} ${q.token} ${q.from}->${q.to}` : `${isSwap ? "swap" : "quote"} ${q.a} ${q.f}->${q.t} via ${isSwap ? quote.source : quote.best.source}`}`);
       return send(res, 200, quote, headers);
     } finally {
       inflight.delete(pay.key);
