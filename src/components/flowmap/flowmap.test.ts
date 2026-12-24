@@ -4,7 +4,7 @@ import type { Holding } from "../usePortfolio";
 import { VAULTS } from "../morpho";
 import { SOURCE_CHAINS } from "../cctpSourceChains";
 import type { OtherChains } from "../otherChains";
-import { allNetworks, arcTokensOf, canGo, earnTokensOf, firstToken, floorAmount, hit, hop, placesOf, planFor, sameName, stageFor, stageHeight, tokenKey, typedAmount, wire, type MapToken, type Place } from "./mapModel";
+import { allNetworks, arcTokensOf, canGo, earnTokensOf, firstToken, floorAmount, hit, hop, maxAmount, placesOf, planFor, sameName, stageFor, stageHeight, tokenKey, typedAmount, wire, type MapToken, type Place } from "./mapModel";
 import { movesSomething, watchSends } from "./watchSends";
 
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", ARC_USDC = "0x3600000000000000000000000000000000000000", ARC_EURC = "0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1";
@@ -38,6 +38,19 @@ describe("what the map shows", () => {
   });
   it("never rounds an amount up", () => {
     expect(["1.999999999", "0.000000019", "5", "5.10", "1e-7", "x", "-1"].map((a) => floorAmount(a))).toEqual(["1.99999999", "0.00000001", "5", "5.1", "0.0000001", "0", "0"]);
+  });
+  it("fills in short amounts with MAX", () => {
+    const max = (symbol: string, amount: string, value: number | null) => maxAmount({ symbol, amount, value });
+    expect(max("USDC", "7.234241", 7.23)).toBe("7.23");
+    expect(max("ETH", "0.001285428281535572", 2.02)).toBe("0.001285");
+    expect(max("NVDA", "0.0022191529204137735258064544579584", 0.31)).toBe("0.002219"); // comes with 34 decimals
+    expect(max("EURC", "1.861516", 1.99)).toBe("1.86");
+    expect(max("cirBTC", "0.00123456", 118)).toBe("0.001234");
+    expect(max("MON", "93.778174927782023794", 0.8)).toBe("93.77");
+    expect(max("USDC", "122.014312", null)).toBe("122.01"); // a vault's deposit has no value of its own
+    expect(max("USDC", "7.204", 7.2)).toBe("7.2");
+    expect(max("USDC", "0.004241", 0.004)).toBe("0.004241"); // never 0
+    expect(max("cirBTC", "0.00000042", 0.04)).toBe("0.00000042");
   });
   it("takes amounts the way people type them", () => {
     expect(["", "5", "5,25", " 0.1 ", ".5", "1.2.3", "-1", "1e5", "5 USDC", "9".repeat(30)].map(typedAmount)).toEqual(["", "5", "5.25", "0.1", ".5", null, null, null, null, null]);

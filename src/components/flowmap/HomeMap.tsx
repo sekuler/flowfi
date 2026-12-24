@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { EIP1193Provider } from "viem";
 import FlowMap, { type Flight } from "./FlowMap";
 import MoveSheet, { type SheetEnd } from "./MoveSheet";
-import { allNetworks, arcTokensOf, earnTokensOf, floorAmount, placesOf, planFor, type MapToken, type Place, type Plan } from "./mapModel";
+import { allNetworks, arcTokensOf, earnTokensOf, maxAmount, placesOf, planFor, type MapToken, type Place, type Plan } from "./mapModel";
 import { EURC, USDC } from "../morpho";
 import { watchSends, type MoveNews } from "./watchSends";
 import type { Holding } from "../usePortfolio";
@@ -68,7 +68,7 @@ export default function HomeMap({ address, provider, onConnect, header, holdings
       if (p?.next) {
         // USDC pays the fees on Arc, so a little of it stays in the wallet.
         const got = n.got ? Number(n.got) - (p.next.asset === "USDC" ? 0.05 : 0) : 0;
-        const t: MapToken = { symbol: p.next.asset, amount: got > 0 ? floorAmount(got.toFixed(6)) : "", value: null, address: p.next.asset === "EURC" ? EURC : USDC, icon: null };
+        const t: MapToken = { symbol: p.next.asset, amount: got > 0 ? maxAmount({ symbol: p.next.asset, amount: got.toFixed(6), value: null }) : "", value: null, address: p.next.asset === "EURC" ? EURC : USDC, icon: null };
         const second = planFor("arc", t, p.next.to, arcGas);
         setNext({ ...second, note: `Step 2 of 2. ${second.note}` });
       }

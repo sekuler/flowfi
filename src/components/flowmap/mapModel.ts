@@ -87,14 +87,25 @@ export function allNetworks(mine: Place[]): Place[] {
 const ARC_TOKENS: Record<string, string> = { USDC, EURC, cirBTC: CIRBTC, ...Object.fromEntries(MORE_TOKENS.map((t) => [t.symbol, t.address])) };
 const ARC_GAS = 0.05; // USDC kept for fees on Arc, the same as MAX on the Earn screen
 
-/** At most 8 decimals, rounded down and without trailing zeros, so it never asks for more than there is. */
-export function floorAmount(amount: string): string {
+/** At most `places` decimals, rounded down and without trailing zeros, so it never asks for more than there is. */
+export function floorAmount(amount: string, places = 8): string {
   const n = Number(amount);
   if (!Number.isFinite(n) || n <= 0) return "0";
   const plain = /e/i.test(amount) ? n.toFixed(12) : amount;
   const [w, f = ""] = plain.split(".");
-  const d = f.slice(0, 8).replace(/0+$/, "");
+  const d = f.slice(0, places).replace(/0+$/, "");
   return d ? `${w}.${d}` : w;
+}
+
+/**
+ * What MAX fills in: 7.23 USDC, 0.001285 ETH. Two decimals for coins of up to about a dollar or a euro, six for the others,
+ * so at most a cent or two stays behind. Only a balance smaller than that keeps more decimals.
+ */
+export function maxAmount(t: Pick<MapToken, "symbol" | "amount" | "value">): string {
+  const n = Number(t.amount);
+  const price = t.value !== null && n > 0 ? t.value / n : /USD|EUR|DAI/i.test(t.symbol) ? 1 : Infinity;
+  const short = floorAmount(t.amount, price <= 2 ? 2 : 6);
+  return short === "0" ? floorAmount(t.amount) : short;
 }
 
 /** What someone types as an amount: digits with one dot or comma. Anything else is refused (null). */

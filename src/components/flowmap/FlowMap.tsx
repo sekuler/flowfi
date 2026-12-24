@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointer, type ReactNode } from "react";
 import { ArrowLeftRight, ArrowRight, ChevronDown, ChevronRight, LayoutGrid } from "lucide-react";
-import { ON_MAP, canGo, firstToken, hit, hop, keyOf, planFor, sameName, stageFor, stageHeight, tokenKey, typedAmount, wire, type MapToken, type Place, type Plan, type Source, type Spot, type SwapInto, type Target } from "./mapModel";
+import { ON_MAP, canGo, firstToken, floorAmount, hit, hop, keyOf, maxAmount, planFor, sameName, stageFor, stageHeight, tokenKey, typedAmount, wire, type MapToken, type Place, type Plan, type Source, type Spot, type SwapInto, type Target } from "./mapModel";
 import { CoinIcon, EarnIcon, OnNet, RoundImg } from "./MapIcon";
 import MapPicker, { type PickItem, type PickSection } from "./MapPicker";
 import { VAULT_ROWS, loadVaultRows, type VaultRow } from "./vaultList";
@@ -12,8 +12,9 @@ import { MAP_CSS } from "./mapStyle";
 
 const money = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: n >= 1000 ? 0 : 2 });
 export const quantity = (amount: string) => {
-  const n = Number(amount);
-  return n >= 1 || n === 0 ? n.toLocaleString("en-US", { maximumFractionDigits: n >= 1000 ? 0 : 2 }) : n.toLocaleString("en-US", { maximumSignificantDigits: 3, maximumFractionDigits: 6 });
+  // Rounded down like MAX, so the two never disagree.
+  const n = Number(amount), shown = floorAmount(amount, n >= 1000 ? 0 : n >= 1 ? 2 : 6);
+  return shown === "0" && n > 0 ? "<0.000001" : Number(shown).toLocaleString("en-US", { maximumFractionDigits: 6 });
 };
 const percent = (apy: number | null | undefined) => (apy === undefined ? "…" : apy === null ? "APY —" : `${(apy * 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}% APY`);
 const finePointer = () => matchMedia("(pointer: fine)").matches; // a mouse, not a finger
@@ -422,7 +423,7 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
             <div className={`fm-amount${tooMuch ? " bad" : ""}${token ? "" : " off"}`}>
               <input ref={amountEl} inputMode="decimal" autoComplete="off" placeholder="Amount" aria-label="Amount" aria-invalid={tooMuch} value={amount} disabled={!token}
                 onChange={(e) => { const t = typedAmount(e.target.value); if (t !== null) type(t); }} onKeyDown={(e) => { if (e.key === "Enter") review(); }} />
-              {token && Number(token.amount) > 0 && <button type="button" className="max" onClick={() => type(token.amount)}>MAX</button>}
+              {token && Number(token.amount) > 0 && <button type="button" className="max" onClick={() => type(maxAmount(token))}>MAX</button>}
               <button type="button" className="coin" disabled={tokens.length < 2} aria-haspopup="dialog" aria-label={`Token: ${token?.symbol ?? "USDC"}`} onClick={() => setList("token")}>
                 <CoinIcon symbol={token?.symbol ?? "USDC"} icon={token?.icon} size={22} />{token?.symbol ?? "USDC"}{tokens.length > 1 && <ChevronDown size={14} />}
               </button>

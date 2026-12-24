@@ -220,12 +220,12 @@ async function ecoQuote(req: EcoRequest, priced: BToken[], signal: AbortSignal):
   } catch { return null; }
 }
 
-// 25/50/75% amounts: at most 6 decimals, rounded down, so the box stays readable and never exceeds the balance.
+// 25/50% and MAX amounts: at most 6 decimals, rounded down, so the box stays readable and never exceeds the balance.
 function trimAmt(v: bigint, decimals: number) {
   const s = formatUnits(v, decimals);
   const [w, f = ""] = s.split(".");
   const t = f.slice(0, 6).replace(/0+$/, "");
-  return t ? `${w}.${t}` : w;
+  return t ? `${w}.${t}` : w === "0" ? s : w; // smaller than that: all of it
 }
 const amtSize = (a: string) => (a.length > 14 ? 20 : a.length > 10 ? 24 : 30);
 
@@ -821,7 +821,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
                 {maxSend !== null && maxSend > 0n && <>
                   <button type="button" style={chip} onClick={() => setAmount(trimAmt(maxSend / 4n, fromToken.decimals))}>25%</button>
                   <button type="button" style={chip} onClick={() => setAmount(trimAmt(maxSend / 2n, fromToken.decimals))}>50%</button>
-                  <button type="button" style={chip} onClick={() => setAmount(formatUnits(maxSend, fromToken.decimals))}>MAX</button>
+                  <button type="button" style={chip} onClick={() => setAmount(trimAmt(maxSend, fromToken.decimals))}>MAX</button>
                 </>}
               </span>
             )}

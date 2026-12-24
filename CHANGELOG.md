@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Home shows the total and its parts together with the map, and Send above it. The Bridge and Swap buttons, the Sui card and the Flow Print strip on Home are gone; all of them are in the menu or on their own pages.
 - The bar at the top of every page is gone. The wallet address, switching accounts and disconnecting are in the menu; help and notifications are next to the prices.
+- MAX fills in short amounts, such as 7.23 USDC and 0.001285 ETH, rounded down.
 - Menu: Live map and Flow Print have their own Explore section, apart from Bridge, Swap and Earn.
 - Home and the Dashboard stop refreshing while their tab is in the background, slow down when nobody touches the page for five minutes, and are up to date again the moment the user comes back. A source that doesn't answer is asked again less and less often.
 

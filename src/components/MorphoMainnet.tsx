@@ -367,7 +367,8 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
   const filled = useRef(opened && !opened.chain ? opened.amount : null);
   useEffect(() => {
     if (!vaults[vaultKey] || filled.current === null || amount !== filled.current || amt === 0n || max === 0n) return;
-    const nearlyAll = earnAction === "withdraw" && !withdrawLimited && amt < vs.assets && vs.assets - amt <= vs.assets / 10_000n;
+    const left = vs.assets - amt; // MAX on the map has two decimals, so up to a cent less than all of it
+    const nearlyAll = earnAction === "withdraw" && !withdrawLimited && left > 0n && (left <= vs.assets / 10_000n || (amt % 10_000n === 0n && left < 10_000n));
     if (amt > max || nearlyAll) { filled.current = null; setAmount(formatUnits(nearlyAll ? vs.assets : max, tokenDecimals)); }
   }, [vaults, vaultKey, amount, amt, max, earnAction, withdrawLimited, vs.assets, tokenDecimals]);
 
