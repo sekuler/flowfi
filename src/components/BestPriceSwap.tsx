@@ -11,6 +11,7 @@ import { useIsMobile } from "../useIsMobile";
 import { flowfiRouteQuote, type FlowfiRouteQuote, type KnownQuote, type LegSource } from "./flowfiRoute";
 import { kyberQuote, de1Quote, lifiQuote, uniQuote, fairOut, byOut, runBestPriceSwap, PriceChanged, SourceDropped, SLIPPAGE_BPS, QUOTE_ADDRESS, type Quote, type Source } from "./bestPriceExec";
 import { priceImpact, IMPACT_WARN, IMPACT_STOP } from "./swapSafety";
+import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 
 // Same-chain swaps on Arc Mainnet, routed to whichever source gives the most output.
 // Each source is asked for a quote in parallel (KyberSwap, De¹, Uniswap and LI.FI); the best one is
@@ -44,7 +45,8 @@ const LOGOS: Record<Exclude<Source, "FlowFi">, string> = { "KyberSwap": "/logos/
 
 const fmt = (v: bigint, t: Tok) => Number(formatUnits(v, t.decimals)).toLocaleString("en-US", { maximumFractionDigits: t.decimals === 8 ? 8 : 4 });
 
-export default function BestPriceSwap({ address, provider, onConnect }: { address?: string; provider?: EIP1193Provider; onConnect?: () => void }) {
+// `prefill` and `onMove`: see NativeCctpBridge.tsx.
+export default function BestPriceSwap({ address, provider, onConnect, prefill, onMove }: { address?: string; provider?: EIP1193Provider; onConnect?: () => void; prefill?: { from: string; to: string; amount: string }; onMove?: OnMove }) {
   const isMobile = useIsMobile();
   const [fromIdx, setFromIdx] = useState(0);
   const [toIdx, setToIdx] = useState(1);
@@ -57,6 +59,7 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
   const [fair, setFair] = useState<bigint | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [step, setStep] = useState<"idle" | "busy" | "done" | "error">("idle");
+  useMoveNews(onMove, step);
   const [msg, setMsg] = useState<string | null>(null);
   const [hash, setHash] = useState<string | null>(null);
   const unconfirmed = useUnconfirmedTx(address ? `swap-${address}` : null);
@@ -96,7 +99,8 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
       setFromIdx(f); setToIdx(t); setAmount(p.amount); setPicked(null);
     };
     const stored = takeCopilotPrefill("swap");
-    if (stored) apply(stored);
+    if (prefill) apply({ fromToken: prefill.from, toToken: prefill.to, amount: prefill.amount });
+    else if (stored) apply(stored);
     const onFill = (e: Event) => {
       const p = (e as CustomEvent<CopilotPrefill>).detail;
       if (p?.kind !== "swap") return;
@@ -105,7 +109,7 @@ export default function BestPriceSwap({ address, provider, onConnect }: { addres
     };
     window.addEventListener(COPILOT_PREFILL_EVENT, onFill);
     return () => window.removeEventListener(COPILOT_PREFILL_EVENT, onFill);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const from = TOKENS[fromIdx];
   const to = TOKENS[toIdx];

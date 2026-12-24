@@ -10,6 +10,7 @@ import { runLifi, runRelay, freshRelayQuote, runEco, freshEcoQuote, ecoBody, est
 import { useSolanaWallet, useBitcoinWallet, listSolanaWallets, listBitcoinWallets, connectSolana, connectBitcoin, disconnectSolana, disconnectBitcoin, type WalletOption } from "./multiWallets";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 import { flowfiRouteQuote, runFlowfiRoute, type FlowfiRouteQuote } from "./flowfiRoute";
+import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 
 // FlowFi's own "Any token" bridge screen (Bridge page, "Any token" tab).
 // Chain + token pickers, balance, amount, one route list (LI.FI's routes + a direct Relay quote) and sending.
@@ -57,6 +58,11 @@ const ARC_OFFICIAL_LOGO: Record<string, string> = {
   "0x171a4217b86a807a64eb94757db6849fb4bdbaa0": TOKEN_LOGO.CIRBTC,
   "0x8a5d989bbb96929f689b0200f435f53da42bf490": TOKEN_LOGO.USYC,
 };
+// The same for two of Robinhood Chain's: USDG by Paxos and Robinhood's NVIDIA stock token, as on the map on Home.
+const RH_LOGO: Record<string, string> = {
+  "0x5fc5360d0400a0fd4f2af552add042d716f1d168": "/logos/usdg.png",
+  "0xd0601ce157db5bdc3162bbac2a2c8af5320d9eec": "/logos/nvda.png",
+};
 
 async function loadTokens(chainId: number): Promise<BToken[]> {
   const hit = tokenCache.get(chainId);
@@ -67,7 +73,7 @@ async function loadTokens(chainId: number): Promise<BToken[]> {
   const list: BToken[] = (d?.tokens?.[chainId] ?? [])
     .filter((t: BToken & { verificationStatus?: string }) => t.verificationStatus !== "flagged")
     .map((t: BToken) => {
-      const official = chainId === ARC_MAINNET_CHAIN_ID ? ARC_OFFICIAL_LOGO[t.address.toLowerCase()] : undefined;
+      const official = (chainId === ARC_MAINNET_CHAIN_ID ? ARC_OFFICIAL_LOGO : chainId === 4663 ? RH_LOGO : {})[t.address.toLowerCase()];
       return { ...t, chainId, ...(official ? { logoURI: official } : {}) };
     });
   // The chain's own coin (ETH, etc.) always first.
@@ -267,14 +273,15 @@ function Logo({ src, alt, size }: { src?: string; alt: string; size: number }) {
 
 // Filled from outside: Copilot ("bridge 2 USDC from Base to Arc") and the "Bridge into" token strip.
 // `n` changes on every new fill, so the same fill twice still applies.
-export type BridgePrefill = { fromChainId: number; fromToken: string; amount: string; n: number };
+export type BridgePrefill = { fromChainId: number; fromToken: string; amount: string; n: number; /** Without these: USDC on Arc. */ toChainId?: number; toToken?: string };
 export type BridgeToPick = { address: string; from?: string; n: number }; // Arc token addresses; `from` also sets the source
 // Starting pair. Bridge: Base USDC -> Arc USDC. Swap page: Arc USDC -> Arc EURC.
 export type PairDefaults = { fromChainId: number; fromToken: string; toChainId: number; toToken: string };
 const BRIDGE_DEFAULTS: PairDefaults = { fromChainId: 8453, fromToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", toChainId: 5042, toToken: "0x3600000000000000000000000000000000000000" };
 
+// `onMove` and `onNoToken` (a token of the prefill isn't in the lists) are for the map on Home, see NativeCctpBridge.tsx.
 // `title` names the screen and its verbs ("Bridge" or "Swap"); `defaults` is the starting pair.
-export default function AnyRouteBridge({ address, provider, prefill, toPick, onConnect, title = "Bridge", defaults = BRIDGE_DEFAULTS }: { address?: string; provider?: EIP1193Provider; prefill?: BridgePrefill | null; toPick?: BridgeToPick | null; onConnect?: () => void; title?: "Bridge" | "Swap"; defaults?: PairDefaults }) {
+export default function AnyRouteBridge({ address, provider, prefill, toPick, onConnect, title = "Bridge", defaults = BRIDGE_DEFAULTS, onMove, onNoToken }: { address?: string; provider?: EIP1193Provider; prefill?: BridgePrefill | null; toPick?: BridgeToPick | null; onConnect?: () => void; title?: "Bridge" | "Swap"; defaults?: PairDefaults; onMove?: OnMove; onNoToken?: () => void }) {
   const verbing = title === "Swap" ? "Swapping" : "Bridging";
   const [chains, setChains] = useState<BChain[]>([]);
   const [fromChain, setFromChain] = useState(defaults.fromChainId);
@@ -283,6 +290,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
   const [toToken, setToToken] = useState<BToken | null>(null);
   const [amount, setAmount] = useState("");
   const [balance, setBalance] = useState<bigint | null>(null);
+  const filled = useRef<string | null>(null); // the amount as it was filled in from outside, see maxSend below
   const [picker, setPicker] = useState<"from" | "to" | null>(null);
   const [step, setStep] = useState<"idle" | "busy" | "done" | "error">("idle");
   const [status, setStatus] = useState<ExecUpdate | null>(null);
@@ -290,6 +298,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
   const [log, setLog] = useState<ExecUpdate[]>([]);
   const [result, setResult] = useState<{ token: BToken; chain?: BChain; amount: bigint; final: boolean; srcLink?: string; dstLink?: string; to: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  useMoveNews(onMove, step, () => (result ? { got: result.final ? formatUnits(result.amount, result.token.decimals) : undefined, arrived: result.final } : {}));
   const [tick, setTick] = useState(0); // bumped after a transfer so balance and routes reload
 
   useEffect(() => {
@@ -307,14 +316,16 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
   useEffect(() => {
     if (!prefill) return;
     let stop = false;
-    Promise.all([loadTokens(prefill.fromChainId), loadTokens(ARC_MAINNET_CHAIN_ID)]).then(([src, arc]) => {
+    Promise.all([loadTokens(prefill.fromChainId), loadTokens(prefill.toChainId ?? ARC_MAINNET_CHAIN_ID)]).then(([src, dst]) => {
       if (stop) return;
       const f = src.find((x) => same(x.address, prefill.fromToken));
-      const t = arc.find((x) => same(x.address, ARC_USDC));
+      const t = dst.find((x) => same(x.address, prefill.toToken ?? ARC_USDC));
+      if (onNoToken && (!f || !t)) { onNoToken(); return; }
       if (f) { setFromChain(f.chainId); setFromToken(f); }
       if (t) { setToChain(t.chainId); setToToken(t); }
+      filled.current = prefill.amount;
       setAmount(prefill.amount);
-    }).catch(() => {});
+    }).catch(() => { if (!stop) onNoToken?.(); });
     return () => { stop = true; };
   }, [prefill?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -376,6 +387,12 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
     return () => { stop = true; };
   }, [isNative, fromChain]);
   const maxSend = balance === null ? null : balance > reserve ? balance - reserve : 0n;
+  // An amount filled in from the map is the whole balance: it is lowered to what MAX would give, until the user types.
+  useEffect(() => {
+    if (!onMove || filled.current === null || amount !== filled.current || !fromToken || !maxSend || amountIn <= maxSend) return;
+    filled.current = trimAmt(maxSend, fromToken.decimals);
+    setAmount(filled.current);
+  }, [onMove, amount, amountIn, maxSend, fromToken]);
 
   // A finished or failed transfer's message is about that transfer only: clear it once the user
   // types a new amount or picks other tokens/chains (the "Done" right after sending stays until then).

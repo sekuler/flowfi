@@ -4,19 +4,19 @@ import { TokenIcon } from "./TokenIcon";
 import NetworkGuard from "./NetworkGuard";
 import { useIsMobile } from "../useIsMobile";
 import { getFormattedMarketAnalysis } from "../marketData";
-import { ArrowRight, Zap, Repeat, Plus, Send, CheckCircle2, XCircle, Clock, Sparkles, Check, Maximize2, Minimize2, X, Droplet, Eye, EyeOff, Layers } from "lucide-react";
+import { ArrowRight, Send, CheckCircle2, XCircle, Clock, Sparkles, Check, Maximize2, Minimize2, X, Eye, EyeOff, Layers } from "lucide-react";
 import SendOnArc from "./SendOnArc";
 import BatchSendOnArc from "./BatchSendOnArc";
 import RequestPayment from "./RequestPayment";
 import { takePayLink, type PayLink } from "../payLink";
 import CircleAllianceCard from "./CircleAllianceCard";
-import Sparkline from "./Sparkline";
+import HomeMap from "./flowmap/HomeMap";
 import { everyWhileUsed } from "./whileUsed";
 import { listOf, usePortfolio, type MainnetBalances, type Part } from "./usePortfolio";
 import { otherChainName, type OtherChain } from "./otherChains";
 import { USDC_LOGO, EURC_LOGO } from "./tokenLogos";
 import { loadLifiDiamond, describeTx, metaFor, counterpartOf, fetchAllActivity, txLink, type Tx } from "./txUtils";
-import { T, glass, heroBlue } from "./mainnetTheme";
+import { T, glass } from "./mainnetTheme";
 import { setCopilotPrefill } from "../copilotPrefill";
 
 // Mainnet counterpart to CopilotHome.tsx (which stays as-is, Arc Testnet
@@ -24,10 +24,7 @@ import { setCopilotPrefill } from "../copilotPrefill";
 //   - First visit / empty wallet: dark welcome hero with Add funds + Bridge,
 //     a 3-step "Get started" checklist, and the Copilot with new-user
 //     questions. Recent activity is hidden while there is none.
-//   - Funded wallet: headline + net worth card + Bridge/Swap/Send with a Sui
-//     card beside it, then assets and recent activity, Trending, Copilot.
-// The net-worth chart is drawn from daily snapshots this browser records
-// (see usePortfolio.ts), never from made-up data.
+//   - Funded wallet: headline + the asset map (flowmap/HomeMap.tsx), then assets and recent activity, Trending, Copilot.
 // "Ask your wallet" does real token/market analysis via
 // getFormattedMarketAnalysis() and falls back to a question answered from
 // Arc MAINNET's own recent activity (arcscan-proxy `network=mainnet`).
@@ -71,6 +68,9 @@ const chainsLine = (chains: OtherChain[]) => {
   return names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
 };
 
+// Colors of the parts of the total (partsOf in usePortfolio.ts).
+const PART_COLORS: Record<Part["key"], string> = { wallet: "#7CC0FF", earn: "#7CF2B4", collateral: "#FFB98A", gateway: "#C4B5FD", other: "#FFE08A", debt: "#FFB4B4" };
+
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -112,8 +112,6 @@ function renderAnalysis(content: string) {
   );
 }
 
-const PART_COLORS: Record<Part["key"], string> = { wallet: "#7CC0FF", earn: "#7CF2B4", collateral: "#FFB98A", gateway: "#C4B5FD", other: "#FFE08A", debt: "#FFB4B4" };
-
 const QUESTIONS_NEW = [
   "How do I get USDC on Arc?",
   "What can I do with FlowFi?",
@@ -125,41 +123,6 @@ const QUESTIONS_FUNDED = [
   "Find my last transaction",
   "How much have I sent in total?",
 ];
-
-// The Sui card's orb: the coin keeps turning while two lights orbit it, passing behind and in front.
-// Stands still for people who asked their system to reduce motion.
-function SuiOrb() {
-  const still = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  const ring = "M 8 80 a 102 36 0 1 0 204 0 a 102 36 0 1 0 -204 0";
-  const orbit = (half: "back" | "front") => (
-    <svg viewBox="0 0 220 160" width={220} height={160} style={{ position: "absolute", inset: 0, zIndex: half === "back" ? 0 : 2, overflow: "visible" }}>
-      <defs>
-        <clipPath id={`ffh-orbit-${half}`}><rect x="-30" y={half === "back" ? -40 : 80} width="280" height="120" /></clipPath>
-      </defs>
-      <g transform="rotate(-18 110 80)" clipPath={`url(#ffh-orbit-${half})`}>
-        <path d={ring} fill="none" stroke="rgba(150,190,255,0.55)" strokeWidth="1.5" />
-        {!still && [0, 1].map((i) => (
-          <g key={i}>
-            <circle r="9" fill="rgba(124,192,255,0.3)" />
-            <circle r="4" fill="#E6F3FF" />
-            <animateMotion dur="5s" begin={`${-2.5 * i}s`} repeatCount="indefinite" path={ring} />
-          </g>
-        ))}
-      </g>
-    </svg>
-  );
-  return (
-    <span aria-hidden="true" style={{ position: "relative", width: 220, height: 160, alignSelf: "flex-end", marginRight: -40, marginTop: -14, display: "block" }}>
-      {orbit("back")}
-      <span className="ffh-sui-float" style={{ position: "absolute", left: 62, top: 32, width: 96, height: 96, zIndex: 1, display: "block", perspective: 500 }}>
-        <span className="ffh-sui-coin" style={{ width: "100%", height: "100%", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: "linear-gradient(145deg, #8FCBFF 0%, #2F7BF0 100%)", border: "2px solid rgba(255,255,255,0.45)", boxSizing: "border-box", boxShadow: "inset 0 3px 0 rgba(255,255,255,0.5), inset 0 -8px 18px rgba(10,50,150,0.45)" }}>
-          <Droplet size={46} color="#FFFFFF" />
-        </span>
-      </span>
-      {orbit("front")}
-    </span>
-  );
-}
 
 export default function CopilotHomeMainnet({ address, balances, onRetry, onNavigate, provider }: Props) {
   const isMobile = useIsMobile();
@@ -257,12 +220,8 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
     if (address) load();
   }, [address]);
 
-  const { total, parts, debt, holdings, chartPoints, hasChart, change, settled, ready, otherChains, otherLoading, unknown, missing, retry } = usePortfolio(address, balances);
+  const { total, parts, debt, holdings, change, settled, ready, otherChains, otherLoading, unknown, missing, retry } = usePortfolio(address, balances);
   const [hidden, setHidden] = useState(false);
-  const openSui = () => {
-    try { sessionStorage.setItem("flowfi-bridge-mode", "sui"); } catch { /* ignore */ }
-    onNavigate("mainnetbridge");
-  };
   const owned = holdings.filter((d) => d.n > 0);
   // "New" only when everything was read and there really is nothing. A read that failed says so instead.
   const balancesLoading = !settled;
@@ -284,13 +243,9 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
   const doneCount = steps.filter((s) => s.done).length;
   const currentStep = steps.findIndex((s) => !s.done);
 
-  // Bridge, Swap and Send light up one after another (styles: .ffh-act below).
-  const actionBtn = {
-    flex: 1, minWidth: isMobile ? 90 : 130, display: "flex", alignItems: "center", justifyContent: "center", gap: 9, height: 56, borderRadius: 16, fontSize: 16, fontWeight: 600, cursor: "pointer",
-    border: "1px solid rgba(255,255,255,0.95)", color: INK,
-  } as const;
-
+  // The headline, and next to it Send: paying someone else has nothing to do with the map, which moves one's own assets.
   const headline = (
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: "16px 24px" }}>
     <div style={{ display: "flex", flexDirection: "column", gap: 12, alignItems: "flex-start" }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 14px 6px 7px", borderRadius: 999, background: "rgba(255,255,255,0.75)", border: "1px solid rgba(255,255,255,0.95)", boxShadow: "0 6px 16px -12px rgba(36,58,150,0.5)", fontSize: 13.5, fontWeight: 600, color: INK }}>
@@ -306,99 +261,62 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
       </h2>
       <p style={{ margin: 0, fontSize: isMobile ? 15 : 17, color: MUTED }}>Bridge, swap and earn on Arc. Self-custody: you sign every transaction.</p>
     </div>
-  );
-
-  const balanceCard = (
-    <section style={{ ...heroBlue, background: "radial-gradient(120% 140% at 100% 0%, #6C63F5 0%, rgba(108,99,245,0) 55%), linear-gradient(135deg, #16277A 0%, #1F3BC4 60%, #2B50E3 100%)", padding: isMobile ? "1.4rem" : "1.75rem 2rem", display: "flex", gap: 28, alignItems: "stretch" }}>
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, color: "rgba(255,255,255,0.85)" }}>
-          Total value
-          <button onClick={() => setHidden((v) => !v)} aria-label={hidden ? "Show balances" : "Hide balances"} title={hidden ? "Show balances" : "Hide balances"}
-            style={{ background: "none", border: "none", padding: 4, color: "rgba(255,255,255,0.85)", cursor: "pointer", display: "flex" }}>
-            {hidden ? <EyeOff size={17} /> : <Eye size={17} />}
-          </button>
-        </div>
-        <div style={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: 14 }}>
-          <span style={{ fontSize: isMobile ? 46 : 62, fontWeight: 700, lineHeight: 1, letterSpacing: "-0.035em", fontVariantNumeric: "tabular-nums" }}>
-            {!ready ? "…" : hidden ? "••••" : walletUnknown ? "—" : fmtUsd(total)}
-          </span>
-          {change && Math.abs(change.abs) >= 0.01 && !hidden && (
-            <span style={{ fontSize: 15, fontWeight: 600, color: change.abs >= 0 ? "#7CF2B4" : "#FFB4B4" }}>
-              {change.abs >= 0 ? "↑ +" : "↓ −"}{fmtUsd(Math.abs(change.abs))} <span style={{ fontWeight: 500, opacity: 0.75 }} title="Change of what you have on Arc and in Gateway">on Arc, 7 days</span>
-            </span>
-          )}
-        </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 22px", marginTop: "auto" }}>
-          {/* Where it all is. The parts add up to the number above. */}
-          {ready && !walletUnknown && !isNew && parts.map((p) => (
-            <span key={p.key} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: "rgba(255,255,255,0.75)" }}>
-              <i aria-hidden="true" style={{ width: 9, height: 9, borderRadius: "50%", background: PART_COLORS[p.key] }} />
-              {p.label} <b style={{ color: p.value < 0 ? "#FFB4B4" : "#FFFFFF", fontWeight: 600 }}>{hidden ? "••" : p.value < 0 ? `−${fmtUsd(-p.value)}` : fmtUsd(p.value)}</b>
-            </span>
-          ))}
-          {ready && !walletUnknown && otherLoading && <span style={{ fontSize: 14, color: "rgba(255,255,255,0.6)" }}>Other chains …</span>}
-          {isNew && <span style={{ fontSize: 14, color: "rgba(255,255,255,0.8)" }}>{!hidden && otherChains && otherChains.other >= 1 ? `You have ${fmtUsd(otherChains.other)} on other chains. Bring some to Arc to get started.` : "Bring USDC onto Arc to get started."}</span>}
-          {ready && missing.length > 0 && (
-            <span role="status" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 10px", fontSize: 13.5, color: "#FFE2A8", width: "100%" }}>
-              {walletUnknown ? "Arc didn't answer, so your balances can't be shown right now. Your assets are where you left them." : `Not included right now: ${listOf(missing)}.`}
-              <button type="button" onClick={readAgain} style={{ padding: "4px 12px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.45)", background: "rgba(255,255,255,0.12)", color: "#FFFFFF", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Try again</button>
-            </span>
-          )}
-        </div>
-      </div>
-      {!isMobile && hasChart && !hidden && (
-        <div style={{ width: "34%", alignSelf: "flex-end" }}>
-          <Sparkline points={chartPoints} height={110} color="#FFFFFF" />
-        </div>
-      )}
-    </section>
-  );
-
-  const actions = (
-    <div className="ffh-acts" style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
-      <button className="ffh-act" onClick={() => onNavigate("mainnetbridge")} style={actionBtn}>
-        {isNew ? <><Plus size={18} /> Add funds</> : <><Zap size={18} /> Bridge</>}
-      </button>
-      <button className="ffh-act" onClick={() => onNavigate("mainnetswap")} style={actionBtn}><Repeat size={18} /> Swap</button>
-      <button className="ffh-act" onClick={() => setSendOpen(true)} style={actionBtn}><Send size={17} /> Send</button>
+    <button type="button" className="ffh-send" data-send aria-haspopup="dialog" onClick={() => setSendOpen(true)}>
+      <i aria-hidden="true"><Send size={21} /></i>
+      <span><b>Send</b><small>To any address on Arc</small></span>
+      <ArrowRight size={18} aria-hidden="true" />
+    </button>
     </div>
   );
 
-  const side = (
-    <button onClick={openSui}
-      style={{ position: "relative", overflow: "hidden", textAlign: "left", cursor: "pointer", display: "flex", flexDirection: "column", gap: 12, alignItems: "flex-start", padding: "1.75rem", minHeight: isMobile ? 220 : 0, borderRadius: 28, border: "1px solid rgba(255,255,255,0.25)", color: "#FFFFFF", background: "radial-gradient(90% 70% at 85% 20%, rgba(77,162,255,0.55) 0%, rgba(77,162,255,0) 70%), linear-gradient(160deg, #0B1440 0%, #1B2C8F 100%)", boxShadow: "0 28px 60px -30px rgba(20,35,120,0.8)" }}>
-      <SuiOrb />
-      <span className="ffh-display" style={{ marginTop: "auto", fontSize: 27, lineHeight: 1.15, fontWeight: 600 }}>Bridge USDC from Sui to Arc</span>
-      <span style={{ fontSize: 14, lineHeight: 1.5, color: "rgba(255,255,255,0.78)" }}>Native USDC over Circle CCTP. No wrapped tokens.</span>
-      <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 15, fontWeight: 600, color: "#9CC7FF" }}>Try it <ArrowRight size={16} /></span>
-    </button>
+  // Total value, where it all is (the parts add up to it) and what's missing from it, at the top of the map.
+  const where = (label: string, value: string, color: string, minus = false) => (
+    <span key={label} style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, whiteSpace: "nowrap" }}>
+      <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 13.5, color: "#C9D3FF" }}><i aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: color }} />{label}</span>
+      <b style={{ fontSize: 19, fontWeight: 600, fontVariantNumeric: "tabular-nums", color: minus ? "#FFB4B4" : "#FFFFFF" }}>{value}</b>
+    </span>
   );
+  const mapHeader = (<>
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0, flex: "none" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14.5, color: "#C9D3FF" }}>
+        Total value
+        <button type="button" onClick={() => setHidden((v) => !v)} aria-label={hidden ? "Show balances" : "Hide balances"} title={hidden ? "Show balances" : "Hide balances"}
+          style={{ background: "none", border: "none", padding: 4, color: "#C9D3FF", cursor: "pointer", display: "flex" }}>
+          {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
+        </button>
+        {change && Math.abs(change.abs) >= 0.01 && !hidden && (
+          <span style={{ marginLeft: 4, fontSize: 13.5, fontWeight: 600, whiteSpace: "nowrap", color: change.abs >= 0 ? "#7CF2B4" : "#FFB4B4" }}>
+            {change.abs >= 0 ? "↑ +" : "↓ −"}{fmtUsd(Math.abs(change.abs))} <span style={{ fontWeight: 500, opacity: 0.75 }} title="Change of what you have on Arc and in Gateway">on Arc, 7 days</span>
+          </span>
+        )}
+      </div>
+      <div>
+        <span className="ffh-display" style={{ fontSize: isMobile ? 42 : 50, fontWeight: 700, lineHeight: 1, letterSpacing: "-0.03em", fontVariantNumeric: "tabular-nums" }}>
+          {!ready ? "…" : hidden ? "••••" : walletUnknown ? "—" : fmtUsd(total)}
+        </span>
+      </div>
+    </div>
+    {ready && !walletUnknown && (parts.length > 0 || otherLoading) && (
+      <div className="fm-parts">
+        {parts.map((p) => where(p.label, hidden ? "••" : p.value < 0 ? `−${fmtUsd(-p.value)}` : fmtUsd(p.value), PART_COLORS[p.key], p.value < 0))}
+        {otherLoading && !parts.some((p) => p.key === "other") && where("Other chains", "…", PART_COLORS.other)}
+      </div>
+    )}
+    {ready && missing.length > 0 && (
+      <span role="status" className="fm-side">
+        {walletUnknown ? "Arc didn't answer, so your balances can't be shown right now. Your assets are where you left them." : `Not included right now: ${listOf(missing)}.`}
+        <button type="button" onClick={readAgain} style={{ padding: "4px 12px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.45)", background: "rgba(255,255,255,0.12)", color: "#FFFFFF", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Try again</button>
+      </span>
+    )}
+  </>);
 
   const hero = (
-    <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0, 2.2fr) minmax(0, 1fr)", gap: "1.5rem", alignItems: "stretch" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem", minWidth: 0 }}>
-        {headline}
-        {balanceCard}
-        {actions}
-      </div>
-      {side}
+    <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem", minWidth: 0 }}>
+      {headline}
+      <HomeMap key={address} address={address} provider={provider} header={mapHeader} holdings={holdings} otherChains={otherChains} otherLoading={otherLoading} hidden={hidden}
+        arcState={walletUnknown ? "unknown" : settled ? "known" : "reading"}
+        onBridge={() => onNavigate("mainnetbridge")} onReload={readAgain} />
     </div>
-  );
-
-  const printCard = (
-    <button type="button" className="ffh-print" onClick={() => onNavigate("print")}>
-      <svg viewBox="0 0 64 64" width={52} height={52} aria-hidden="true">
-        {[10, 14, 18, 22, 26].map((r, i) => (
-          <path key={r} d={`M32 ${32 - r} C ${32 + r * 1.05} ${32 - r * 0.9}, ${32 + r * 1.12} ${32 + r * 0.5}, ${32 + r * 0.35} ${32 + r * 0.94} S ${32 - r * 1.2} ${32 + r * 0.55}, ${32 - r * 0.98} ${32 - r * 0.2} S ${32 - r * 0.55} ${32 - r}, 32 ${32 - r}`}
-            fill="none" stroke={["#7AAAFF", "#8FA6FF", "#B18CFF", "#5ED6FF", "#48E2A0"][i]} strokeWidth={1.4} opacity={0.55 + i * 0.1} />
-        ))}
-      </svg>
-      <span>
-        <b>Your Flow Print</b>
-        <small>Arc's first 100 days, drawn from your wallet's own transactions.</small>
-      </span>
-      <em>See it <ArrowRight size={16} /></em>
-    </button>
   );
 
   const checklist = (
@@ -651,33 +569,16 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
         .ffh, .ffh * { font-family: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif; }
         .ffh .ffh-display { font-family: 'Bricolage Grotesque', 'Geist', system-ui, sans-serif; }
         .ffh .ffh-mono { font-family: 'Geist Mono', ui-monospace, monospace; }
+        .ffh .ffh-send { display: flex; align-items: center; gap: 14px; width: 292px; box-sizing: border-box; padding: 13px 20px 13px 14px; border: none; border-radius: 22px; cursor: pointer; font-family: inherit; text-align: left; color: #fff; background: linear-gradient(120deg, #2F4BE0, #5B78FF); box-shadow: 0 18px 34px -18px rgba(47,75,224,0.95); transition: transform 0.18s, box-shadow 0.18s; }
+        .ffh .ffh-send:hover { transform: translateY(-2px); box-shadow: 0 24px 38px -18px rgba(47,75,224,1); }
+        .ffh .ffh-send:focus-visible { outline: 3px solid #9DB4FF; outline-offset: 3px; }
+        .ffh .ffh-send i { display: flex; align-items: center; justify-content: center; flex: none; width: 48px; height: 48px; border-radius: 15px; background: rgba(255,255,255,0.18); }
+        .ffh .ffh-send span { flex: 1; min-width: 0; }
+        .ffh .ffh-send b { display: block; font-size: 20px; font-weight: 700; line-height: 1.2; }
+        .ffh .ffh-send small { display: block; margin-top: 2px; font-size: 13.5px; color: #DCE4FF; }
+        @media (max-width: 640px) { .ffh .ffh-send { width: 100%; padding: 9px 18px 9px 10px; } .ffh .ffh-send i { width: 42px; height: 42px; } }
+        @media (prefers-reduced-motion: reduce) { .ffh .ffh-send { transition: none; } .ffh .ffh-send:hover { transform: none; } }
         .ffh .ffh-step:hover { background: ${ACCENT_SOFT} !important; transform: none !important; }
-        @keyframes ffh-sui-spin { to { transform: rotateY(360deg); } }
-        @keyframes ffh-sui-float { 0%, 100% { transform: translateY(-5px); filter: drop-shadow(0 14px 16px rgba(47,123,240,0.55)); } 50% { transform: translateY(5px); filter: drop-shadow(0 8px 26px rgba(124,192,255,0.9)); } }
-        .ffh .ffh-sui-coin { animation: ffh-sui-spin 6s linear infinite; }
-        .ffh .ffh-sui-float { animation: ffh-sui-float 3.6s ease-in-out infinite; }
-        @media (prefers-reduced-motion: reduce) { .ffh .ffh-sui-coin, .ffh .ffh-sui-float { animation: none; } }
-        .ffh .ffh-act { position: relative; isolation: isolate; overflow: hidden; background: rgba(255,255,255,0.75); box-shadow: 0 8px 20px -14px rgba(36,58,150,0.45); animation: ffh-act-text 6s infinite; }
-        .ffh .ffh-act::before { content: ""; position: absolute; inset: -1px; z-index: -1; background: linear-gradient(135deg, #4A6DF5 0%, #2F52E6 100%); opacity: 0; animation: ffh-act-fill 6s infinite; }
-        .ffh .ffh-act:nth-child(2), .ffh .ffh-act:nth-child(2)::before { animation-delay: 2s; }
-        .ffh .ffh-act:nth-child(3), .ffh .ffh-act:nth-child(3)::before { animation-delay: 4s; }
-        @keyframes ffh-act-fill { 0% { opacity: 0; } 5%, 33% { opacity: 1; } 38%, 100% { opacity: 0; } }
-        @keyframes ffh-act-text { 0% { color: ${INK}; box-shadow: 0 8px 20px -14px rgba(36,58,150,0.45); } 5%, 33% { color: #FFFFFF; box-shadow: 0 16px 30px -12px rgba(47,82,230,0.85); } 38%, 100% { color: ${INK}; box-shadow: 0 8px 20px -14px rgba(36,58,150,0.45); } }
-        /* While the pointer or keyboard is on the buttons, the cycle stops and only the chosen one is lit. */
-        .ffh .ffh-acts:hover .ffh-act, .ffh .ffh-acts:focus-within .ffh-act, .ffh .ffh-acts:hover .ffh-act::before, .ffh .ffh-acts:focus-within .ffh-act::before { animation: none; }
-        .ffh .ffh-act:hover, .ffh .ffh-act:focus-visible { color: #FFFFFF !important; }
-        .ffh .ffh-act:hover::before, .ffh .ffh-act:focus-visible::before { opacity: 1; }
-        @media (prefers-reduced-motion: reduce) {
-          .ffh .ffh-act, .ffh .ffh-act::before { animation: none; }
-          .ffh .ffh-act:first-child { color: #FFFFFF !important; }
-          .ffh .ffh-act:first-child::before { opacity: 1; }
-        }
-        .ffh .ffh-print { display: flex; align-items: center; gap: 18px; width: 100%; padding: 16px 24px 16px 18px; border: none; border-radius: 22px; text-align: left; color: #fff; cursor: pointer; background: radial-gradient(60% 200% at 4% 50%, #1A2A7A 0%, #0B1238 60%, #070B26 100%); box-shadow: 0 18px 36px -26px rgba(13,22,74,.9); }
-        .ffh .ffh-print svg { flex: none; }
-        .ffh .ffh-print > span { flex: 1; min-width: 0; }
-        .ffh .ffh-print b { display: block; font-size: 17px; font-weight: 600; }
-        .ffh .ffh-print small { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.45; color: #B9C5F7; }
-        .ffh .ffh-print em { flex: none; display: inline-flex; align-items: center; gap: 6px; font-style: normal; font-size: 15px; font-weight: 600; color: #9DB4FF; }
         .ffh .ffh-suggest:hover { background: #FFFFFF !important; }
         .ffh .ffh-row:hover { background: rgba(255,255,255,0.55); }
         .ffh .ffh-ask-wrap:focus-within { border-color: ${ACCENT} !important; box-shadow: 0 0 0 3px rgba(61,90,241,0.14); }
@@ -685,7 +586,6 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
       `}</style>
 
       {hero}
-      {printCard}
 
       {isNew ? (
         <>

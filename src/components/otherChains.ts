@@ -2,7 +2,9 @@
 // Arc itself and Circle Gateway are not in here: FlowFi reads those on its own (positions.ts).
 
 export interface OtherItem { symbol: string; app: string | null; type: string | null; value: number }
-export interface OtherChain { chain: string; value: number; items: OtherItem[] }
+/** A token lying free in the wallet (not staked or deposited anywhere). address null = the chain's own coin. */
+export interface FreeToken { symbol: string; address: string | null; amount: string; value: number; icon: string | null }
+export interface OtherChain { chain: string; value: number; items: OtherItem[]; chainId?: number | null; name?: string | null; icon?: string | null; tokens?: FreeToken[]; /** Holds some of the coin the network's fees are paid in. */ gas?: boolean }
 export interface OtherChains { other: number; chains: OtherChain[] }
 
 const KEEP_MS = 5 * 60_000; // Home and Dashboard share one answer instead of asking twice

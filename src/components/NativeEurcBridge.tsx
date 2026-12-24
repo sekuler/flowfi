@@ -11,6 +11,7 @@ import { BridgeKit } from "@circle-fin/bridge-kit";
 import { createKitAdapter } from "../kitAdapter";
 import { isUserRejection, friendlyTxError } from "./UnconfirmedTx";
 import { minedTx, pendingStore, TxReplaced, UNFINISHED_ELSEWHERE } from "../pendingTransfer";
+import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 
 // Native EURC, cirBTC and WETH into Arc Mainnet via Circle's "CCTP for non-USDC" (CrossChainTokenService).
 // Sources (verified 2026-09-23 and re-checked 2026-12-19 against developers.circle.com and Iris):
@@ -114,12 +115,14 @@ async function switchTo(provider: EIP1193Provider, chain: Chain) {
   }
 }
 
-export default function NativeEurcBridge({ address, provider }: { address: string; provider?: EIP1193Provider }) {
-  const [tokenKey, setTokenKey] = useState<TokenKey>("eurc");
-  const [srcIdx, setSrcIdx] = useState(0);
-  const [amount, setAmount] = useState("");
+// `prefill` and `onMove`: see NativeCctpBridge.tsx.
+export default function NativeEurcBridge({ address, provider, prefill, onMove }: { address: string; provider?: EIP1193Provider; prefill?: { token: string; chain: string; amount: string }; onMove?: OnMove }) {
+  const [tokenKey, setTokenKey] = useState<TokenKey>(() => (Object.keys(TOKENS) as TokenKey[]).find((k) => TOKENS[k].symbol === prefill?.token) ?? "eurc");
+  const [srcIdx, setSrcIdx] = useState(() => Math.max(0, SOURCES.findIndex((s) => s.key === prefill?.chain)));
+  const [amount, setAmount] = useState(prefill?.amount ?? "");
   const [balance, setBalance] = useState<string | null>(null);
   const [step, setStep] = useState<Step>("idle");
+  useMoveNews(onMove, step);
   const [error, setError] = useState<string | null>(null);
   const [feeText, setFeeText] = useState<string | null>(null);
   const [fast, setFast] = useState<boolean | null>(null);

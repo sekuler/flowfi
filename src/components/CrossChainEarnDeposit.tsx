@@ -5,6 +5,7 @@ import { arcMainnet } from "../chains";
 import { SOURCE_CHAINS, type SourceChain } from "./cctpSourceChains";
 import { friendlyTxError, isUserRejection } from "./UnconfirmedTx";
 import { minedTx, TxReplaced } from "../pendingTransfer";
+import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 import {
   ARC_DOMAIN, GENERIC_EXECUTOR, TOKEN_MESSENGER_WITH_FEES, TMWF_ABI, EXECUTOR_ABI,
   buildEarnHook, vaultAccepts, fetchEarnQuote, checkQuoteOnchain, quoteFresh, forwardStatus, depositConfirmed, ranDeposit, messageUsed,
@@ -40,16 +41,18 @@ async function switchTo(provider: EIP1193Provider, c: SourceChain["chain"] | typ
   }
 }
 
-export default function CrossChainEarnDeposit({ owner, provider, vault, vaultName, onDone }: {
-  owner: `0x${string}`; provider: EIP1193Provider; vault: `0x${string}`; vaultName: string; onDone: () => void;
+// `prefill` and `onMove`: see NativeCctpBridge.tsx.
+export default function CrossChainEarnDeposit({ owner, provider, vault, vaultName, onDone, prefill, onMove }: {
+  owner: `0x${string}`; provider: EIP1193Provider; vault: `0x${string}`; vaultName: string; onDone: () => void; prefill?: { chain: string; amount: string }; onMove?: OnMove;
 }) {
-  const [srcKey, setSrcKey] = useState("base");
-  const [amount, setAmount] = useState("");
+  const [srcKey, setSrcKey] = useState(prefill?.chain ?? "base");
+  const [amount, setAmount] = useState(prefill?.amount ?? "");
   const [balance, setBalance] = useState<bigint | null>(null);
   const [quote, setQuote] = useState<EarnQuote | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [quoteErr, setQuoteErr] = useState<string | null>(null);
   const [step, setStep] = useState<Step>("idle");
+  useMoveNews(onMove, step);
   const [msg, setMsg] = useState<string | null>(null);
   const [burnTx, setBurnTx] = useState<Hex | null>(null);
   const [arcTx, setArcTx] = useState<Hex | null>(null);
@@ -103,6 +106,13 @@ export default function CrossChainEarnDeposit({ owner, provider, vault, vaultNam
     return () => { ac.abort(); clearTimeout(t); setQuoting(false); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [amount, srcKey, vault]);
+
+  // Circle's fee comes on top. An amount filled in from outside (the whole balance) is lowered once so that it fits.
+  const filled = useRef(prefill?.amount ?? null);
+  useEffect(() => {
+    if (!quote || balance === null || filled.current === null || amount !== filled.current) return;
+    if (amt + quote.fee > balance && balance > quote.fee) { filled.current = null; setAmount(trim(formatUnits(balance - quote.fee, 6))); }
+  }, [quote, balance, amount, amt]);
 
   const total = quote ? amt + quote.fee : null;
   const short = balance !== null && total !== null && total > balance;

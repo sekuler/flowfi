@@ -113,13 +113,15 @@ function zerionChains(auth) {
   zerionChainLoad ||= loadZerionChains(auth).finally(() => { zerionChainLoad = null; });
   return zerionChainLoad;
 }
+/** Zerion gives EVM chain ids as hex ("0x2105"); other networks have their own names there. */
+const evmChainId = (v) => { const n = /^0x[0-9a-fA-F]{1,12}$/.test(v ?? '') ? Number(v) : NaN; return Number.isSafeInteger(n) && n > 0 ? n : null; };
 async function loadZerionChains(auth) {
   try {
     const d = await zerionJson('https://api.zerion.io/v1/chains/', auth);
     const map = {};
     for (const c of Array.isArray(d?.data) ? d.data : []) {
       const at = c?.attributes || {};
-      if (typeof c?.id === 'string') map[c.id] = { name: at.name || null, icon: at.icon?.url || null, tx: at.explorer?.tx_url_format || null, home: at.explorer?.home_url || null };
+      if (typeof c?.id === 'string') map[c.id] = { chainId: evmChainId(at.external_id), name: at.name || null, icon: at.icon?.url || null, tx: at.explorer?.tx_url_format || null, home: at.explorer?.home_url || null };
     }
     zerionChainCache = { at: Date.now(), ttl: 6 * 3600 * 1000, map };
     return map;
@@ -256,7 +258,8 @@ module.exports = async function handler(req, res) {
     try {
       const body = await zerionCached(`pos:${addr}`, 60 * 1000, async () => {
         const d = await zerionJson(`https://api.zerion.io/v1/wallets/${addr}/positions/?filter[positions]=no_filter&filter[trash]=only_non_trash&currency=usd`, auth);
-        return summarize(d?.data);
+        // Then the chain list (usually already in memory): chain ids for the map on Home.
+        return summarize(d?.data, await zerionChains(auth));
       });
       res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=30');
       return res.status(200).json(body);

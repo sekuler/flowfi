@@ -17,3 +17,6 @@ lib/
 .vercel
 .env*
 .claude/
+
+# Patches kept next to the code
+*.patch

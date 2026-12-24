@@ -1,6 +1,6 @@
 # Send and batch payments
 
-Open **Send** from the Home card. It has three options.
+Open **Send** on Home, above the map. It has three options.
 
 ## Send
 

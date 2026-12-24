@@ -40,13 +40,13 @@ export default function MarketTicker() {
     return () => { cancelled = true; clearInterval(interval); };
   }, []);
 
-  if (coins.length === 0) return null;
+  if (coins.length === 0) return <div style={{ flex: 1 }} />;
 
   // Duplicate the list so the CSS marquee can loop seamlessly.
   const loopCoins = [...coins, ...coins];
 
   return (
-    <div style={{ background: "#ffffff", borderBottom: "1px solid #E3E8FD", overflow: "hidden", position: "relative", height: 36, display: "flex", alignItems: "center" }}>
+    <div style={{ flex: 1, minWidth: 0, overflow: "hidden", position: "relative", height: 36, display: "flex", alignItems: "center" }}>
       <div className="flowfi-ticker-track" style={{ display: "flex", gap: 28, whiteSpace: "nowrap", paddingLeft: 20 }}>
         {loopCoins.map((c, i) => (
           <div key={`${c.id}-${i}`} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>

@@ -43,7 +43,8 @@ function cleanTxs(v) {
 }
 
 // What FlowFi can do today, in one place, so both assistants describe the same product. Update it with every new feature.
-const FEATURES = `Bridge (USDC onto Arc from 18 EVM chains and from Sui, and EURC, cirBTC and WETH from the chains Circle supports, all 1:1 over Circle CCTP; or any token from any chain with routes from LI.FI, Relay and Eco compared in one list), \
+const FEATURES = `Home (a map of the wallet's tokens on every network around Arc: click or drag one to Arc, into a vault or to another network, Robinhood Chain included, and the right screen opens filled in), \
+Bridge (USDC onto Arc from 18 EVM chains and from Sui, and EURC, cirBTC and WETH from the chains Circle supports, all 1:1 over Circle CCTP; or any token from any chain with routes from LI.FI, Relay and Eco compared in one list), \
 Swap (tokens on Arc; Best price compares KyberSwap, De¹, Uniswap and LI.FI, and can split one swap across them; FlowFi charges no fee), \
 Earn (deposit USDC into Morpho vaults by Galaxy, Keyrock and Bitwise or into Aave V4, or EURC into Morpho vaults by Steakhouse and Gauntlet; USDC can also be deposited straight from another chain), \
 Borrow (USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 Forex), \

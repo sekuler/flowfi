@@ -683,6 +683,13 @@ function AppInner() {
   );
 }
 
+  const connectButton = (
+    <button onClick={() => askToConnect()}
+      style={{ padding: "8px 16px", borderRadius: 999, border: "none", background: "#3D5AF1", color: "#fff", fontSize: 12.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>
+      Connect Wallet
+    </button>
+  );
+
   return (
     <div style={{ minHeight: "calc(100vh / var(--ff-zoom, 1))", display: "flex", color: "#111827", position: "relative" }}>
       {sharedStyle}
@@ -745,9 +752,11 @@ function AppInner() {
           </a>
           {wallet ? (
             <div className="ff-side-card">
-              <div className="ff-side-card-title"><ShieldCheckIcon size={15} /> Self-custody wallet</div>
+              <div className="ff-side-card-title"><ShieldCheckIcon size={15} /> Self-custody wallet
+                <a href={`https://arc.etherscan.io/address/${wallet.address}`} target="_blank" rel="noopener noreferrer" title="View on Arc's explorer" aria-label="View on Arc's explorer" style={{ marginLeft: "auto", display: "flex", padding: 2, color: "#FFFFFF" }}><ArrowUpRight size={15} /></a>
+              </div>
               <div className="ff-side-card-sub">You sign every transaction</div>
-              <div style={{ display: "flex", alignItems: "center", gap: 9, padding: 7, borderRadius: 12, background: "rgba(255,255,255,0.15)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, padding: 7, borderRadius: 12, background: "rgba(255,255,255,0.15)" }}>
               <button onClick={copyAddress} title="Copy address" aria-label="Copy address"
                 style={{ width: 32, height: 32, borderRadius: 9, border: "none", background: copied ? "#0E9F6E" : "#FFFFFF", color: copied ? "#FFFFFF" : "#3D5AF1", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 600, flexShrink: 0, cursor: "pointer" }}>
                 {copied ? <Check size={16} /> : (nickname || wallet.address.slice(2)).charAt(0).toUpperCase()}
@@ -760,11 +769,17 @@ function AppInner() {
                   else { setNicknameState(null); clearNickname(wallet.address); }
                 }} title="Click to set a nickname"
                   style={{ display: "block", maxWidth: "100%", padding: 0, background: "none", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#FFFFFF", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textAlign: "left" }}>
-                  {nickname || shortAddr}
+                  {nickname || shortAddr.replace("...", "…")}
                 </button>
               </div>
+              {wallet.walletName !== "WalletConnect" && (
+                <button onClick={switchAccount} title="Switch account" aria-label="Switch account"
+                  style={{ width: 24, height: 30, padding: 0, borderRadius: 8, border: "none", background: "transparent", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
+                  <ArrowLeftRight size={14} />
+                </button>
+              )}
               <button onClick={disconnectWallet} title="Disconnect" aria-label="Disconnect"
-                style={{ width: 30, height: 30, borderRadius: 8, border: "none", background: "transparent", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
+                style={{ width: 24, height: 30, padding: 0, borderRadius: 8, border: "none", background: "transparent", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
                 <Power size={14} />
               </button>
               </div>
@@ -804,45 +819,21 @@ function AppInner() {
               <FlowFiMark size={26} />
               <span className="flowfi-display" style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>Flow<span style={{ color: "#3D5AF1" }}>Fi</span></span>
             </button>
-            <div style={{ width: 40 }} />
+            <div style={{ minWidth: 40, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
+              {!wallet && connectButton}
+              <NotificationCenter />
+            </div>
           </div>
         )}
-        <header style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, padding: isMobile ? "0.85rem 1rem" : "1rem 1.75rem" }}>
-          <HelpMenu tab={tab} />
-          <NotificationCenter />
-          <div style={{ width: 1, height: 18, background: "rgba(61,90,241,0.12)" }} />
-          <div style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 10px", borderRadius: 999, background: "rgba(61,90,241,0.1)" }}>
-            <span className="flowfi-live-dot" style={{ width: 6, height: 6, borderRadius: "50%", background: "#3D5AF1" }} />
-            <span style={{ fontSize: 11, fontWeight: 800, color: "#3D5AF1" }}>
-              Arc Mainnet
-            </span>
-          </div>
-          {wallet ? (
-            <>
-              <a href={`https://arc.etherscan.io/address/${wallet.address}`} target="_blank" rel="noopener noreferrer"
-                className="flowfi-mono"
-                style={{ display: "flex", alignItems: "center", gap: 5, padding: "6px 10px", borderRadius: 999, background: "rgba(61,90,241,0.1)", color: "#3D5AF1", fontSize: 11, fontWeight: 700, textDecoration: "none" }}>
-                {shortAddr}
-              </a>
-              {wallet.walletName !== "WalletConnect" && (
-                <button onClick={switchAccount} title="Switch account" aria-label="Switch account"
-                  style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 32, height: 32, borderRadius: 10, border: "none", background: "rgba(61,90,241,0.1)", color: "#3D5AF1", cursor: "pointer" }}>
-                  <ArrowLeftRight size={14} />
-                </button>
-              )}
-              <button onClick={disconnectWallet} title="Disconnect wallet"
-                style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 32, height: 32, borderRadius: 10, border: "none", background: "rgba(239,68,68,0.1)", color: "#EF4444", cursor: "pointer" }}>
-                <Power size={14} />
-              </button>
-            </>
-          ) : (
-            <button onClick={() => askToConnect()}
-              style={{ padding: "8px 16px", borderRadius: 999, border: "none", background: "#3D5AF1", color: "#fff", fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>
-              Connect Wallet
-            </button>
-          )}
+        {/* One slim strip: live prices, and what has no other place. The wallet itself lives in the side menu. */}
+        <header style={{ display: "flex", alignItems: "center", gap: 8, minHeight: isMobile ? 36 : 48, paddingRight: isMobile ? 0 : 16, background: "#ffffff", borderBottom: "1px solid #E3E8FD", position: "relative", zIndex: 2 }}>
+          <MarketTicker />
+          {!isMobile && <>
+            <HelpMenu tab={tab} />
+            <NotificationCenter />
+            {!wallet && connectButton}
+          </>}
         </header>
-        <MarketTicker />
 
         {wallet && <div style={{ padding: isMobile ? "0 1rem" : "0 2.5rem" }}><DelegationGuard address={wallet.address} provider={wallet.provider} /></div>}
         <div style={{ padding: isMobile ? "1rem" : isShort ? "1.25rem 2.5rem" : "2.5rem" }}>

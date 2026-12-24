@@ -1,4 +1,4 @@
-import { useState, useEffect, createElement } from "react";
+import { useState, useEffect, useRef, createElement } from "react";
 import { useTxFeature } from "../txTracking";
 import { receiptOrUnknown, TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice, friendlyTxError } from "./UnconfirmedTx";
 import { createPublicClient, createWalletClient, custom, http, erc20Abi, formatUnits, parseUnits, maxUint256 } from "viem";
@@ -16,6 +16,7 @@ import {
 import AaveForexBorrow, { fetchForexSummary } from "./AaveForexBorrow";
 import CrossChainEarnDeposit from "./CrossChainEarnDeposit";
 import { crossChainEarnReady } from "../crossChainEarn";
+import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 
 // Earn & Borrow on Arc mainnet, built on Morpho. Earn = deposit USDC or EURC into a curated
 // Morpho vault (ERC-4626). Borrow = cirBTC collateral, USDC or EURC loan on verified Morpho Blue markets.
@@ -87,7 +88,10 @@ async function switchToArc(provider: EIP1193Provider) {
   }
 }
 
-export default function MorphoMainnet({ browserAddress, provider, onConnect }: { browserAddress?: string; provider?: EIP1193Provider; onConnect?: () => void }) {
+/** Opened from the map on Home: only Earn, for one asset, with the amount and the network it comes from (null = Arc) filled in, on the page of the vault the user chose there. */
+export interface EarnStart { action: "deposit" | "withdraw"; asset: "USDC" | "EURC"; chain: string | null; amount: string; vault: string }
+
+export default function MorphoMainnet({ browserAddress, provider, onConnect, start: opened, onMove }: { browserAddress?: string; provider?: EIP1193Provider; onConnect?: () => void; start?: EarnStart; onMove?: OnMove }) {
   useTxFeature("earn-borrow");
   const owner = browserAddress && provider ? (browserAddress as `0x${string}`) : undefined;
 
@@ -101,19 +105,22 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
   const [pos, setPos] = useState<{ borrowShares: bigint; collateral: bigint }>({ borrowShares: 0n, collateral: 0n });
   const [walletUsdc, setWalletUsdc] = useState(0n);
   const [walletEurc, setWalletEurc] = useState(0n);
-  const [earnAsset, setEarnAsset] = useState<EarnAsset>("USDC");
+  const [earnAsset, setEarnAsset] = useState<EarnAsset>(opened?.asset ?? "USDC");
   const [borrowAsset, setBorrowAsset] = useState<BorrowAsset>("USDC");
   const M = MARKETS[borrowAsset];
   const [walletBtc, setWalletBtc] = useState(0n);
   const [vaults, setVaults] = useState<Record<string, VaultState>>({});
   const [apy, setApy] = useState<Record<string, number | null>>({});
 
-  const [vaultKey, setVaultKey] = useState<string>(VAULTS[0].key);
-  const [earnAction, setEarnAction] = useState<EarnAction>("deposit");
-  const [depositFrom, setDepositFrom] = useState<"arc" | "chain">("arc");
+  const [vaultKey, setVaultKey] = useState<string>((VAULTS.find((v) => v.key === opened?.vault) ?? VAULTS[0]).key);
+  const [earnAction, setEarnAction] = useState<EarnAction>(opened?.action ?? "deposit");
+  const [depositFrom, setDepositFrom] = useState<"arc" | "chain">(opened?.chain ? "chain" : "arc");
   const [borrowAction, setBorrowAction] = useState<BorrowAction>("collateral");
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState(opened && !opened.chain ? opened.amount : "");
   const [step, setStep] = useState<"idle" | "sending" | "done" | "error">("idle");
+  const sentAmount = useRef(""); // the box is emptied when it's done, and the map wants to know how much it was
+  useEffect(() => { if (step === "sending") sentAmount.current = amount; }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+  useMoveNews(onMove, step, () => ({ got: sentAmount.current }));
   const [msg, setMsg] = useState<string | null>(null);
   const [hash, setHash] = useState<string | null>(null);
   const [acked, setAcked] = useState(false);
@@ -121,7 +128,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
   const unconfirmed = useUnconfirmedTx(owner ? `earn-${owner}` : null);
   const [ackChecked, setAckChecked] = useState(false);
   // Earn: the vault list is the page; tapping a vault opens its own page (details + deposit box).
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(!!opened);
   const [details, setDetails] = useState<Record<string, VaultDetails>>({});
   // APY history chart on a Morpho vault page, cached per vault + range ("loading" while fetching, null when unavailable).
   const [chartRange, setChartRange] = useState<ChartRange>("1M");
@@ -355,6 +362,15 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
   const actionKey = isEarn ? (earnAction === "deposit" ? "deposit" : "withdraw_earn") : borrowAction;
   const max = maxFor[actionKey];
 
+  // An amount filled in from the map was read a little earlier. If it no longer fits it becomes what MAX gives now, and
+  // taking out (nearly) everything really takes out everything, so no crumbs stay behind.
+  const filled = useRef(opened && !opened.chain ? opened.amount : null);
+  useEffect(() => {
+    if (!vaults[vaultKey] || filled.current === null || amount !== filled.current || amt === 0n || max === 0n) return;
+    const nearlyAll = earnAction === "withdraw" && !withdrawLimited && amt < vs.assets && vs.assets - amt <= vs.assets / 10_000n;
+    if (amt > max || nearlyAll) { filled.current = null; setAmount(formatUnits(nearlyAll ? vs.assets : max, tokenDecimals)); }
+  }, [vaults, vaultKey, amount, amt, max, earnAction, withdrawLimited, vs.assets, tokenDecimals]);
+
   const newColl = borrowAction === "collateral" ? pos.collateral + amt : borrowAction === "withdraw" ? pos0(pos.collateral - amt) : pos.collateral;
   const newDebt = borrowAction === "borrow" ? debt + amt : borrowAction === "repay" ? pos0(debt - amt) : debt;
   const newLtv = ltvOf(newColl, newDebt);
@@ -557,12 +573,15 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
   const avgApy = singleCur && apyKnown ? (() => { const tot = positions.reduce((t, v) => t + u6(vaults[v.key].assets), 0); return tot > 0 ? positions.reduce((t, v) => t + u6(vaults[v.key].assets) * (apy[v.key] ?? 0), 0) / tot : null; })() : null;
 
   // ---- Earn: one sortable list (Morpho vaults and Aave side by side), deposit in a panel ----
-  const sortedVaults = [...earnVaults].sort((a, b) => (sortDir === "desc" ? 1 : -1) * (sortBy === "apy"
+  // From the map: another network can only fill a Morpho vault, and only a vault with a deposit has something to take out.
+  const listed = earnVaults.filter((v) => (!opened?.chain || v.kind === "morpho") && (opened?.action !== "withdraw" || (vaults[v.key]?.assets ?? 0n) > 0n));
+  const sortedVaults = [...listed].sort((a, b) => (sortDir === "desc" ? 1 : -1) * (sortBy === "apy"
     ? (apy[b.key] ?? -1) - (apy[a.key] ?? -1)
     : u6(vaults[b.key]?.tvl ?? 0n) - u6(vaults[a.key]?.tvl ?? 0n)));
-  const openVault = (k: string, action: EarnAction = "deposit") => {
+  const openVault = (k: string, action: EarnAction = opened?.action ?? "deposit") => {
     setVaultKey(k); setEarnAction(action); reset(); setPanelOpen(true);
-    try { window.scrollTo({ top: 0 }); } catch { /* fine */ }
+    if (opened && opened.action === action && !opened.chain) setAmount(opened.amount);
+    try { (opened ? document.querySelector("[data-move-sheet]") : window)?.scrollTo({ top: 0 }); } catch { /* fine */ }
   };
   const closePanel = () => { if (step === "sending") return; setPanelOpen(false); reset(); };
   const COLS = "minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.9fr) 64px";
@@ -749,7 +768,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
           </span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <div role="radiogroup" aria-label="Asset" style={{ display: "flex", gap: 6 }}>
+          {!opened && <div role="radiogroup" aria-label="Asset" style={{ display: "flex", gap: 6 }}>
             {(["USDC", "EURC"] as const).map((a) => {
               const on = a === earnAsset;
               return (
@@ -761,7 +780,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
                 </button>
               );
             })}
-          </div>
+          </div>}
           {/* Phones have no table header to sort by, so they keep a small sort switch. */}
           {isMobile && <div style={{ width: 170 }}>{segmented([{ k: "apy", t: "APY" }, { k: "size", t: "Deposits" }], sortBy, (k) => { setSortBy(k); setSortDir("desc"); }, "Sort vaults")}</div>}
           <button type="button" aria-label="Refresh" onClick={() => setTick((t) => t + 1)} style={{ border: `1px solid ${LINE}`, background: "#FFFFFF", color: BLUE, borderRadius: 999, width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><RefreshCw size={14} /></button>
@@ -950,7 +969,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
           {withdrawLimited && earnAction === "withdraw" && <p style={{ margin: 0, fontSize: 12, color: "#B45309" }}>The vault's funds are mostly lent out right now, so only part of your deposit can be withdrawn at once.</p>}
           {xChain && segmented([{ k: "arc", t: "From Arc" }, { k: "chain", t: "From another chain" }], depositFrom, setDepositFrom, "Deposit from")}
           {xChain && depositFrom === "chain" ? (
-            <CrossChainEarnDeposit key={`${owner}-${vault.address}`} owner={owner} provider={provider!} vault={vault.address as `0x${string}`} vaultName={vault.name} onDone={() => setTick((t) => t + 1)} />
+            <CrossChainEarnDeposit key={`${owner}-${vault.address}`} owner={owner} provider={provider!} vault={vault.address as `0x${string}`} vaultName={vault.name} onDone={() => setTick((t) => t + 1)} prefill={opened?.chain ? { chain: opened.chain, amount: opened.amount } : undefined} onMove={onMove} />
           ) : (<>
           {amountBox()}
           {earnAction === "deposit" && (
@@ -1058,7 +1077,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
     );
 
     return isMobile ? (
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>{header}{positionCard}{depositBox}{chart}{how}{facts}{risks}</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>{opened ? <>{depositBox}{header}{positionCard}</> : <>{header}{positionCard}{depositBox}</>}{chart}{how}{facts}{risks}</div>
     ) : (
       // Deposit box starts at the top of the right column and stays in view (never taller than the screen),
       // so it's visible as soon as the page opens, even on a laptop.
@@ -1349,7 +1368,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
     // the card wrapping below when the page is too narrow for both.
     <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", flexWrap: "wrap", gap: 20, alignItems: "flex-start", justifyContent: "center", width: "100%", maxWidth: 1040, margin: "0 auto" }}>
     <div style={{ display: "flex", flexDirection: "column", gap: 14, flex: "1 1 460px", maxWidth: 1040, width: "100%", minWidth: 0 }}>
-      {segmented([{ k: "earn", t: "Earn" }, { k: "borrow", t: "Borrow" }], mode, setMode, "Earn or borrow")}
+      {!opened && segmented([{ k: "earn", t: "Earn" }, { k: "borrow", t: "Borrow" }], mode, setMode, "Earn or borrow")}
 
       {isEarn ? (panelOpen ? vaultPage() : earnList()) : forexOpen ? <AaveForexBorrow owner={owner} provider={provider} onBack={() => { setForexOpen(false); setTick((t) => t + 1); }} /> : (borrowOpen ? marketPage() : borrowList())}
 
@@ -1360,7 +1379,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect }: {
       {!(isEarn && panelOpen) && !(!isEarn && (borrowOpen || forexOpen)) && (
         <p style={{ margin: 0, fontSize: 11.5, color: MUTED, textAlign: "center", lineHeight: 1.5 }}>
           Non-custodial: your funds stay under your control, FlowFi never holds them.
-          Borrowing carries liquidation risk if your collateral's price falls.
+          {!opened && " Borrowing carries liquidation risk if your collateral's price falls."}
         </p>
       )}
 

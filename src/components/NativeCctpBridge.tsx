@@ -10,6 +10,7 @@ import { USDC_LOGO, ARC_LOGO } from "./tokenLogos";
 import { isUserRejection, friendlyTxError } from "./UnconfirmedTx";
 import { minedTx, pendingStore, TxReplaced, UNFINISHED_ELSEWHERE } from "../pendingTransfer";
 import { SOURCE_CHAINS, type SourceChain } from "./cctpSourceChains";
+import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 
 // Native Circle CCTP V2 bridge into Arc Mainnet -- burn on the source
 // chain, Circle's Iris attestation service signs it, mint native USDC on
@@ -201,12 +202,14 @@ function fmt(n: number, max = 2) {
   return n.toLocaleString("en-US", { maximumFractionDigits: max });
 }
 
-export default function NativeCctpBridge({ address, provider }: { address: string; provider?: EIP1193Provider }) {
+// `prefill` (a chain of SOURCE_CHAINS and an amount) and `onMove` are for the map on Home: it opens this screen filled in and hears how it ended.
+export default function NativeCctpBridge({ address, provider, prefill, onMove }: { address: string; provider?: EIP1193Provider; prefill?: { chain: string; amount: string }; onMove?: OnMove }) {
   const isMobile = useIsMobile();
   const [view, setView] = useState<"form" | "review">("form");
-  const [sourceIdx, setSourceIdx] = useState(0);
-  const [amount, setAmount] = useState("");
+  const [sourceIdx, setSourceIdx] = useState(() => Math.max(0, SOURCE_CHAINS.findIndex((c) => c.key === prefill?.chain)));
+  const [amount, setAmount] = useState(prefill?.amount ?? "");
   const [step, setStep] = useState<Step>("idle");
+  useMoveNews(onMove, step);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [balances, setBalances] = useState<Record<string, string | null>>({});

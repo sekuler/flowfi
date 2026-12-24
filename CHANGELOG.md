@@ -6,8 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Asset map on Home: the wallet's tokens on every network around Arc. Click or drag Ethereum, Base, Robinhood Chain or one of the other networks to Arc, to a vault or to USDC, EURC or cirBTC, type the amount, and the existing Bridge, Swap or Earn screen opens filled in. Sending from Arc to another network and out of a vault work the same way. The transfer is shown travelling on the map until it arrives.
+- Robinhood Chain on the map, with a choice of USDG, NVDA or ETH on arrival.
+- The map says it beforehand when the network a token goes to has none of the coin its fees are paid in.
+
 ### Changed
 
+- Home shows the total and its parts together with the map, and Send above it. The Bridge and Swap buttons, the Sui card and the Flow Print strip on Home are gone; all of them are in the menu or on their own pages.
+- The bar at the top of every page is gone. The wallet address, switching accounts and disconnecting are in the menu; help and notifications are next to the prices.
 - Menu: Live map and Flow Print have their own Explore section, apart from Bridge, Swap and Earn.
 - Home and the Dashboard stop refreshing while their tab is in the background, slow down when nobody touches the page for five minutes, and are up to date again the moment the user comes back. A source that doesn't answer is asked again less and less often.
 
