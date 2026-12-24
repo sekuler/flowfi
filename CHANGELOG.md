@@ -9,7 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Asset map on Home: the wallet's tokens on every network around Arc. Click or drag Ethereum, Base, Robinhood Chain or one of the other networks to Arc, to a vault or to USDC, EURC or cirBTC, type the amount, and the existing Bridge, Swap or Earn screen opens filled in. Sending from Arc to another network and out of a vault work the same way. The transfer is shown travelling on the map until it arrives.
-- Robinhood Chain on the map, with a choice of USDG, NVDA or ETH on arrival.
+- The map asks which token to move, and what should arrive on the other network: USDC, its own coin, or EURC and cirBTC where Circle has them. On Robinhood Chain: USDG, NVDA or ETH.
+- The same map on the front page with a sample wallet, to try before connecting one. Nothing is sent there.
 - The map says it beforehand when the network a token goes to has none of the coin its fees are paid in.
 
 ### Changed

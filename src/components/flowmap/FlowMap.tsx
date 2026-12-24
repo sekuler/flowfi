@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointer, type ReactNode } from "react";
 import { ArrowLeftRight, ArrowRight, ChevronDown, ChevronRight, LayoutGrid } from "lucide-react";
-import { ON_MAP, canGo, firstToken, floorAmount, hit, hop, keyOf, maxAmount, planFor, sameName, stageFor, stageHeight, tokenKey, typedAmount, wire, type MapToken, type Place, type Plan, type Source, type Spot, type SwapInto, type Target } from "./mapModel";
+import { ON_MAP, canGo, canReach, firstToken, floorAmount, hit, hop, keyOf, maxAmount, planFor, sameName, stageFor, stageHeight, tokenKey, typedAmount, wire, type MapToken, type Place, type Plan, type Source, type Spot, type SwapInto, type Target } from "./mapModel";
 import { CoinIcon, EarnIcon, OnNet, RoundImg } from "./MapIcon";
 import MapPicker, { type PickItem, type PickSection } from "./MapPicker";
 import { VAULT_ROWS, loadVaultRows, type VaultRow } from "./vaultList";
@@ -46,20 +46,24 @@ interface Props {
   onLanded: () => void;
   /** Opens the Bridge page, for networks the map doesn't have. */
   onBridge: () => void;
+  /** The map on the front page: made-up assets, with these deposits per vault. */
+  sample?: Record<string, string>;
 }
 
-export default function FlowMap({ address, header, nets, arc, earn, loading, failed, arcState, arcGas, hidden, flight, status, onPlan, onLanded, onBridge }: Props) {
+export default function FlowMap({ address, header, nets, arc, earn, loading, failed, arcState, arcGas, hidden, flight, status, onPlan, onLanded, onBridge, sample }: Props) {
   const stageEl = useRef<HTMLDivElement>(null);
   const coinEl = useRef<HTMLDivElement>(null);
   const amountEl = useRef<HTMLInputElement>(null);
   const footEl = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(1000);
+  const isSample = !!sample;
   const [tall, setTall] = useState(400);
   useLayoutEffect(() => {
     const el = stageEl.current;
     if (!el) return;
     const read = () => {
       setWidth(el.clientWidth || 1000);
+      if (isSample) return; // on the front page it isn't the first screen
       // On a computer the map takes what is left of the first screen: the window minus what's above it and its own top and bottom.
       const box = el.parentElement!.getBoundingClientRect(), own = el.getBoundingClientRect(), k = own.width / (el.clientWidth || own.width) || 1;
       setTall(stageHeight((window.innerHeight - (box.top + window.scrollY) - (box.height - own.height)) / k - 22));
@@ -71,7 +75,7 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
     ro.observe(document.body); // and so can the page around it while it loads
     window.addEventListener("resize", read);
     return () => { ro.disconnect(); window.removeEventListener("resize", read); };
-  }, []);
+  }, [isSample]);
 
   // ---- the line: from, to, token, amount ----
 
@@ -80,6 +84,7 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
   const [vaultKey, setVaultKey] = useState<string | null>(null); // the vault at the "earn" end, whichever end that is
   const [coinKey, setCoinKey] = useState<string | null>(null); // what it becomes on a network with a list of its own (Place.coins)
   const [coinNet, setCoinNet] = useState<string | null>(null); // the network that list is open for
+  const [dropped, setDropped] = useState<string | null>(null); // where something was dropped before its token was chosen
   const [inHand, setInHand] = useState<string | null>(null); // the chosen token (tokenKey); null = the usual first one
   const [amount, setAmount] = useState("");
   const [list, setList] = useState<"from" | "to" | "token" | "vault" | "coin" | null>(null);
@@ -87,13 +92,14 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
   const [dragging, setDragging] = useState(false);
 
   // Rates and deposits of the vaults, read the first time the list of vaults is opened.
-  const [vaults, setVaults] = useState<VaultRow[]>(VAULT_ROWS);
+  const [read, setVaults] = useState<VaultRow[]>(VAULT_ROWS);
+  const vaults = useMemo(() => (sample ? read.map((v) => ({ ...v, mine: sample[v.key] ?? "0" })) : read), [read, sample]);
   const vaultsRead = useRef("");
   useEffect(() => {
     if (list !== "vault" || vaultsRead.current === address) return;
     vaultsRead.current = address;
-    loadVaultRows(address as `0x${string}`, (key, part) => setVaults((all) => all.map((v) => (v.key === key ? { ...v, ...part } : v))));
-  }, [list, address]);
+    loadVaultRows(isSample ? null : address as `0x${string}`, (key, part) => setVaults((all) => all.map((v) => (v.key === key ? { ...v, ...part } : v))));
+  }, [list, address, isSample]);
   const vault = vaults.find((v) => v.key === vaultKey) ?? null;
 
   const busy = !!flight || !!status;
@@ -115,7 +121,7 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
   const tooMuch = !!token && Number(typed) > Number(token.amount);
   const plan = src && token && target ? planFor(src, { ...token, amount: typed }, target, arcGas) : null;
 
-  const clear = () => { setFrom(null); setTo(null); setVaultKey(null); setCoinKey(null); setInHand(null); setAmount(""); setList(null); setOver(null); setDragging(false); };
+  const clear = () => { setFrom(null); setTo(null); setVaultKey(null); setCoinKey(null); setInHand(null); setAmount(""); setList(null); setDropped(null); setOver(null); setDragging(false); };
   const start = (key: string, vaultIn?: string) => {
     if (key === "earn" ? !vaultIn : key !== "arc" && !netOf(key)) return false;
     if (key !== from || vaultIn) { setInHand(null); setAmount(""); }
@@ -125,9 +131,14 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
     setList(null); setOver(null);
     return true;
   };
+  /** More than one token lies there: which one is asked right away. */
+  const several = (key: string) => (key === "arc" ? arc : netOf(key)?.tokens ?? []).filter((t) => Number(t.amount) > 0).length > 1;
+  const startWith = (key: string) => { if (start(key) && several(key)) setList("token"); };
   const send = (key: string, vaultIn?: string) => { setTo(key); if (vaultIn) setVaultKey(vaultIn); setList(null); setOver(null); };
   /** To a network or a spot on Arc. Where there is a choice of coins (Robinhood Chain), that is asked first. */
-  const sendTo = (key: string) => { if (netOf(key)?.coins.length) { setCoinNet(key); setOver(null); setList("coin"); } else send(key); };
+  const sendTo = (key: string) => { if ((netOf(key)?.coins.length ?? 0) > 1) { setCoinNet(key); setOver(null); setList("coin"); } else { setCoinKey(null); send(key); } };
+  /** To any spot, with the question that belongs to it. */
+  const goTo = (key: string) => { if (key === "earn") setList("vault"); else sendTo(key); };
   const review = () => { if (plan && typed) onPlan(plan, token?.icon ?? null); };
 
   /** Can what is chosen go to this spot? (A vault is chosen after dropping on Earn.) */
@@ -139,7 +150,7 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
     else if (key === "earn") { if (from !== "earn") setList("vault"); }
     else if (src) { if (open(key)) sendTo(key); }
     else if (isSwap(key)) send(key);
-    else start(key);
+    else startWith(key);
   };
   // Chosen with a mouse: the amount can be typed right away. Not on phones, where the keyboard would cover the map.
   const byMouse = useRef(false);
@@ -201,7 +212,7 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
   const under = (e: RPointer) => { const { x, y } = point(e); const k = hit(spots.filter((s) => s.key !== press.current?.from && s.key !== "all"), x, y); return k && open(k) ? k : null; };
   const onPointerDown = (e: RPointer<HTMLElement>) => {
     const el = (e.target as Element).closest<HTMLElement>("[data-grab]");
-    if (!el || busy || e.button !== 0) return;
+    if (!el || busy || e.button !== 0 || (isSample && e.pointerType !== "mouse")) return; // on the front page a finger scrolls
     press.current = { id: e.pointerId, el, from: el.dataset.grab!, x: e.clientX, y: e.clientY, carrying: false };
   };
   const onPointerMove = (e: RPointer<HTMLElement>) => {
@@ -225,8 +236,8 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
       setTimeout(() => { swallow.current = false; }, 0);
       const key = under(e);
       setDragging(false); setOver(null);
-      if (key === "earn") setList("vault");
-      else if (key) sendTo(key);
+      if (key && !inHand && several(p.from)) { setDropped(key); setList("token"); } // first which token, then what the spot asks
+      else if (key) goTo(key);
     }
     press.current = null;
   };
@@ -282,6 +293,9 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
 
   // ---- the lists ----
 
+  // What it is worth, unless that is the same number again (USDC).
+  const worth = (t: MapToken) => (t.value !== null && t.value >= 0.01 && Math.abs(t.value - Number(t.amount)) > 0.02 * t.value ? money(t.value) : "");
+
   const home = from === "arc" || from === "earn" ? ARC : netOf(from); // the network the token in hand is on
 
   const netItem = (p: Place): PickItem => ({ key: p.key, icon: (size) => <RoundImg src={p.icon} name={p.name} size={size} />, name: p.name, sub: p.value > 0 ? show(p.value) : undefined, on: from === p.key || to === p.key });
@@ -297,20 +311,24 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
     from: {
       title: "Where are you moving from?",
       sections: [{ title: "Your assets", items: [arcItem, ...(earn.length ? [earnItem(`${show(sum(earn))} in vaults`)] : []), ...nets.filter((p) => p.value > 0).map(netItem)] }, { title: "Other networks", items: nets.filter((p) => !(p.value > 0)).map(netItem) }],
-      pick: (_, k) => { if (k === "earn") setList("vault"); else start(k); },
+      pick: (_, k) => { if (k === "earn") setList("vault"); else startWith(k); },
     },
     to: {
       title: "Where should it go?",
       sections: [
         { title: "On Arc", items: [...(from !== "arc" ? [{ ...arcItem, sub: "Your wallet" }] : []), ...(from !== "earn" ? [earnItem("Choose a vault"), ...SWAPS.filter((s) => !src || !token || canGo(src, token, s)).map(swapItem)] : [])] },
-        { title: "Networks", items: nets.filter((p) => p.key !== from).map(netItem) },
+        { title: "Networks", items: nets.filter((p) => p.key !== from && (src && token ? canGo(src, token, { place: p }) : canReach(p))).map(netItem) },
       ],
-      pick: (_, k) => { if (k === "earn") setList("vault"); else sendTo(k); },
+      pick: (_, k) => goTo(k),
     },
     token: {
-      title: "Which token?",
-      sections: [{ items: tokens.map((t) => ({ key: tokenKey(t), icon: (size) => <OnNet net={home} size={size}><CoinIcon symbol={t.symbol} icon={t.icon} size={size} /></OnNet>, name: t.symbol, sub: `${hidden ? "••" : quantity(t.amount)}${t.address && sameName(tokens, t) ? ` · ${t.address.slice(0, 6)}…${t.address.slice(-4)}` : ""}`, on: t === token })) }],
-      pick: (_, k) => { if (!token || k !== tokenKey(token)) setAmount(""); setInHand(k); setList(null); },
+      title: from === "earn" ? "Which token?" : `What are you moving from ${from === "arc" ? "Arc" : netOf(from)?.name ?? "there"}?`,
+      sections: [{ items: tokens.map((t) => ({ key: tokenKey(t), icon: (size) => <OnNet net={home} size={size}><CoinIcon symbol={t.symbol} icon={t.icon} size={size} /></OnNet>, name: t.symbol, sub: `${hidden ? "••" : quantity(t.amount)}${!hidden && worth(t) ? ` · ${worth(t)}` : ""}${t.address && sameName(tokens, t) ? ` · ${t.address.slice(0, 6)}…${t.address.slice(-4)}` : ""}`, on: !!inHand && t === token })) }],
+      pick: (_, k) => {
+        if (!token || k !== tokenKey(token)) setAmount("");
+        setInHand(k); setList(null); setDropped(null);
+        if (dropped && !(from === "arc" && tokens.find((t) => tokenKey(t) === k)?.symbol === dropped)) goTo(dropped);
+      },
     },
     coin: {
       title: `What should arrive on ${netOf(coinNet)?.name ?? "the network"}?`,
@@ -346,6 +364,8 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
   const words = arcState === "unknown" && !nets.some((p) => p.value > 0) && !src ? "Your assets can't be read right now."
     : !src && toName ? "Now choose where it comes from."
     : !src && fresh ? (best ? `You have ${hidden ? "assets" : show(best.value)} on ${best.name}. Drag it to Arc to get started.` : loading ? "Looking for your assets on other networks…" : "Bring USDC to Arc from any network to get started.")
+    : !src && isSample && !finePointer() ? "Tap a network to try it. Nothing is sent."
+    : !src && isSample ? "Click a network, or drag it to where it should go. Nothing is sent here."
     : !src ? "Click a network, or drag it to where it should go. Nothing moves until you sign."
     : !token ? `There's nothing to move on ${fromName} right now.`
     : !plan ? "Now choose where it goes."
@@ -363,7 +383,7 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
   );
 
   return (
-    <section className={`fm${st.wide ? " wide" : ""}${dragging ? " carrying" : ""}`} aria-label="Your assets on a map"
+    <section className={`fm${st.wide ? " wide" : ""}${isSample ? " sample" : ""}${dragging ? " carrying" : ""}`} aria-label={isSample ? "A sample wallet on a map" : "Your assets on a map"}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}>
       <style>{MAP_CSS}</style>
       <div className="fm-head">{header}</div>
@@ -438,7 +458,7 @@ export default function FlowMap({ address, header, nets, arc, earn, loading, fai
       </div>
 
       {picker && !busy && (
-        <MapPicker key={list} title={picker.title} sections={picker.sections} onClose={() => setList(null)}
+        <MapPicker key={list} title={picker.title} sections={picker.sections} onClose={() => { setList(null); setDropped(null); }}
           onPick={(s, k) => { byMouse.current = finePointer(); picker.pick(s, k); }}
           foot={list === "from" || list === "to" ? <p className="fm-pick-foot">Solana, Sui, Bitcoin and more are on the <button type="button" onClick={onBridge}>Bridge page</button></p>
             : list === "coin" && netOf(coinNet)?.coins.some((c) => c.symbol === "NVDA") ? <p className="fm-pick-foot">NVDA follows the price of the NVIDIA share and can lose value. Robinhood doesn't offer it in the US, UK, Canada and Switzerland.</p>

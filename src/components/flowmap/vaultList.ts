@@ -8,11 +8,12 @@ export interface VaultRow extends Vault { curator: string; apy?: number | null; 
 
 export const VAULT_ROWS: VaultRow[] = VAULTS.map((v) => ({ key: v.key, name: v.name, asset: v.asset, kind: v.kind, logo: v.logo, curator: v.curator }));
 
-/** Reads each vault's rate and the user's deposit in it, one answer at a time as they arrive. Same sources as the Earn page. */
-export function loadVaultRows(owner: `0x${string}`, got: (key: string, part: Pick<VaultRow, "apy"> | Pick<VaultRow, "mine">) => void) {
+/** Reads each vault's rate and the user's deposit in it (owner null: only the rates), one answer at a time as they arrive. Same sources as the Earn page. */
+export function loadVaultRows(owner: `0x${string}` | null, got: (key: string, part: Pick<VaultRow, "apy"> | Pick<VaultRow, "mine">) => void) {
   const pc = createPublicClient({ chain: arcMainnet, transport: http(undefined, { batch: true, timeout: 15_000 }) });
   for (const v of VAULTS) {
     (v.kind === "aave" ? fetchAaveUsdcApy() : fetchVaultApy(v.address)).catch(() => null).then((apy) => got(v.key, { apy }));
+    if (!owner) continue;
     const mine = async () => {
       if (v.kind === "aave") return pc.readContract({ address: v.address, abi: AAVE_SPOKE_ABI, functionName: "getUserSuppliedAssets", args: [AAVE_USDC_RESERVE_ID, owner] });
       const shares = await pc.readContract({ address: v.address, abi: VAULT_ABI, functionName: "balanceOf", args: [owner] });

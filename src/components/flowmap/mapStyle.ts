@@ -3,6 +3,7 @@ export const MAP_CSS = `
 .fm { position: relative; overflow: hidden; border-radius: 28px; color: #fff; padding: 24px 28px 18px; background: radial-gradient(60% 90% at 50% 52%, #16227A 0%, #0A1036 62%, #070B26 100%); box-shadow: 0 28px 60px -30px rgba(10,16,54,0.9); -webkit-user-select: none; user-select: none; }
 .fm-head { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
 .fm-parts { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 26px; align-self: flex-end; margin-left: 12px; padding: 2px 0 2px 30px; border-left: 1px solid rgba(157,180,255,0.28); }
+.fm-tag { flex: none; margin-left: auto; padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(157,180,255,0.4); background: rgba(157,180,255,0.12); color: #C9D3FF; font-size: 13px; font-weight: 600; }
 .fm-side { flex: 0 1 auto; max-width: 340px; margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; font-size: 13px; line-height: 1.45; color: #FFE2A8; text-align: right; }
 .fm-stage { position: relative; margin: 0 -28px; }
 .fm.wide .fm-stage { margin-top: -4px; }
@@ -16,6 +17,7 @@ export const MAP_CSS = `
 
 .fm .fm-node { position: absolute; transform: translate(-50%, -50%); padding: 0; border: none; background: none; color: #fff; cursor: grab; touch-action: none; -webkit-tap-highlight-color: transparent; }
 .fm .fm-node[aria-disabled="true"] { cursor: default; }
+.fm.sample .fm-node { touch-action: manipulation; }
 .fm .fm-node.drop { cursor: pointer; }
 .fm-disc { background: #0A1036; }
 .fm-node.dim .fm-disc > *, .fm-node.dim .fm-label { opacity: 0.36; }
@@ -113,14 +115,15 @@ export const MAP_CSS = `
 .fm-pick-grid b { display: block; font-size: 14.5px; font-weight: 600; }
 .fm-pick-grid small { display: block; font-size: 12.5px; color: #A9B8F5; }
 .fm-pick-grid em { flex: none; font-style: normal; font-size: 13.5px; font-weight: 700; color: #7CF2B4; }
-.fm-pick.few .fm-pick-body { display: flex; flex-direction: column; justify-content: center; padding-bottom: 54px; }
-.fm-pick.few .fm-pick-body > div { flex: none; }
+.fm.wide .fm-pick.few .fm-pick-body { display: flex; flex-direction: column; justify-content: center; padding-bottom: 54px; }
+.fm.wide .fm-pick.few .fm-pick-body > div { flex: none; }
 .fm.wide .fm-pick.few .fm-pick-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
 .fm.wide .fm-pick.few .fm-pick-grid button { flex-direction: column; justify-content: center; gap: 12px; min-height: 168px; border-radius: 20px; border-color: rgba(157,180,255,0.2); text-align: center; }
 .fm.wide .fm-pick.few .fm-pick-grid button[aria-pressed="true"] { border-color: #48E2A0; }
 .fm.wide .fm-pick.few .fm-pick-grid button > span:not([aria-hidden]) { flex: none; }
 .fm.wide .fm-pick.few .fm-pick-grid b { font-size: 18px; }
 .fm.wide .fm-pick.few .fm-pick-foot { text-align: center; }
+.fm-pick-head { scroll-margin-top: 76px; }
 .fm-pick-foot button { padding: 0; border: none; background: none; color: #9DB4FF; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .fm-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; font-size: 15px; color: #fff; }
 .fm .fm-status button { height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(157,180,255,0.45); background: rgba(255,255,255,0.1); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }

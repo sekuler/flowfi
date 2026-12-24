@@ -23,7 +23,7 @@ export interface Place {
   gas: boolean; gasCoin: string | null;
   /** The dollar token sent there when nothing else fits: Circle's USDC, or the network's own usual one. */
   dollar: { symbol: string; address: string } | null;
-  /** What can be asked for there, when there is more than one good answer. Empty: the same coin, or its dollar. */
+  /** What can be asked for there. Fewer than two: nothing to ask, it becomes the same coin or the network's dollar. */
   coins: Coin[];
 }
 
@@ -31,7 +31,7 @@ export interface Place {
 // USDC, its dollar is USDG by Paxos (address published by Robinhood Chain and in LI.FI's list, checked 2026-12-24).
 // NVDA is Robinhood's own NVIDIA stock token (the one Phantom, CoinGecko and LI.FI list, checked 2026-12-24). Its picture
 // goes with the address, so another token called NVDA never gets it.
-const RH_COINS: Coin[] = [
+export const RH_COINS: Coin[] = [
   { symbol: "USDG", address: "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168", about: "Dollar", logo: null },
   { symbol: "NVDA", address: "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC", about: "NVIDIA stock token", logo: "/logos/nvda.png" },
   { symbol: "ETH", address: null, about: "Pays the network fees", logo: null },
@@ -41,6 +41,26 @@ const MORE_NETWORKS = [
 ];
 // The shared chain icon of Ethereum is too small for the map, where it is drawn large.
 const logoOf = (s: { key: string; logo: string }) => (s.key === "ethereum" ? "/logos/ethereum.svg" : s.logo);
+// What can arrive on the networks Circle reaches: USDC, Circle's other coins where they are (the addresses of
+// GatewayMainnet.tsx) and the network's own coin. Checked on 2026-12-24 with live routes from Arc. There was none to
+// Plume's own coin, and none in either direction for Codex and XDC: those two only work over Circle's bridge, onto Arc.
+const CIRCLE_COINS: Record<string, Coin[]> = {
+  ethereum: [
+    { symbol: "EURC", address: "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c", about: "Euro", logo: null },
+    { symbol: "cirBTC", address: "0x72DFB2E44f59C5AD2bAFE84314E5b99a7cd5075E", about: "Bitcoin", logo: null },
+  ],
+  base: [{ symbol: "EURC", address: "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42", about: "Euro", logo: null }],
+  avalanche: [{ symbol: "EURC", address: "0xC891EB4cbdEFf6e073e859e987815Ed1505c2ACD", about: "Euro", logo: null }],
+};
+const CIRCLE_ONLY = ["codex", "xdc"];
+function coinsOn(s: (typeof SOURCE_CHAINS)[number]): Coin[] {
+  if (CIRCLE_ONLY.includes(s.key)) return [];
+  const coin = s.chain.nativeCurrency.symbol;
+  return [{ symbol: "USDC", address: s.usdc, about: "Dollar", logo: null }, ...(CIRCLE_COINS[s.key] ?? []),
+    ...(s.key === "plume" ? [] : [{ symbol: coin, address: null, about: "Pays the network fees", logo: coin === "ETH" ? null : logoOf(s) }])];
+}
+/** Whether anything can be sent to this network from here. */
+export const canReach = (p: Place) => !CIRCLE_ONLY.includes(p.key);
 const isCoin = (t: { address: string | null }, c: Coin) => (t.address && c.address ? same(t.address, c.address) : t.address === c.address);
 /** The three networks on the map itself, in this order. All the others are in the list. */
 export const ON_MAP = [1, 8453, 4663];
@@ -61,7 +81,7 @@ export function placesOf(other: OtherChains | null): Place[] {
       key: circle?.key ?? known?.key ?? c.chain, // the same key as before the balances arrived, so a network already chosen stays chosen
       name: circle?.name ?? known?.name ?? c.name ?? otherChainName(c.chain), chainId, icon: (circle && logoOf(circle)) ?? known?.logo ?? c.icon ?? null, cctp: circle?.key ?? null,
       tokens, value: plus(tokens), gas: c.gas !== false, gasCoin: circle?.chain.nativeCurrency.symbol ?? known?.gasCoin ?? null,
-      dollar: circle ? { symbol: "USDC", address: circle.usdc } : known?.dollar ?? null, coins: known?.coins ?? [],
+      dollar: circle ? { symbol: "USDC", address: circle.usdc } : known?.dollar ?? null, coins: circle ? coinsOn(circle) : known?.coins ?? [],
     });
   }
   return out.sort((a, b) => b.value - a.value);
@@ -70,13 +90,13 @@ export function placesOf(other: OtherChains | null): Place[] {
 /** Every network FlowFi's map can use: the user's own first, then the three on the map, then the rest Circle's bridge connects to Arc. */
 export function allNetworks(mine: Place[]): Place[] {
   const zero = (symbol: string, address: string | null, icon: string | null = null): MapToken => ({ symbol, amount: "0", value: 0, address, icon });
-  // The network's dollar (and its other known coins) can always be chosen, also when none was found: the balance service may not know the network.
+  // The network's dollar (on Robinhood Chain its other known coins too) can always be chosen, also when none was found: the balance service may not know the network.
   const own = mine.map((p) => {
-    const usual: Coin[] = p.coins.length ? p.coins : p.dollar ? [{ ...p.dollar, about: "", logo: null }] : [];
+    const usual: Coin[] = !p.cctp ? p.coins : p.dollar ? [{ ...p.dollar, about: "", logo: null }] : [];
     return { ...p, tokens: [...p.tokens, ...usual.filter((c) => !p.tokens.some((t) => isCoin(t, c))).map((c) => zero(c.symbol, c.address, c.logo))] };
   });
   const circle = SOURCE_CHAINS.map((s): Place => ({
-    key: s.key, name: s.name, chainId: s.chain.id, icon: logoOf(s), cctp: s.key, value: 0, gas: false, gasCoin: s.chain.nativeCurrency.symbol, dollar: { symbol: "USDC", address: s.usdc }, coins: [], tokens: [zero("USDC", s.usdc)],
+    key: s.key, name: s.name, chainId: s.chain.id, icon: logoOf(s), cctp: s.key, value: 0, gas: false, gasCoin: s.chain.nativeCurrency.symbol, dollar: { symbol: "USDC", address: s.usdc }, coins: coinsOn(s), tokens: [zero("USDC", s.usdc)],
   }));
   const more = MORE_NETWORKS.map((n): Place => ({ key: n.key, name: n.name, chainId: n.chainId, icon: n.logo, cctp: null, value: 0, gas: false, gasCoin: n.gasCoin, dollar: n.dollar, coins: n.coins, tokens: n.coins.map((c) => zero(c.symbol, c.address, c.logo)) }));
   const rank = (p: Place) => (ON_MAP.includes(p.chainId) ? ON_MAP.indexOf(p.chainId) : ON_MAP.length);
@@ -150,7 +170,11 @@ const circleToken = (p: Place, t: MapToken) => (p.cctp && t.address && CIRCLE_TO
 
 export function canGo(from: Source, t: MapToken, to: Target): boolean {
   if (keyOf(from) === keyOf(to)) return false; // also from one vault to another: that is two trips to the Earn page
-  if (vaultOf(from)) return to === "arc" || placeOf(to) !== null;
+  const p = placeOf(from), q = placeOf(to);
+  if (q && !canReach(q)) return false;
+  // From a network without routes, Circle's bridge takes USDC to Arc, or straight into a Morpho vault for USDC.
+  if (p && !canReach(p)) return isUsdc(p, t) && (to === "arc" || to === "USDC" || (vaultOf(to)?.kind === "morpho" && vaultOf(to)?.asset === "USDC"));
+  if (vaultOf(from)) return to === "arc" || q !== null;
   return from === "arc" && typeof to === "string" ? t.symbol !== to : true;
 }
 
@@ -168,6 +192,8 @@ export interface Plan {
   alt?: Host;
   from: string; to: string;
   symbol: string; amount: string;
+  /** What it is when this screen is done with it. */
+  gets: string;
   /** The vault it goes into or comes out of. */
   vault?: Vault;
   /** One line said before anything is opened. */
@@ -203,8 +229,8 @@ export function planFor(from: Source, t: MapToken, to: Target, arcGas = true): P
 
   if (out) {
     const host: Host = { kind: "earn", action: "withdraw", asset: out.asset, chain: null, amount: t.amount, vault: out.key };
-    if (q) return { ...base, vault: out, host, note: `Two steps: first out of ${out.name} to your wallet on Arc, then to ${q.name}${wanted ? ` as ${wanted.symbol}` : ""}.`, next: { asset: out.asset, to: { place: q, ...(wanted ? { as: wanted } : {}) } } };
-    return { ...base, vault: out, host, note: `Comes out of ${out.name}, back to your wallet on Arc.` };
+    if (q) return { ...base, gets: out.asset, vault: out, host, note: `Two steps: first out of ${out.name} to your wallet on Arc, then to ${q.name}${wanted ? ` as ${wanted.symbol}` : ""}.`, next: { asset: out.asset, to: { place: q, ...(wanted ? { as: wanted } : {}) } } };
+    return { ...base, gets: out.asset, vault: out, host, note: `Comes out of ${out.name}, back to your wallet on Arc.` };
   }
 
   const start = { chainId: p?.chainId ?? ARC_ID, address: t.address ?? NATIVE };
@@ -212,15 +238,15 @@ export function planFor(from: Source, t: MapToken, to: Target, arcGas = true): P
     const as = wanted ? { address: wanted.address ?? NATIVE, symbol: wanted.symbol } : landsAs(p?.gasCoin ?? null, t, q);
     // Without the network's own coin it would be stuck there, so that is said before it's sent.
     const dry = !q.gas && q.gasCoin && as.address !== NATIVE ? ` You'll need a little ${q.gasCoin} there to move it again.` : "";
-    return { ...base, host: { kind: "route", title: "Bridge", from: start, to: { chainId: q.chainId, address: as.address }, amount: t.amount }, note: `Arrives as ${as.symbol} on ${q.name}.${dry}` };
+    return { ...base, gets: as.symbol, host: { kind: "route", title: "Bridge", from: start, to: { chainId: q.chainId, address: as.address }, amount: t.amount }, note: `Arrives as ${as.symbol} on ${q.name}.${dry}` };
   }
 
   if (!p) {
     if (into) {
-      if (t.symbol === into.asset) return { ...base, vault: into, host: { kind: "earn", action: "deposit", asset: into.asset, chain: null, amount: t.amount, vault: into.key }, note: `Goes into ${into.name}.` };
-      return { ...base, vault: into, host: swapOnArc(t, into.asset), note: `Two steps: first it becomes ${into.asset}, then it goes into ${into.name}.`, next: { asset: into.asset, to: { vault: into } } };
+      if (t.symbol === into.asset) return { ...base, gets: into.asset, vault: into, host: { kind: "earn", action: "deposit", asset: into.asset, chain: null, amount: t.amount, vault: into.key }, note: `Goes into ${into.name}.` };
+      return { ...base, gets: into.asset, vault: into, host: swapOnArc(t, into.asset), note: `Two steps: first it becomes ${into.asset}, then it goes into ${into.name}.`, next: { asset: into.asset, to: { vault: into } } };
     }
-    return { ...base, host: swapOnArc(t, to as SwapInto), note: `Becomes ${to} on Arc, at the best price found.` };
+    return { ...base, gets: to as SwapInto, host: swapOnArc(t, to as SwapInto), note: `Becomes ${to} on Arc, at the best price found.` };
   }
 
   const route = (symbol: string): Host => ({ kind: "route", title: "Bridge", from: start, to: onArc(symbol), amount: t.amount });
@@ -228,14 +254,14 @@ export function planFor(from: Source, t: MapToken, to: Target, arcGas = true): P
   const dry = (symbol: string) => (arcGas || symbol === "USDC" ? "" : " You'll need a little USDC on Arc too, it pays the network fees there.");
   // The same order as on the Bridge page: the best route first, Circle's bridge one tap away.
   const viaCircle: Host | undefined = usdc ? { kind: "circle-usdc", chain: p.cctp!, amount: t.amount } : circle ? { kind: "circle-token", token: circle, chain: p.cctp!, amount: t.amount } : undefined;
-  const home = { host: route(circle ?? "USDC"), ...(viaCircle ? { alt: viaCircle } : {}) };
+  const home = viaCircle && !canReach(p) ? { host: viaCircle } : { host: route(circle ?? "USDC"), ...(viaCircle ? { alt: viaCircle } : {}) };
   if (into) {
-    if (usdc && into.asset === "USDC" && into.kind === "morpho") return { ...base, vault: into, host: { kind: "earn", action: "deposit", asset: "USDC", chain: p.cctp, amount: t.amount, vault: into.key }, note: `Goes to Arc and straight into ${into.name}.` };
+    if (usdc && into.asset === "USDC" && into.kind === "morpho") return { ...base, gets: "USDC", vault: into, host: { kind: "earn", action: "deposit", asset: "USDC", chain: p.cctp, amount: t.amount, vault: into.key }, note: `Goes to Arc and straight into ${into.name}.` };
     const sameCoin = (circle ?? "USDC") === into.asset;
-    return { ...base, vault: into, ...(sameCoin ? home : { host: route(into.asset) }), note: `Two steps: first it arrives on Arc as ${into.asset}, then it goes into ${into.name}.${dry(into.asset)}`, next: { asset: into.asset, to: { vault: into } } };
+    return { ...base, gets: into.asset, vault: into, ...(sameCoin ? home : { host: route(into.asset) }), note: `Two steps: first it arrives on Arc as ${into.asset}, then it goes into ${into.name}.${dry(into.asset)}`, next: { asset: into.asset, to: { vault: into } } };
   }
-  if (to === "arc" || to === (circle ?? "USDC")) return { ...base, ...home, note: `Arrives as ${circle ?? "USDC"} on Arc.${dry(circle ?? "USDC")}` };
-  return { ...base, host: route(to as SwapInto), note: `Arrives as ${to} on Arc.${dry(to as SwapInto)}` };
+  if (to === "arc" || to === (circle ?? "USDC")) return { ...base, gets: circle ?? "USDC", ...home, note: `Arrives as ${circle ?? "USDC"} on Arc.${dry(circle ?? "USDC")}` };
+  return { ...base, gets: to as SwapInto, host: route(to as SwapInto), note: `Arrives as ${to} on Arc.${dry(to as SwapInto)}` };
 }
 
 // ---- where everything stands on the panel ----

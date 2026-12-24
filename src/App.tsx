@@ -38,6 +38,7 @@ const AiCopilotMainnet = lazy(() => import("./components/AiCopilotMainnet"));
 const MainnetBridge = lazy(() => import("./components/MainnetBridge"));
 const FlowFiLive = lazy(() => import("./components/live/FlowFiLive"));
 const FlowPrint = lazy(() => import("./components/print/FlowPrint"));
+const SampleMap = lazy(() => import("./components/flowmap/SampleMap"));
 const PrintTeaser = lazy(() => import("./components/print/PrintTeaser"));
 import { getNickname, setNickname as saveNickname, clearNickname } from "./nickname";
 import { showToast } from "./toast";
@@ -652,6 +653,7 @@ function AppInner() {
         </div>
       </div>
 
+      <LandingMap onConnect={() => askToConnect()} onBridge={() => exploreAs("mainnetbridge")} />
       <LandingPrint onOpen={() => exploreAs("print")} />
       <LandingLive onBring={bringFrom} onOpen={() => exploreAs("live")} />
       <WhyFlowFi />
@@ -908,6 +910,18 @@ function useNear() {
   return [box, near] as const;
 }
 const LANDING_WIDE = { position: "relative", zIndex: 1, maxWidth: 1320, margin: "0 auto", padding: "0 clamp(1rem, 4vw, 3rem) 4rem" } as const;
+
+// The map of Home with a sample wallet, to try without connecting one.
+function LandingMap({ onConnect, onBridge }: { onConnect: () => void; onBridge: () => void }) {
+  const [box, near] = useNear();
+  return (
+    <div ref={box} style={LANDING_WIDE}>
+      <h2 className="flowfi-display" style={{ fontSize: "clamp(28px, 4vw, 46px)", fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1.1, color: "#0F1B3D", textAlign: "center", marginBottom: 10 }}>All your assets on one map</h2>
+      <p style={{ fontSize: 16, color: "#4B5563", textAlign: "center", marginBottom: 26 }}>Pick a network, bring your assets to Arc or put them in a vault. Try it with a sample wallet.</p>
+      <div style={{ minHeight: 600 }}>{near && <Suspense fallback={null}><SampleMap onConnect={onConnect} onBridge={onBridge} /></Suspense>}</div>
+    </div>
+  );
+}
 
 function LandingPrint({ onOpen }: { onOpen: () => void }) {
   const [box, near] = useNear();

@@ -80,7 +80,10 @@ describe("which networks can be chosen", () => {
     // Robinhood Chain: ETH and USDG, never through Circle, whatever name the balance service gives it.
     const rh = allNetworks(placesOf(other(chain("robinhood-chain", 4663, [tok("ETH", "0.01", 15, null)]))));
     expect(rh.filter((p) => p.chainId === 4663)).toMatchObject([{ name: "Robinhood Chain", cctp: null, gasCoin: "ETH", tokens: [{ symbol: "ETH", amount: "0.01" }, { symbol: "USDG", amount: "0" }, { symbol: "NVDA", amount: "0", icon: "/logos/nvda.png" }] }]);
-    expect(all.filter((p) => p.coins.length).map((p) => p.name)).toEqual(["Robinhood Chain"]); // everywhere else nothing has to be chosen
+    // What can arrive is asked on every network with a choice; the own coin only where a route to it exists.
+    const coins = (key: string) => all.find((p) => p.key === key)!.coins.map((c) => c.symbol);
+    expect([coins("ethereum"), coins("base"), coins("avalanche"), coins("arbitrum"), coins("polygon"), coins("robinhood")]).toEqual([["USDC", "EURC", "cirBTC", "ETH"], ["USDC", "EURC", "ETH"], ["USDC", "EURC", "AVAX"], ["USDC", "ETH"], ["USDC", "POL"], ["USDG", "NVDA", "ETH"]]);
+    expect([coins("plume"), coins("codex"), coins("xdc")]).toEqual([["USDC"], [], []]);
     // Zerion calls World Chain "world"; it must not be listed a second time.
     expect(allNetworks(placesOf(other(chain("world", 480, [tok("ETH", "1", 9, null)])))).filter((p) => p.name === "World Chain").length).toBe(1);
   });
@@ -180,6 +183,20 @@ describe("which screen does it", () => {
   it("keeps a network's key when its balances arrive", () => {
     const before = allNetworks([]), after = allNetworks(placesOf(other(chain("robinhood-chain", 4663, [tok("ETH", "0.01", 15, null)]), chain("world", null, [tok("ETH", "1", 9, null)]), chain("base", 8453, [tok("USDC", "4", 4, BASE_USDC)]))));
     expect(new Set(after.map((x) => x.key))).toEqual(new Set(before.map((x) => x.key)));
+  });
+  it("sends the coin that was asked for to any network", () => {
+    const all = allNetworks([]), at = (key: string) => all.find((x) => x.key === key)!;
+    const go = (key: string, coin: string) => { const r = planFor("arc", usdcOnArc, { place: at(key), as: at(key).coins.find((c) => c.symbol === coin) }); return [r.gets, (r.host as { to: { address: string } }).to.address, r.note]; };
+    expect(go("base", "ETH")).toEqual(["ETH", "0x0000000000000000000000000000000000000000", "Arrives as ETH on Base."]);
+    expect(go("base", "EURC")).toEqual(["EURC", "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42", "Arrives as EURC on Base. You'll need a little ETH there to move it again."]);
+    expect(go("ethereum", "cirBTC").slice(0, 2)).toEqual(["cirBTC", "0x72DFB2E44f59C5AD2bAFE84314E5b99a7cd5075E"]);
+  });
+  it("uses only Circle's bridge where no route exists, and never sends anything there", () => {
+    const [xdc] = placesOf(other(chain("xdc", 50, [tok("USDC", "30", 30, "0xfA2958CB79b0491CC627c1557F441eF849Ca8eb1"), tok("XDC", "900", 40, null)])));
+    const usdc = of(xdc, "USDC");
+    expect(planFor({ place: xdc }, usdc, "arc")).toMatchObject({ host: { kind: "circle-usdc", chain: "xdc", amount: "30" }, note: "Arrives as USDC on Arc." });
+    expect(planFor({ place: xdc }, usdc, "arc").alt).toBeUndefined();
+    expect([canGo({ place: xdc }, usdc, "arc"), canGo({ place: xdc }, usdc, { vault: KEYROCK }), canGo({ place: xdc }, usdc, { vault: AAVE }), canGo({ place: xdc }, usdc, "EURC"), canGo({ place: xdc }, of(xdc, "XDC"), "arc"), canGo("arc", usdcOnArc, { place: xdc })]).toEqual([true, true, false, false, false, false]);
   });
   it("tells two tokens with the same name on one network apart", () => {
     const real = tok("USDC", "6", 6, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"), old = tok("USDC", "2", 2, "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174"), pol = tok("POL", "8", 1, null);
