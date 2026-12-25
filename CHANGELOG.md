@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Front page: less empty space at the top, so the buttons fit on a laptop screen without scrolling.
 
+### Fixed
+
+- Front page: the white arcs of the USDC coin and a part of its stand were see-through, so the cards moving behind the coin showed through it.
+
 ## [1.3.0] - 2026-12-25
 
 ### Added
