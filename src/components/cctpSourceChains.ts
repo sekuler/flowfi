@@ -1,7 +1,7 @@
 import type { Chain } from "viem";
 import {
   mainnet, base, arbitrum, optimism, polygon, avalanche,
-  unichain, linea, sonic, worldchain, monad, sei, xdc, hyperEvm, ink, plume, morph, codex,
+  unichain, linea, sonic, worldchain, monad, sei, xdc, hyperEvm, ink, plumeMainnet, morph, codex,
 } from "viem/chains";
 
 // Source chains for the native USDC bridge into Arc (Circle CCTP V2). Kept in its own small file so pages that
@@ -35,6 +35,6 @@ export const SOURCE_CHAINS: SourceChain[] = [
   { key: "xdc", name: "XDC", chain: xdc, domain: 18, usdc: "0xfA2958CB79b0491CC627c1557F441eF849Ca8eb1", fastTransfer: false, logo: LLAMA_ICON("xdc") },
   { key: "hyperevm", name: "HyperEVM", chain: hyperEvm, domain: 19, usdc: "0xb88339CB7199b77E23DB6E890353E22632Ba630f", fastTransfer: false, logo: LLAMA_ICON("hyperliquid") },
   { key: "ink", name: "Ink", chain: ink, domain: 21, usdc: "0x2D270e6886d130D724215A266106e6832161EAEd", fastTransfer: true, logo: LLAMA_ICON("ink") },
-  { key: "plume", name: "Plume", chain: plume, domain: 22, usdc: "0x222365EF19F7947e5484218551B56bb3965Aa7aF", fastTransfer: true, logo: LLAMA_ICON("plume") },
+  { key: "plume", name: "Plume", chain: plumeMainnet, domain: 22, usdc: "0x222365EF19F7947e5484218551B56bb3965Aa7aF", fastTransfer: true, logo: LLAMA_ICON("plume") },
   { key: "morph", name: "Morph", chain: morph, domain: 30, usdc: "0xCfb1186F4e93D60E60a8bDd997427D1F33bc372B", fastTransfer: true, logo: LLAMA_ICON("morph") },
 ];

@@ -12,6 +12,7 @@ What changed on FlowFi, newest first.
 
 - **Asset map on Home.** Your tokens on every network around Arc. Click or drag one to Arc, into a vault or to another network, and the right screen opens filled in. [Details](/use/portfolio#the-asset-map)
 - **Follow a transfer from the bell.** Every bridge, swap, payment and deposit you make in FlowFi is listed behind the bell, step by step until it has arrived, also after you leave the page. [Details](/use/bridge#follow-a-transfer)
+- **Solana and Bitcoin with Relay.** Any token now asks Relay directly for routes from and to Solana and Bitcoin, next to LI.FI's. [Details](/use/bridge#any-token)
 - **FlowFi on your home screen.** Add FlowFi to your phone and open it like an app. [Details](/guide/wallets-and-network#on-your-phone)
 - **Flow Print.** Arc's first 100 days as a drawing of one wallet's real transactions, for any address, with a picture and a link to share. [Details](/use/flow-print)
 - **Live map.** USDC moving between Arc and other chains over Circle CCTP: the last 24 hours replayed in a minute, then new transfers as they happen. [Details](/use/live-map)

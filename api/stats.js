@@ -1,9 +1,12 @@
 // FlowFi's own activity counter, verified onchain (see api/_lib/flowStats.js).
 // One function for both directions, because the Vercel Hobby plan allows at most 12 functions.
 //
+// POST /api/stats { fingerprint }
+//      -> sent right before the wallet is asked to sign (see _lib/statsProof.js)
 // POST /api/stats { hash, chainId, from, source }
 //      -> records a tx the user just signed through FlowFi:
-//         { status: "recorded" | "duplicate" | "pending" | "rejected" }  ("pending" = not mined yet; the app retries)
+//         { status: "recorded" | "duplicate" | "pending" | "rejected" | "queued" | "held" }
+//         ("pending" = not mined yet, the app retries; "held" = put aside for the owner)
 // GET  /api/stats?key=<STATS_KEY>&view=1       -> (the key moves into a private cookie, the page reloads without it)
 //                                                 the same numbers as a page: totals, volume per feature
 //                                                 (Any bridge, Native bridge USDC/EURC/cirBTC, Swap, ...),
@@ -24,7 +27,7 @@ const { allow } = require('./_lib/allow');
 const { Ratelimit } = require('@upstash/ratelimit');
 const { render } = require('./_lib/statsView');
 const backfill = require('./_lib/statsBackfill');
-const { addManual, setOpening, track, sync, wallets, summary, exportLog, redis, store, clientIp, isProd } = require('./_lib/flowStats');
+const { addManual, held, setOpening, track, sync, wallets, summary, exportLog, redis, store, clientIp, isProd } = require('./_lib/flowStats');
 
 const trackLimit = redis
   ? new Ratelimit({ redis, limiter: Ratelimit.slidingWindow(40, '60 s'), prefix: 'ratelimit:track' })
@@ -106,10 +109,10 @@ module.exports = async function handler(req, res) {
       if (req.query?.view === undefined) return res.status(200).json(added);
     }
     if (req.query?.view !== undefined) {
-      const [sum, rows, top] = await Promise.all([summary({ days }), exportLog(200), wallets()]);
+      const [sum, rows, top, aside] = await Promise.all([summary({ days }), exportLog(200), wallets(), held()]);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-      return res.status(200).send(render({ summary: sum, rows, wallets: top.wallets, lifiSynced: !!lifi.ok, added, past }));
+      return res.status(200).send(render({ summary: sum, rows, held: aside, wallets: top.wallets, lifiSynced: !!lifi.ok, added, past }));
     }
     // lifiSynced: false means LI.FI couldn't be read just now, so recent LI.FI routes may be missing.
     return res.status(200).json({ ...(await summary({ days })), backfill: past, lifiSynced: !!lifi.ok });

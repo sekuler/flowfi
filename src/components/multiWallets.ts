@@ -92,11 +92,14 @@ function readBtc(): BtcState {
   return a.isConnected && a.account ? { address: a.account.address, connector: a.connector?.name ?? null } : { address: null, connector: null };
 }
 
+// The config's own list: `connectors` next to it holds the functions these are made from.
+const btcConnectors = () => bigmi().config.connectors as readonly Connector[];
+
 // Only the Bitcoin wallets actually installed in this browser.
 export async function listBitcoinWallets(): Promise<WalletOption[]> {
   const out: WalletOption[] = [];
   const seen = new Set<string>();
-  for (const c of bigmi().connectors as unknown as Connector[]) {
+  for (const c of btcConnectors()) {
     try {
       if (!(await c.getProvider())) continue;
       const id = (c as { id?: string }).id ?? c.name;
@@ -109,7 +112,7 @@ export async function listBitcoinWallets(): Promise<WalletOption[]> {
 }
 
 export async function connectBitcoin(id: string) {
-  const c = (bigmi().connectors as unknown as Connector[]).find((x) => ((x as { id?: string }).id ?? x.name) === id);
+  const c = btcConnectors().find((x) => ((x as { id?: string }).id ?? x.name) === id);
   if (!c) throw new Error("Wallet not found.");
   await bigmiConnect(bigmi().config, { connector: c });
   setBtc(readBtc());

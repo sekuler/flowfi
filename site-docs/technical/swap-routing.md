@@ -78,6 +78,8 @@ The router is owned by FlowFi's **2-of-3 Safe multisig** ([`0xa50FFedfC93eDB81F8
 
 FlowFi Swap and Bridge → Any token request complete routes from LI.FI, Relay and Eco and show them side by side with output, time and fees. For a swap that stays on Arc, the FlowFi route is added to the same list. Your wallet signs the route you pick directly with that provider, or with the split router for the FlowFi route.
 
+A route is only listed when it passes the check that runs again before your wallet is asked. On EVM networks, every transaction and approval must go to a contract the provider publishes for that network. From Solana and Bitcoin, a Relay route must be a single deposit of exactly your amount into Relay's published depository, for an order that pays your own address in the token you picked.
+
 ## Routers FlowFi calls on Arc
 
 | Router | Address |

@@ -61,7 +61,7 @@ async function getWcProvider() {
         // A chain missing here can't be switched to over WalletConnect. Keep in sync with
         // SOURCE_CHAINS in NativeCctpBridge.tsx.
         optionalChains: [
-          5042, 5042002, 1, 43114, 10, 42161, 8453, 137, 130, 59144, 81224, 146, 480, 143, 1329, 50, 999, 57073, 98865, 2818,
+          5042, 5042002, 1, 43114, 10, 42161, 8453, 137, 130, 59144, 81224, 146, 480, 143, 1329, 50, 999, 57073, 98866, 2818,
           11155111,
         ],
         // Arc's real RPC has no CORS headers, so route reads through our own proxy (full URL required).

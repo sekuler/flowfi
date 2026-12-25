@@ -46,9 +46,8 @@ import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 // EDGE (its CCTP MessageTransmitterV2 address isn't independently
 // confirmed anywhere yet -- can't safely build the mint step without it)
 // and Pharos (no chain ID/RPC available in viem's registry to switch a
-// wallet to it). Note: Plume's chain ID here is 98865 per viem's
-// registry, not 98866 -- flagged as a discrepancy against an earlier
-// candidate list, viem's independently-maintained registry trusted here.
+// wallet to it). Plume is viem's `plumeMainnet` (98866): `plume` there is the
+// chain it moved away from.
 const CCTP_TOKEN_MESSENGER_V2 = "0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d" as const;
 const CCTP_MESSAGE_TRANSMITTER_V2 = "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64" as const;
 const ARC_DOMAIN = 26;
@@ -71,7 +70,7 @@ const KIT_CHAIN: Record<string, string> = {
   polygon: "Polygon", unichain: "Unichain", linea: "Linea", codex: "Codex", sonic: "Sonic",
   worldchain: "World_Chain", monad: "Monad", sei: "Sei", xdc: "XDC", hyperevm: "HyperEVM",
   ink: "Ink", morph: "Morph",
-  // plume left out: Bridge Kit lists chain ID 98866, viem 98865. Plume keeps the manual path.
+  // plume left out: it keeps the manual path.
 };
 
 

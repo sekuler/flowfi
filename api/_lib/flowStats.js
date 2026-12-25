@@ -14,17 +14,22 @@
 //     as value counts too. EURC and cirBTC are priced in USD at the moment they are recorded.
 //   - any other token the sender paid or received (e.g. ETH sent with Send) is priced with LI.FI's
 //     token price for that chain; a token LI.FI has no price for adds 0.
-//   - each hash is counted once.
+//   - each hash is counted once;
+//   - it was made in FlowFi (statsProof.js). One that wasn't, or that is unusually large, is put aside on the stats
+//     page ("held") until the owner adds it.
 //
 // LI.FI routes (Any swap / Any bridge) are measured differently, because they can start on any
 // chain (Solana, Sui, Bitcoin, Robinhood Chain, ...) and in any token:
 //   - the USD amount comes from LI.FI's own records for that tx (status DONE, integrator = ours);
 //   - besides what the app reports, sync() pulls every transfer of our integrator from LI.FI's
 //     analytics API, so a route still counts when the user closes the tab before it finishes.
+// Direct Relay routes can start on any chain too: the amount is the one in the quote FlowFi sent, and Relay's own status
+// says whether it was delivered. One that is still on its way is looked at again on every read.
 // Per-wallet totals (volume + tx count) are kept too, for points/leaderboards.
 const { Redis } = require('@upstash/redis');
-const { createPublicClient, http, getAddress, isHash, isAddress, toFunctionSelector } = require('viem');
+const { createPublicClient, http, getAddress, isHash, isAddress, keccak256, stringToHex, toFunctionSelector } = require('viem');
 const chains = require('viem/chains');
+const { ID, PRINT_KEEP, norm, lifiKey, relayKey, printKey } = require('./statsProof');
 
 const MAX_AGE_SECONDS = Number(process.env.STATS_MAX_AGE_SECONDS) || 30 * 60;
 const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
@@ -83,6 +88,17 @@ const CHAINS = {
     T('0x2D270e6886d130D724215A266106e6832161EAEd', 'USDC', 6),
   ] },
 };
+const HISTORY_CHAIN_IDS = Object.keys(CHAINS).map(Number); // the ones statsBackfill.js scans
+// The other chains of the native USDC bridge (src/components/cctpSourceChains.ts) and Robinhood Chain.
+for (const [chain, usdc] of [
+  [chains.optimism, '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85'], [chains.polygon, '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359'],
+  [chains.unichain, '0x078D782b760474a361dDA0AF3839290b0EF57AD6'], [chains.linea, '0x176211869cA2b568f2A7D4EE941E073a821EE1ff'],
+  [chains.codex, '0xd996633a415985DBd7D6D12f4A4343E31f5037cf'], [chains.sonic, '0x29219dd400f2Bf60E5a23d13Be72B486D4038894'],
+  [chains.monad, '0x754704Bc059F8C67012fEd69BC8A327a5aafb603'], [chains.sei, '0xe15fC38F6D8c56aF07bbCBe3BAf5708A2Bf42392'],
+  [chains.xdc, '0xfA2958CB79b0491CC627c1557F441eF849Ca8eb1'], [chains.hyperEvm, '0xb88339CB7199b77E23DB6E890353E22632Ba630f'],
+  [chains.plumeMainnet, '0x222365EF19F7947e5484218551B56bb3965Aa7aF'], [chains.morph, '0xCfb1186F4e93D60E60a8bDd997427D1F33bc372B'],
+  [chains.robinhood, null],
+]) if (chain && !CHAINS[chain.id]) CHAINS[chain.id] = { chain, rpcEnv: '', tokens: usdc ? [T(usdc, 'USDC', 6)] : [] };
 
 const clients = new Map();
 let makeClient = (c, url) => createPublicClient({ chain: c.chain, transport: http(url, { timeout: 8000 }) });
@@ -121,6 +137,15 @@ const store = {
     if (redis) return redis.hincrby(key, field, by);
     const h = mem.hashes.get(key) ?? {}; h[field] = (h[field] ?? 0) + by; mem.hashes.set(key, h);
   },
+  async hset(key, field, val) {
+    if (redis) return redis.hset(key, { [field]: val });
+    const h = mem.hashes.get(key) ?? {}; h[field] = val; mem.hashes.set(key, h);
+  },
+  async hdel(key, field) {
+    if (redis) return redis.hdel(key, field);
+    const h = mem.hashes.get(key); if (h) delete h[field];
+  },
+  async hlen(key) { return redis ? redis.hlen(key) : Object.keys(mem.hashes.get(key) ?? {}).length; },
   async hgetall(key) { return redis ? ((await redis.hgetall(key)) ?? {}) : (mem.hashes.get(key) ?? {}); },
   async sadd(key, v) {
     if (redis) return redis.sadd(key, v);
@@ -256,6 +281,7 @@ async function verify({ hash, chainId, from, feature = 'other', manual = false }
 
   return {
     status: 'ok',
+    print: fingerprint(chainId, tx),
     record: {
       h: hash, c: chainId, f: me,
       to: tx.to ? tx.to.toLowerCase() : null,
@@ -288,9 +314,50 @@ async function save(r, source) {
   if (!first || r.t < Number(first)) await store.set('stats:since', String(r.t), 60 * 60 * 24 * 3650);
 }
 
+// ---------- was it made in FlowFi? ----------
+const NEED_PROOF = isProd || process.env.STATS_PROOF === '1'; // not in local `npm run dev`, where the proxies above aren't used
+const REVIEW_USD = Number(process.env.STATS_REVIEW_USD) || 100000; // one transaction above this waits for the owner
+const HELD_MAX = 200;
+const GRACE = 86400; // tabs opened before this version don't send fingerprints: the first day counts as before
+const PRINT_SLACK = 3; // seconds; the request that brings a fingerprint can be a little slower than a fast chain
+
+// The same as txFingerprint() in src/txTracking.ts.
+const fingerprint = (chainId, tx) => keccak256(stringToHex([chainId, tx.from, tx.to ?? '', BigInt(tx.value || 0), tx.input || '0x'].join('|').toLowerCase()));
+
+async function inGrace(t) {
+  const now = Math.floor(Date.now() / 1000);
+  await store.setNx('stats:proof:since', String(now), 60 * 60 * 24 * 3650);
+  return t < Number(await store.get('stats:proof:since')) + GRACE;
+}
+/** t: when the transaction was mined, in seconds. */
+async function printKnown(print, t) {
+  const at = Number(await store.get(printKey(print)));
+  return at > 0 && at <= t + PRINT_SLACK;
+}
+
+// Counts a verified transaction, or puts it aside for the owner. `proven` is a function so that nothing is asked when it isn't needed.
+async function countOrHold(record, source, proven) {
+  if (await store.get(seenKeyFor(record.c, record.h))) return { status: 'duplicate' };
+  let why = null;
+  if (NEED_PROOF) {
+    if (record.v > REVIEW_USD) why = 'size';
+    else if (!(await proven()) && !(await inGrace(record.t))) why = 'origin';
+  }
+  if (!why) return claimAndSave(record, source);
+  if ((await store.hlen('stats:held')) >= HELD_MAX) { // the oldest unproven one makes room; large ones stay longest
+    const rows = await held(), old = rows.filter((r) => r.why === 'origin').at(-1) ?? rows.at(-1);
+    await store.hdel('stats:held', heldField(old));
+  }
+  await store.hset('stats:held', heldField(record), JSON.stringify({ ...record, s: source, why }));
+  return { status: 'held' };
+}
+const heldField = (r) => `${r.c}:${r.h}`;
+/** Newest first, the large ones on top. */
+async function held() {
+  return Object.values(await store.hgetall('stats:held')).map((r) => (typeof r === 'string' ? JSON.parse(r) : r)).sort((a, b) => (b.why === 'size') - (a.why === 'size') || b.t - a.t);
+}
+
 // ---------- LI.FI verification ----------
-const isHex = (v) => /^0x/i.test(v);
-const norm = (v) => (isHex(v) ? v.toLowerCase() : v); // EVM/Sui are hex; Solana/Bitcoin are case-sensitive
 // Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia, Polygon Amoy
 const TESTNET_CHAINS = new Set([11155111, 84532, 421614, 11155420, 80002]);
 const seenKeyFor = (chainId, hash) => `stats:seen:${chainId}:${norm(hash)}`;
@@ -343,18 +410,67 @@ async function lifiStatus(hash, chainId) {
   return record ? { state: 'done', record } : { state: 'none' };
 }
 
+/** LI.FI prepared it for FlowFi's proxy, or it is an EVM transaction whose fingerprint is known. */
+async function lifiProven(record) {
+  if (await store.get(lifiKey(record.c, record.f))) return true;
+  if (!CHAINS[record.c] || !isHash(record.h)) return false;
+  try { return await printKnown(fingerprint(record.c, await clientFor(record.c).getTransaction({ hash: record.h })), record.t); } catch { return false; }
+}
+
+// ---------- Relay verification ----------
+const RELAY_WAIT = 'stats:relay:wait'; // request -> its quote and hash, until Relay says how it ended
+let relayFetch = async (path) => {
+  const key = process.env.RELAY_API_KEY;
+  const r = await fetch(`https://api.relay.link${path}`, { headers: key ? { 'x-api-key': key } : {}, signal: AbortSignal.timeout(6000) });
+  return r.ok ? r.json() : null;
+};
+async function trackRelay(id, hash) {
+  const raw = await store.get(relayKey(id));
+  const quote = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!quote) return { status: 'rejected', reason: 'unknown request' };
+  await store.hset(RELAY_WAIT, id, JSON.stringify({ ...quote, h: hash }));
+  const done = await settleRelay(id, { ...quote, h: hash });
+  return done ?? { status: 'queued' }; // sync() looks again
+}
+async function settleRelay(id, w) {
+  let s;
+  try { s = await relayFetch(`/intents/status/v3?requestId=${encodeURIComponent(id)}`); } catch { return null; }
+  if (s?.status === 'refund' || Date.now() / 1000 - w.t > 30 * 86400) { await store.hdel(RELAY_WAIT, id); return { status: 'rejected', reason: 'refunded or never sent' }; }
+  if (s?.status !== 'success') return null;
+  const h = norm(String(s.inTxHashes?.[0] || w.h));
+  const res = await countOrHold({ h, c: w.c, f: norm(w.f), to: null, v: w.v, t: w.t, tool: 'relay', k: w.tc === w.c ? 'swap-any' : 'any-bridge', a: w.a, b: w.b, tc: w.tc, x: `https://relay.link/transaction/${id}` }, 'relay', async () => true);
+  await store.hdel(RELAY_WAIT, id);
+  return res;
+}
+async function settleWaiting(deadline) {
+  for (const [id, raw] of Object.entries(await store.hgetall(RELAY_WAIT))) {
+    if (Date.now() > deadline) return;
+    await settleRelay(id, typeof raw === 'string' ? JSON.parse(raw) : raw);
+  }
+}
+
 async function claimAndSave(record, source) {
   if (!(await store.setNx(seenKeyFor(record.c, record.h), '1', 60 * 60 * 24 * 400))) return { status: 'duplicate' };
-  await save(record, source);
+  await Promise.all([save(record, source), store.hdel('stats:held', heldField(record))]);
   return { status: 'recorded', volumeUsd: record.v };
 }
 
 async function track(body) {
+  // Right before the wallet is asked: only a hash, and only the first time it comes counts.
+  if (body?.fingerprint !== undefined) {
+    if (!ID.test(String(body.fingerprint))) return { status: 'rejected', reason: 'bad input' };
+    await store.setNx(printKey(body.fingerprint), String(Math.floor(Date.now() / 1000)), PRINT_KEEP);
+    return { status: 'noted' };
+  }
   const hash = String(body?.hash ?? '');
   const chainId = Number(body?.chainId);
   const from = String(body?.from ?? '');
   const source = ['wallet', 'lifi'].includes(body?.source) ? body.source : 'wallet';
   const feature = /^[a-z0-9-]{1,24}$/.test(String(body?.feature ?? '')) ? String(body.feature) : 'other';
+  if (body?.source === 'relay') {
+    if (!ID.test(String(body.requestId)) || !/^[0-9a-zA-Z]{32,128}$/.test(hash)) return { status: 'rejected', reason: 'bad input' };
+    return trackRelay(String(body.requestId).toLowerCase(), hash);
+  }
   const evm = isHash(hash) && isAddress(from);
   // LI.FI routes may start on Solana, Sui or Bitcoin, where hashes and addresses look different.
   const lifiShape = /^[0-9a-zA-Z]{32,128}$/.test(hash) && /^[0-9a-zA-Z]{25,128}$/.test(from);
@@ -366,7 +482,7 @@ async function track(body) {
     const ls = await lifiStatus(hash, chainId);
     if (ls.state === 'done') {
       if (ls.record.f !== norm(from)) return { status: 'rejected', reason: 'sender mismatch' };
-      return claimAndSave(ls.record, 'lifi');
+      return countOrHold(ls.record, 'lifi', () => lifiProven(ls.record));
     }
     if (ls.state === 'pending') return { status: 'pending' };
     if (ls.state === 'failed') return { status: 'rejected', reason: 'failed or refunded' };
@@ -382,13 +498,13 @@ async function track(body) {
   // this tx as one of our routes, use LI.FI's record (USD amount, both tokens, both chains).
   if (result.record.v === 0 || feature === 'any-bridge' || feature === 'swap-any') {
     const ls = await lifiStatus(hash, chainId);
-    if (ls.state === 'done' && ls.record.f === result.record.f) return claimAndSave(ls.record, 'lifi');
+    if (ls.state === 'done' && ls.record.f === result.record.f) return countOrHold(ls.record, 'lifi', async () => (await printKnown(result.print, result.record.t)) || lifiProven(ls.record));
     if (ls.state === 'pending') return { status: 'pending' };
     if (ls.state === 'failed') return { status: 'rejected', reason: 'failed or refunded' };
   }
 
   // Claim the hash only after it verified, so a "pending" attempt can be retried.
-  return claimAndSave(result.record, source);
+  return countOrHold(result.record, source, () => printKnown(result.print, result.record.t));
 }
 
 // Owner only: one lump figure for the time before the counter existed. It is typed in by hand, so it
@@ -414,6 +530,12 @@ async function addManual({ hash, chainId, feature }) {
   feature = /^[a-z0-9-]{1,24}$/.test(String(feature ?? '')) ? String(feature) : 'other';
   if (!/^[0-9a-zA-Z]{32,128}$/.test(hash)) return { status: 'rejected', reason: 'bad hash' };
   if (await store.get(seenKeyFor(chainId, hash))) return { status: 'duplicate' };
+  // One that was put aside has been verified already.
+  const aside = (await held()).find((r) => r.c === chainId && r.h === norm(hash));
+  if (aside) {
+    const { s, why: _why, ...record } = aside;
+    return claimAndSave(record, s);
+  }
   const ls = await lifiStatus(hash, chainId);
   if (ls.state === 'done') return claimAndSave(ls.record, 'lifi');
   if (ls.state === 'pending') return { status: 'pending' };
@@ -430,6 +552,7 @@ async function addManual({ hash, chainId, feature }) {
 async function sync({ budgetMs = 6000, force = false } = {}) {
   if (!force && !(await store.setNx('stats:lifi:throttle', '1', 60))) return { ok: true, skipped: true, added: 0 };
   const started = Date.now();
+  await settleWaiting(started + 3000).catch(() => {});
   const raw = await store.get('stats:lifi:sync');
   let state = (typeof raw === 'string' ? JSON.parse(raw) : raw) || { from: LIFI_FROM, to: null, next: null };
   let added = 0;
@@ -449,7 +572,7 @@ async function sync({ budgetMs = 6000, force = false } = {}) {
     for (const t of r.json.data) {
       const record = lifiRecord(t);
       if (!record) continue;
-      if ((await claimAndSave(record, 'lifi')).status === 'recorded') added++;
+      if ((await countOrHold(record, 'lifi', () => lifiProven(record))).status === 'recorded') added++;
     }
     if (r.json.hasNext && r.json.next) {
       state.next = r.json.next;
@@ -548,7 +671,7 @@ async function summary({ days = 30 } = {}) {
     byChain: num(byChain),
     bySource: num(bySource),
     daily,
-    note: 'Every transaction is verified onchain, or against LI.FI\'s records for LI.FI routes, before it is counted. Approvals are excluded.',
+    note: 'Every transaction is verified onchain, or against LI.FI\'s or Relay\'s records for their routes, before it is counted, and was made in FlowFi. Approvals are excluded.',
   };
 }
 
@@ -566,5 +689,6 @@ function __setClientFactory(f) { makeClient = f; clients.clear(); }
 
 // Test hook only: swap the LI.FI HTTP call for a stub.
 function __setLifiFetch(f) { lifiFetch = f; }
+function __setRelayFetch(f) { relayFetch = f; }
 
-module.exports = { __setClientFactory, __setLifiFetch, FEATURE_LABELS, CHAINS, LIFI_FROM, verify, claimAndSave, addManual, setOpening, track, sync, wallets, summary, exportLog, store, redis, isProd, clientIp, SUPPORTED_CHAIN_IDS: Object.keys(CHAINS).map(Number) };
+module.exports = { __setClientFactory, __setLifiFetch, __setRelayFetch, HISTORY_CHAIN_IDS, fingerprint, held, FEATURE_LABELS, CHAINS, LIFI_FROM, verify, claimAndSave, addManual, setOpening, track, sync, wallets, summary, exportLog, store, redis, isProd, clientIp, SUPPORTED_CHAIN_IDS: Object.keys(CHAINS).map(Number) };

@@ -1,13 +1,15 @@
 import { useEffect } from "react";
-import type { EIP1193Provider } from "viem";
+import { keccak256, stringToHex, type EIP1193Provider } from "viem";
 
 // Reports every transaction signed through FlowFi to /api/stats, which verifies it onchain and
 // adds it to FlowFi's own volume counter (see api/_lib/flowStats.js). Fire-and-forget: it never
 // blocks, delays or changes a transaction, and any failure is silently ignored.
+// Only what was signed in FlowFi is counted: right before the wallet is asked, a fingerprint of the
+// transaction goes to the server, and a mined transaction counts when its fingerprint was there first.
 
 const RETRY_DELAYS_MS = [4000, 10000, 20000, 40000, 80000];
 
-type Source = "wallet" | "lifi";
+type Source = "wallet" | "lifi" | "relay";
 
 // Which FlowFi screen the user is signing from ("native", "any-bridge", "swap-best", "send", ...).
 // It only labels the tx in the private stats (volume per feature); the amount is still verified
@@ -20,28 +22,37 @@ export function useTxFeature(feature: string) {
   }, [feature]);
 }
 
-export function trackTx(hash: string, chainId: number, from: string, source: Source = "wallet", feature: string = currentFeature) {
-  // LI.FI routes can start on Solana, Sui or Bitcoin, whose hashes aren't 0x + 64 hex.
-  const okHash = source === "lifi" ? /^[0-9a-zA-Z]{32,128}$/.test(hash) : /^0x[0-9a-fA-F]{64}$/.test(hash);
+const post = (body: object) => fetch("/api/stats", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: true });
+
+/** One transaction's fingerprint. The server computes the same from the mined transaction (api/_lib/statsProof.js). */
+export function txFingerprint(t: { chainId: number; from: string; to?: string | null; value?: string | bigint; data?: string }) {
+  return keccak256(stringToHex([t.chainId, t.from, t.to ?? "", BigInt(t.value || 0), t.data || "0x"].join("|").toLowerCase()));
+}
+
+/** A direct Relay transfer from any chain. The server knows the quote it belongs to and asks Relay how it ended. */
+export const trackRelay = (hash: string, chainId: number, from: string, requestId: string) => trackTx(hash, chainId, from, "relay", currentFeature, requestId);
+
+export function trackTx(hash: string, chainId: number, from: string, source: Source = "wallet", feature: string = currentFeature, requestId?: string) {
+  // LI.FI and Relay routes can start on Solana, Sui or Bitcoin, whose hashes aren't 0x + 64 hex.
+  const okHash = source !== "wallet" ? /^[0-9a-zA-Z]{32,128}$/.test(hash) : /^0x[0-9a-fA-F]{64}$/.test(hash);
   if (!okHash || !Number.isInteger(chainId) || !from) return;
   let attempt = 0;
   const run = () => {
-    fetch("/api/stats", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ hash, chainId, from, source, feature }),
-      keepalive: true,
-    })
+    post({ hash, chainId, from, source, feature, requestId })
       .then((r) => (r.ok ? r.json() : { status: "pending" }))
       .then((d: { status?: string }) => {
         if (d?.status === "pending" && attempt < RETRY_DELAYS_MS.length) setTimeout(run, RETRY_DELAYS_MS[attempt++]);
       })
       .catch(() => { if (attempt < RETRY_DELAYS_MS.length) setTimeout(run, RETRY_DELAYS_MS[attempt++]); });
   };
-  setTimeout(run, RETRY_DELAYS_MS[attempt++]);
+  // Relay's own status decides there, so the server can be told right away, before the tab may be closed.
+  if (source === "relay") run();
+  else setTimeout(run, RETRY_DELAYS_MS[attempt++]);
 }
 
 type Req = { method: string; params?: unknown };
+
+type SentTx = { from?: string; to?: string; value?: string; data?: string; input?: string; chainId?: string };
 
 // Wraps the connected wallet's provider so every eth_sendTransaction that succeeds is reported.
 // Everything else (events, other methods, wallet-specific fields) passes straight through.
@@ -52,14 +63,25 @@ export function withTxTracking(provider: EIP1193Provider): EIP1193Provider {
   const own = Object.getOwnPropertyDescriptor(target, "request");
   if (own && !own.configurable && !own.writable) return provider;
 
+  /** Before the wallet is asked, and never waited for. */
+  const announce = async (args: Req) => {
+    try {
+      const tx = (Array.isArray(args.params) ? args.params[0] : undefined) as SentTx | undefined;
+      if (!tx?.from) return;
+      const chainId = Number(tx.chainId ?? ((await target.request({ method: "eth_chainId" })) as string));
+      await post({ fingerprint: txFingerprint({ chainId, from: tx.from, to: tx.to, value: tx.value, data: tx.data ?? tx.input }) });
+    } catch { /* tracking must never affect the user's transaction */ }
+  };
+
   const request = async (args: Req) => {
+    if (args?.method === "eth_sendTransaction") void announce(args);
     const result = await target.request(args);
     if (args?.method === "eth_sendTransaction" && typeof result === "string") {
       const feature = currentFeature; // the screen it was signed from, before the user moves on
       // Detached so the caller gets the hash back immediately.
       void (async () => {
         try {
-          const tx = (Array.isArray(args.params) ? args.params[0] : undefined) as { from?: string; chainId?: string } | undefined;
+          const tx = (Array.isArray(args.params) ? args.params[0] : undefined) as SentTx | undefined;
           const chainHex = tx?.chainId ?? ((await target.request({ method: "eth_chainId" })) as string);
           const from = tx?.from ?? ((await target.request({ method: "eth_accounts" })) as string[])?.[0];
           if (from) trackTx(result, Number(chainHex), from, "wallet", feature);

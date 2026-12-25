@@ -48,7 +48,9 @@ For everything the Circle tabs don't cover: ETH, SOL, BTC, stablecoins on chains
 2. FlowFi requests routes from LI.FI, Relay and Eco and lists them together with what you receive, the time each takes and its fees.
 3. Pick a route and confirm in your wallet.
 
-You can connect Solana wallets (Backpack, Phantom) and Bitcoin wallets (Xverse) next to your EVM wallet, so a route like BTC → USDC on Arc or USDC on Arc → SOL works from the same screen.
+You can connect Solana wallets (Backpack, Phantom) and Bitcoin wallets (Xverse, UniSat) next to your EVM wallet, so a route like BTC → USDC on Arc or USDC on Arc → SOL works from the same screen. With both wallets connected, Relay's own price is in the list too.
+
+A transfer from Bitcoin starts moving once Bitcoin has confirmed it, which usually takes 10 minutes or more. You can leave the page: the bell follows it.
 
 ## Which tab should I use?
 

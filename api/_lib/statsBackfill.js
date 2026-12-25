@@ -11,7 +11,7 @@
 // chain, and plain wallet-to-wallet sends are left out (they look like any other transfer).
 //
 // It runs in small steps (a few seconds per stats read) and remembers where it stopped.
-const { store, verify, claimAndSave, CHAINS, LIFI_FROM } = require('./flowStats');
+const { store, verify, claimAndSave, HISTORY_CHAIN_IDS, LIFI_FROM } = require('./flowStats');
 
 const COUNTER_START = Number(process.env.STATS_COUNTER_START) || Date.UTC(2026, 10, 2, 14, 32, 45) / 1000;
 const ARC = 5042;
@@ -33,7 +33,7 @@ const TARGETS = {
   '0x6352a56caadc4f1e25cd6c75970fa768a3304e64': 'swap-best',      // De1 router
   '0xe1aec7af5da3b981a8e627ffadc9b980c499b761': 'batch-send',     // FlowFiMultiSend
 };
-const SOURCE_CHAINS = Object.keys(CHAINS).map(Number).filter((id) => id !== ARC); // bridges into Arc start here
+const SOURCE_CHAINS = HISTORY_CHAIN_IDS.filter((id) => id !== ARC); // bridges into Arc start here
 
 let explorer = async (chainId, address) => {
   const key = process.env.ETHERSCAN_API_KEY;

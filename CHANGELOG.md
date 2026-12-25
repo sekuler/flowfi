@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-25
+
 ### Added
 
 - Asset map on Home: the wallet's tokens on every network around Arc. Click or drag Ethereum, Base, Robinhood Chain or one of the other networks to Arc, to a vault or to USDC, EURC or cirBTC, type the amount, and the existing Bridge, Swap or Earn screen opens filled in. Sending from Arc to another network and out of a vault work the same way. The transfer is shown travelling on the map until it arrives.
@@ -13,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The same map on the front page with a sample wallet, to try before connecting one. Nothing is sent there.
 - The map says it beforehand when the network a token goes to has none of the coin its fees are paid in.
 - The bell follows what you send, step by step, until it has arrived: bridges over Circle, Relay, Eco and LI.FI, deposits from another chain, Gateway transfers, and swaps, payments and deposits on Arc. It goes on after leaving the page or reloading it, says when a signature is still needed, and has links to the transactions.
+- Any token: Relay's own price is asked for routes from and to Solana and Bitcoin too, not only between EVM networks. Before the wallet is asked, FlowFi checks that the transaction is a single deposit into Relay's published program or address, of exactly the amount typed, for an order that pays the user's own wallet.
 - FlowFi can be added to a phone's home screen with its own icon, and opens there like an app.
 - A page of our own for addresses that don't exist, and for a page that stopped working.
 
@@ -31,6 +34,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Best price: KyberSwap no longer drops out, and a swap through it no longer stops with "Failed to fetch", when the amount is changed a few times in a row. FlowFi asks for a third as many prices, and goes through its own server when KyberSwap's limit per visitor is used up.
+- Bitcoin wallets are found and can be connected in Any token. The form said that none was installed.
+- Plume: the bridge switches the wallet to Plume's current network (chain ID 98866) instead of the one it moved away from, and the map can send USDC there.
 - The bell no longer adds a "Wallet connected" line every time a page is opened.
 - The token and network pickers of Bridge and Swap open over the whole page. On a phone, the bar at the top covered the title and the close button.
 
@@ -145,7 +150,8 @@ Both are verified on the Arc explorer. All other addresses are in [`ADDRESSES.md
 
 First tagged release, on Arc Testnet. FlowFi's testnet contracts remain deployed and verified; see [`contracts/testnet/README.md`](./contracts/testnet/README.md).
 
-[Unreleased]: https://github.com/sekuler/flowfi/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/sekuler/flowfi/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/sekuler/flowfi/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/sekuler/flowfi/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/sekuler/flowfi/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/sekuler/flowfi/compare/v1.0.0...v1.1.0

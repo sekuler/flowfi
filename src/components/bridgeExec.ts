@@ -7,7 +7,7 @@ import { getSolanaWallet, bitcoinWalletClient } from "./multiWallets";
 import { trackLifiRoute } from "../txTracking";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 import type { Follow } from "../activity";
-import { APPROVE_SELECTOR, classifyRelayTx, parseRelayChains, type RelayChainInfo, type RelayRequest } from "./relaySafety";
+import { APPROVE_SELECTOR, BITCOIN, classifyRelayTx, parseRelayChains, relayChainId, relayCurrency, relayOrderFor, SOLANA, solanaDeposit, type RelayChainInfo, type RelayDeposit, type RelayRequest, type SolanaInstruction } from "./relaySafety";
 
 // Sends the route picked in FlowFi's own bridge list (AnyRouteBridge).
 // Safety: every transaction must go to a contract the source itself publishes for that chain
@@ -19,6 +19,9 @@ import { APPROVE_SELECTOR, classifyRelayTx, parseRelayChains, type RelayChainInf
 export type ChainMeta = { id: number; name: string; chainType?: string; metamask?: { chainId?: string; chainName?: string; nativeCurrency?: { name: string; symbol: string; decimals: number }; rpcUrls?: string[]; blockExplorerUrls?: string[] } };
 /** `sent`: the transfer itself (not an approval) has left the wallet; `follow` says how to see where it is (activity.ts). */
 export type ExecUpdate = { text: string; hash?: string; explorer?: string; sent?: boolean; follow?: Follow };
+
+/** The wallet signed, but the network never took it. */
+export class NothingSent extends Error {}
 
 const lc = (s: string) => s.toLowerCase();
 // Routes that fail these checks are already left out of the route list (lifiRouteAllowed, relayQuoteAllowed,
@@ -177,6 +180,7 @@ export async function runLifi(route: Route, evm: { provider: EIP1193Provider; ad
 
 type RelayItem = { status?: string; data?: { to?: string; data?: string; value?: string; chainId?: number }; check?: { endpoint?: string } };
 type RelayStep = { id?: string; kind?: string; items?: RelayItem[]; data?: RelayItem["data"]; status?: string; check?: RelayItem["check"] };
+export type RelayQuote = { requestId?: string; steps: RelayStep[]; originGas?: { amount?: string }; details?: { currencyOut?: { amount?: string } } };
 
 // Newer responses put the transaction on the step itself, older ones inside items[].
 function relayItems(step: RelayStep): RelayItem[] {
@@ -203,11 +207,24 @@ export async function relayQuoteAllowed(quote: { steps?: RelayStep[] }, req: Rel
   return true;
 }
 
-export async function freshRelayQuote(body: Record<string, unknown>) {
-  const r = await fetch("/api/relay/quote/v3", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const d = await r.json().catch(() => null);
-  if (!r.ok || !d?.steps) throw new Error(d?.message ? `Relay: ${d.message}` : "Relay could not quote this right now.");
-  return d as { steps: RelayStep[]; details?: { currencyOut?: { amount?: string } } };
+/** Relay's quote request. `recipient` is needed only when the two sides use different kinds of addresses. */
+export function relayBody(d: RelayDeposit, publicKey?: string) {
+  const mixed = d.recipient.toLowerCase() !== d.user.toLowerCase();
+  return {
+    user: d.user, ...(mixed ? { recipient: d.recipient, refundTo: d.user } : {}),
+    originChainId: relayChainId(d.fromChainId), destinationChainId: relayChainId(d.toChainId),
+    originCurrency: relayCurrency(d.fromChainId, d.fromToken), destinationCurrency: relayCurrency(d.toChainId, d.toToken),
+    amount: d.amountIn.toString(), tradeType: "EXACT_INPUT",
+    ...(publicKey && d.fromChainId === BITCOIN && /^3/.test(d.user) ? { additionalData: { userPublicKey: publicKey } } : {}), // Relay needs it for these addresses
+  };
+}
+
+export async function freshRelayQuote(d: RelayDeposit, publicKey?: string) {
+  // The header tells FlowFi's own volume counter that this is the quote being sent (api/_lib/statsProof.js).
+  const r = await fetch("/api/relay/quote/v3", { method: "POST", headers: { "Content-Type": "application/json", "x-flowfi-send": "1" }, body: JSON.stringify(relayBody(d, publicKey)) });
+  const q = await r.json().catch(() => null);
+  if (!r.ok || !q?.steps) throw new Error(q?.message ? `Relay: ${q.message}` : "Relay could not quote this right now.");
+  return q as RelayQuote;
 }
 
 // Returns true once Relay confirms delivery (or a same-chain wrap/unwrap is confirmed onchain); false when there is
@@ -261,17 +278,81 @@ export async function runRelay(quote: { steps: RelayStep[] }, req: RelayRequest,
   if (wrapConfirmed && !statusEndpoint) return true;
   // Follow the transfer until Relay says it's delivered (or failed), up to 15 minutes.
   if (!statusEndpoint) return false;
-  const done = { text: "Waiting for the funds to arrive...", hash: lastHash, explorer: lastHash ? explorerTx(lastChain, lastHash) : undefined };
-  onUpdate(done);
+  onUpdate({ text: "Waiting for the funds to arrive...", hash: lastHash, explorer: lastHash ? explorerTx(lastChain, lastHash) : undefined });
+  if (await relayArrives(statusEndpoint)) return true;
+  throw new Error("Still processing. Check your wallet on the destination chain in a few minutes.");
+}
+
+/** True once Relay has delivered, false when 15 minutes weren't enough. `also` is asked in between and may throw. */
+async function relayArrives(endpoint: string, also?: () => Promise<void>): Promise<boolean> {
   const until = Date.now() + 15 * 60_000;
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, 4000));
-    const s = await fetch(`/api/relay${statusEndpoint}`).then((r) => r.json()).catch(() => null);
+    const s = await fetch(`/api/relay${endpoint}`).then((r) => r.json()).catch(() => null);
     const st = String(s?.status ?? "").toLowerCase();
     if (st === "success") return true;
     if (st === "failure" || st === "refund") throw new Error(st === "refund" ? "Relay refunded the transfer to your wallet." : "Relay could not complete the transfer.");
+    if (st === "waiting" || st === "unknown" || !st) await also?.();
   }
-  throw new Error("Still processing. Check your wallet on the destination chain in a few minutes.");
+  return false;
+}
+
+const RELAY_STATUS = /^\/intents\/status\/v3\?requestId=0x[0-9a-fA-F]{64}$/;
+/** The single deposit a quote from Solana or Bitcoin may ask for, checked (relaySafety.ts, relayBitcoin.ts). Null when it asks for anything else. */
+async function relayDeposit(quote: RelayQuote, d: RelayDeposit, info: RelayChainInfo | undefined): Promise<{ path: string; instructions?: SolanaInstruction[]; psbt?: string } | null> {
+  const items = quote.steps?.flatMap((st) => relayItems(st).map((item) => ({ kind: st.kind, ...item }))) ?? [];
+  const [item] = items, path = item?.check?.endpoint, order = relayOrderFor(quote, d);
+  if (items.length !== 1 || item.kind !== "transaction" || !order || !path || !RELAY_STATUS.test(path)) return null;
+  if (d.fromChainId === SOLANA) {
+    const instructions = solanaDeposit(item.data, order, d, info);
+    return instructions && { path, instructions };
+  }
+  if (d.fromChainId !== BITCOIN) return null;
+  const fee = quote.originGas?.amount;
+  const { bitcoinDepositOk } = await import("./relayBitcoin");
+  return typeof fee === "string" && /^\d+$/.test(fee) && bitcoinDepositOk(item.data, order, d, info, BigInt(fee)) ? { path, psbt: (item.data as { psbt: string }).psbt } : null;
+}
+
+/** Route list check for a quote with a Solana or Bitcoin side: it isn't shown when runRelay or runRelayFrom would stop it. */
+export async function relayMixedAllowed(quote: RelayQuote, d: RelayDeposit): Promise<boolean> {
+  const known = await loadRelayChains();
+  if (d.fromChainId === SOLANA || d.fromChainId === BITCOIN) return !!(await relayDeposit(quote, d, known.get(relayChainId(d.fromChainId))));
+  return !!relayOrderFor(quote, d) && relayQuoteAllowed(quote, d);
+}
+
+/** Sends a checked quote from the Solana or Bitcoin wallet. True once Relay confirms delivery, false when it's still on its way. */
+export async function runRelayFrom(quote: RelayQuote, d: RelayDeposit, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void): Promise<boolean> {
+  const chain = chains.find((c) => c.id === d.fromChainId), urls = [...(lifiRpcUrls()[d.fromChainId] ?? []), ...(chain?.metamask?.rpcUrls ?? [])];
+  const deposit = await relayDeposit(quote, d, (await loadRelayChains()).get(relayChainId(d.fromChainId)));
+  if (!deposit) throw new Error(SAFETY_STOP);
+  const follow: Follow = { by: "relay", path: deposit.path };
+  onUpdate({ text: "Confirm the transfer in your wallet..." });
+
+  if (deposit.instructions) {
+    const { sendSolana } = await import("./relaySolana");
+    const sent = await sendSolana(deposit.instructions, d.user, getSolanaWallet(), urls);
+    onUpdate({ text: "Sending...", hash: sent.signature, explorer: explorerTx(chain, sent.signature), sent: true, follow });
+    onUpdate({ text: "Waiting for the funds to arrive...", hash: sent.signature, explorer: explorerTx(chain, sent.signature) });
+    const start = Date.now();
+    let landed = false, gone = 0;
+    const arrived = await relayArrives(deposit.path, async () => {
+      if (landed) return;
+      const r = await sent.result().catch(() => undefined);
+      if (r === "failed") throw new NothingSent("The transaction failed on Solana. Nothing was sent.");
+      landed = r === "ok";
+      // Solana drops a transaction it didn't include within about a minute. Said only when two looks agree.
+      if (r === null && Date.now() - start > 90_000 && (await sent.alive().catch(() => true)) === false) gone += 1; else gone = 0;
+      if (gone >= 2) throw new NothingSent("Solana didn't include the transaction in time. Nothing was sent. Please try again.");
+    });
+    return arrived;
+  }
+
+  const { signBitcoin, broadcastBitcoin } = await import("./relayBitcoin");
+  const tx = await signBitcoin(deposit.psbt!, d.user, (await bitcoinWalletClient()) as unknown as Parameters<typeof signBitcoin>[2]);
+  onUpdate({ text: "Sending...", hash: tx.txid, explorer: explorerTx(chain, tx.txid) });
+  if (!(await broadcastBitcoin(tx.hex, tx.txid, urls))) throw new Error("We couldn't confirm that your transfer was sent. Check your Bitcoin wallet's activity before trying again.");
+  onUpdate({ text: "Waiting for the funds to arrive. Bitcoin can take 10 minutes or more...", hash: tx.txid, explorer: explorerTx(chain, tx.txid), sent: true, follow });
+  return relayArrives(deposit.path);
 }
 
 // ---------- Eco Routes (API v1, docs.eco.com/routes/integrate/api) ----------

@@ -30,7 +30,7 @@ function route(r) {
 }
 const when = (t) => new Date(t * 1000).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-const ADD_CHAINS = Object.keys(CHAINS).map((id) => `<option value="${esc(id)}">${esc(chainName(Number(id)))}</option>`).join('');
+const ADD_CHAINS = Object.keys(CHAINS).map((id) => `<option value="${esc(id)}"${id === '5042' ? ' selected' : ''}>${esc(chainName(Number(id)))}</option>`).join('');
 function addedNote(a) {
   if (!a) return '';
   if (a.status === 'saved') return `<div class="ok">Toplu giriş kaydedildi: ${usd(a.volumeUsd)}</div>`;
@@ -40,7 +40,18 @@ function addedNote(a) {
   return `<div class="warn">Eklenemedi: ${esc(a.reason || a.status)}</div>`;
 }
 
-function render({ summary, rows, wallets, lifiSynced, added, past }) {
+// Transactions that weren't counted, each with a link that adds it.
+const WHY = { origin: "FlowFi'de imzalandığı görülmedi", size: 'Büyük tutar, onayını bekliyor' };
+function heldCard(held) {
+  if (!held.length) return '';
+  const list = held.slice(0, 100).map((r) => {
+    const link = txLink(r);
+    return `<tr><td class="dim">${esc(when(r.t))}</td><td>${esc(FEATURE_LABELS[r.k] || r.k || '')}</td><td>${route(r)}</td><td class="n">${usd(r.v)}</td><td class="mono">${esc(short(r.f))}</td><td>${esc(WHY[r.why] || '')}</td><td>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">aç</a> · ` : ''}<a href="?view=1&add=${encodeURIComponent(r.h)}&chain=${encodeURIComponent(r.c)}">ekle</a></td></tr>`;
+  }).join('');
+  return `<div class="card"><h2>Sayılmayan işlemler (${held.length})</h2><div class="sub" style="margin-bottom:8px">Sayaca bildirildi ama hacme yazılmadı. FlowFi'de yapıldığından eminsen ekleyebilirsin.</div><table><thead><tr><th>Zaman</th><th>Özellik</th><th>Ne, nereden nereye</th><th class="n">Tutar</th><th>Cüzdan</th><th>Neden</th><th></th></tr></thead><tbody>${list}</tbody></table></div>`;
+}
+
+function render({ summary, rows, held = [], wallets, lifiSynced, added, past }) {
   const feats = summary.byFeature.map((f) => `<tr><td>${esc(f.label)}</td><td class="n">${f.transactions}</td><td class="n">${usd(f.volumeUsd)}</td></tr>`).join('');
   const days = [...summary.daily].reverse().filter((d) => d.txs > 0)
     .map((d) => `<tr><td>${esc(d.date)}</td><td class="n">${d.txs}</td><td class="n">${d.wallets}</td><td class="n">${usd(d.volumeUsd)}</td></tr>`).join('');
@@ -90,6 +101,7 @@ ${unread ? `<div class="warn">Bu zincirlerin geçmişi okunamadı, hacimleri eks
 <div class="card"><h2>Özelliğe göre</h2><table><thead><tr><th>Özellik</th><th class="n">İşlem</th><th class="n">Hacim</th></tr></thead><tbody>${opRow}${feats || (hasOp ? '' : empty(3))}
 <tr><td><b>Toplam</b></td><td class="n"><b>${summary.transactions + op.transactions}</b></td><td class="n"><b>${usd(summary.totalWithOpeningUsd)}</b></td></tr></tbody></table></div>
 <div class="card"><h2>Son işlemler</h2><table><thead><tr><th>Zaman</th><th>Özellik</th><th>Ne, nereden nereye</th><th class="n">Hacim</th><th>Cüzdan</th><th></th></tr></thead><tbody>${txs || empty(6)}</tbody></table></div>
+${heldCard(held)}
 <div class="card"><h2>Kaçan işlemi ekle</h2><form method="get" action=""><input type="hidden" name="view" value="1">
 <input type="text" name="add" placeholder="İşlem hash'i (0x...)" required><select name="chain">${ADD_CHAINS}</select><button type="submit">Ekle</button></form>
 <div class="sub" style="margin:8px 0 0">Zincirden doğrulanır, tarihi eski olsa da hacme yazılır. Aynı işlem iki kez eklenemez.</div></div>

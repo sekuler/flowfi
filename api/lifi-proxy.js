@@ -12,6 +12,7 @@ const { Ratelimit } = require('@upstash/ratelimit');
 const { allow } = require('./_lib/allow');
 const { handleFlows } = require('./_lib/flows');
 const { summarize } = require('./_lib/zerionPositions');
+const { noteLifi, noteRelay } = require('./_lib/statsProof');
 const { Redis } = require('@upstash/redis');
 
 const LIFI_ORIGIN = 'https://li.quest/v1';
@@ -321,6 +322,7 @@ module.exports = async function handler(req, res) {
         signal: AbortSignal.timeout(20000),
       });
       const text = await upstream.text();
+      if (upstream.ok && req.headers['x-flowfi-send'] === '1' && path === '/quote/v3') await noteRelay(redis, text);
       res.status(upstream.status);
       res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
       res.setHeader('Cache-Control', 'no-store');
@@ -414,6 +416,7 @@ module.exports = async function handler(req, res) {
       signal: AbortSignal.timeout(25000),
     });
     const text = await upstream.text();
+    if (upstream.ok && path === '/advanced/stepTransaction') await noteLifi(redis, text);
     res.status(upstream.status);
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json');
     res.setHeader('Cache-Control', 'no-store');

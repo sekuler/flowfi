@@ -7,7 +7,7 @@
 | Browser wallets (EIP-6963) | MetaMask, Rabby and other injected wallets | Everything on Arc and EVM chains |
 | WalletConnect | Mobile wallets | Everything on Arc and EVM chains, from a phone browser |
 | Solana wallets | Backpack, Phantom | Bridging to or from Solana with Any token |
-| Bitcoin wallets | Xverse | Bridging to or from Bitcoin with Any token |
+| Bitcoin wallets | Xverse, UniSat | Bridging to or from Bitcoin with Any token |
 | Sui wallets | Wallet Standard Sui wallets | Sending USDC from Sui to Arc |
 
 When a wallet connects, FlowFi checks whether the address has an EIP-7702 delegation to an unknown contract and warns you before you continue. It is a simple check for a common phishing setup. It cannot catch every possible problem, so keep reviewing what you sign.

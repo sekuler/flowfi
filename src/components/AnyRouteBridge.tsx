@@ -7,10 +7,12 @@ import { TOKEN_LOGO } from "./TokenIcon";
 import FlowFiMark from "./FlowFiMark";
 import OnTop from "./OnTop";
 import type { Route } from "@lifi/sdk";
-import { runLifi, runRelay, freshRelayQuote, runEco, freshEcoQuote, ecoBody, estimateEcoGas, lifiRouteAllowed, relayQuoteAllowed, ecoQuoteAllowed, type ChainMeta, type ExecUpdate, type EcoRequest, type EcoQuote } from "./bridgeExec";
-import { useSolanaWallet, useBitcoinWallet, listSolanaWallets, listBitcoinWallets, connectSolana, connectBitcoin, disconnectSolana, disconnectBitcoin, type WalletOption } from "./multiWallets";
+import { NothingSent, runLifi, runRelay, runRelayFrom, relayBody, relayMixedAllowed, freshRelayQuote, type RelayQuote, runEco, freshEcoQuote, ecoBody, estimateEcoGas, lifiRouteAllowed, relayQuoteAllowed, ecoQuoteAllowed, type ChainMeta, type ExecUpdate, type EcoRequest, type EcoQuote } from "./bridgeExec";
+import { useSolanaWallet, useBitcoinWallet, listSolanaWallets, listBitcoinWallets, connectSolana, connectBitcoin, disconnectSolana, disconnectBitcoin, bitcoinWalletClient, type WalletOption } from "./multiWallets";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 import { SOURCE_CHAINS } from "./cctpSourceChains";
+import { BITCOIN, SOLANA, type RelayDeposit } from "./relaySafety";
+import { trackRelay } from "../txTracking";
 import { arriveActivity, dropActivity, moveActivity, noteActivity, shortAmount } from "../activity";
 import { flowfiRouteQuote, runFlowfiRoute, type FlowfiRouteQuote } from "./flowfiRoute";
 import { useMoveNews, type OnMove } from "./flowmap/watchSends";
@@ -159,29 +161,33 @@ async function lifiRoutes(from: BToken, to: BToken, amountIn: bigint, address: s
   } catch { return []; }
 }
 
-async function relayQuote(from: BToken, to: BToken, amountIn: bigint, address: string, signal: AbortSignal): Promise<RouteRow | null> {
+/** Relay takes these directly. Every other chain that isn't EVM goes through LI.FI. */
+const RELAY_OTHER = new Set([SOLANA, BITCOIN]);
+const relayTakes = (chainId: number, type: VmType) => type === "EVM" || RELAY_OTHER.has(chainId);
+const relayAsk = (from: BToken, to: BToken, amountIn: bigint, user: string, recipient: string): RelayDeposit =>
+  ({ user, recipient, fromChainId: from.chainId, toChainId: to.chainId, fromToken: from.address, toToken: to.address, amountIn });
+/** Relay needs the public key of a "3..." address. Without it those keep LI.FI's routes. */
+const btcKey = async (d: RelayDeposit) => (d.fromChainId === BITCOIN && /^3/.test(d.user) ? ((await bitcoinWalletClient().catch(() => null))?.account as { publicKey?: string } | undefined)?.publicKey : undefined);
+
+async function relayQuote(ask: RelayDeposit, signal: AbortSignal): Promise<RouteRow | null> {
   try {
+    const mixed = RELAY_OTHER.has(ask.fromChainId) || RELAY_OTHER.has(ask.toChainId);
     const r = await fetch("/api/relay/quote/v3", {
       method: "POST", signal,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        user: address,
-        originChainId: from.chainId, destinationChainId: to.chainId,
-        originCurrency: from.address, destinationCurrency: to.address,
-        amount: amountIn.toString(), tradeType: "EXACT_INPUT",
-      }),
+      body: JSON.stringify(relayBody(ask, await btcKey(ask))),
     });
     const d = await r.json();
     const amt = d?.details?.currencyOut?.amount;
     if (!r.ok || typeof amt !== "string") return null;
     // A quote that wouldn't pass the check at send time isn't shown at all (bridgeExec.ts / relaySafety.ts).
-    const req = { fromChainId: from.chainId, toChainId: to.chainId, fromToken: from.address, toToken: to.address, amountIn };
-    if (!(await relayQuoteAllowed(d, req))) return null;
+    if (!(await (mixed ? relayMixedAllowed(d as RelayQuote, ask) : relayQuoteAllowed(d, ask)))) return null;
     return {
       id: "relay", source: "relay", name: "Relay", logo: relayLogo,
       out: BigInt(amt),
       minOut: typeof d?.details?.currencyOut?.minimumAmount === "string" ? BigInt(d.details.currencyOut.minimumAmount) : undefined,
-      secs: typeof d?.details?.timeEstimate === "number" ? d.details.timeEstimate : undefined,
+      // Relay's estimate starts when the deposit has confirmed, which takes Bitcoin a while. LI.FI gives the same route 20 minutes.
+      secs: typeof d?.details?.timeEstimate === "number" ? d.details.timeEstimate + (ask.fromChainId === BITCOIN ? 1200 : 0) : undefined,
       // Relay v3: the user's own origin-chain gas is the top-level originGas; Relay's costs are in fees.*.
       gasUsd: num(d?.originGas?.usd) ?? num(d?.originGas?.amountUsd),
       feesUsd: (() => {
@@ -446,7 +452,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
       const ecoReq: EcoRequest | null = evmPair && fromAddr && toAddr ? { fromChainId: fromToken.chainId, fromToken: fromToken.address, amount: amountIn.toString(), funder: fromAddr, toChainId: toToken.chainId, toToken: toToken.address, recipient: toAddr } : null;
       const [lifi, relay, eco, flowfi] = await Promise.all([
         lifiRoutes(fromToken, toToken, amountIn, fromAddr, toAddr, ctrl.signal),
-        evmPair && fromAddr ? relayQuote(fromToken, toToken, amountIn, fromAddr, ctrl.signal) : Promise.resolve(null),
+        fromAddr && toAddr && relayTakes(fromChain, fromType) && relayTakes(toChain, toType) ? relayQuote(relayAsk(fromToken, toToken, amountIn, fromAddr, toAddr), ctrl.signal) : Promise.resolve(null),
         ecoReq ? ecoQuote(ecoReq, [fromToken, toToken], ctrl.signal) : Promise.resolve(null),
         flowfiRow(fromToken, toToken, amountIn),
       ]);
@@ -471,7 +477,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
       setRoutes(rows);
       setLoadingRoutes(false); setRefreshing(false);
       if (!rows.length) setRouteNote("No route found for this pair and amount.");
-      else if (fromType === "EVM" && toType === "EVM" && !fromAddr) setRouteNote("Connect your wallet to also see Relay and Eco prices.");
+      else if (relayTakes(fromChain, fromType) && relayTakes(toChain, toType) && (!fromAddr || !toAddr)) setRouteNote(`Connect ${fromAddr || toAddr ? "both wallets" : "your wallet"} to also see ${evmPair ? "Relay and Eco prices" : "Relay's price"}.`);
     }, 600);
     return () => { clearTimeout(timer); ctrl.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -509,9 +515,11 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
     // The bell follows it once it has left the wallet, also when this page is left. One line per transfer, under its first transaction.
     let line: string | null = null, followed = false;
     const sends = new Set<string>();
+    let relayId: string | undefined;
     const what = `${shortAmount(formatUnits(amountIn, fromToken.decimals))} ${fromToken.symbol}`;
     const oneChain = fromToken.chainId === toToken.chainId;
     const follow = (u: ExecUpdate) => {
+      if (u.sent && u.hash && relayId && u.follow?.by === "relay") trackRelay(u.hash, fromToken.chainId, fromAddr, relayId);
       if (!u.sent || !u.hash || !address) return;
       line ??= u.hash; followed ||= !!u.follow; sends.add(u.hash);
       noteActivity(address, {
@@ -549,20 +557,16 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
         arrived = await runEco(q, req, provider, address, chains, push);
         setResult({ token: tok, chain: dstChain, amount: out, final: arrived, srcLink, to });
       } else if (sel.source === "relay") {
-        if (!provider || !address) throw new Error("Connect your wallet first.");
+        const ask = relayAsk(fromToken, toToken, amountIn, fromAddr, to);
+        if (fromType === "EVM" && (!provider || !address)) throw new Error("Connect your wallet first.");
         // Fresh quote right before sending; stop if the price got worse than what was shown (0.5% margin).
-        const q = await freshRelayQuote({
-          user: address, originChainId: fromToken.chainId, destinationChainId: toToken.chainId,
-          originCurrency: fromToken.address, destinationCurrency: toToken.address,
-          amount: amountIn.toString(), tradeType: "EXACT_INPUT",
-        });
+        const q = await freshRelayQuote(ask, await btcKey(ask));
+        relayId = q.requestId;
         const out = BigInt(q.details?.currencyOut?.amount ?? "0");
         if (out < (sel.out * 995n) / 1000n) { setStep("error"); setStatus({ text: "Relay's price changed. Review the routes again." }); setTick((t) => t + 1); return; }
-        arrived = await runRelay(
-          q,
-          { fromChainId: fromToken.chainId, toChainId: toToken.chainId, fromToken: fromToken.address, toToken: toToken.address, amountIn },
-          provider, address, chains, push,
-        );
+        if (fromType !== "EVM") arrived = await runRelayFrom(q, ask, chains, push);
+        else if (toType !== "EVM" && !(await relayMixedAllowed(q, ask))) throw new Error("This route isn't available right now, so nothing was sent. Please pick another route.");
+        else arrived = await runRelay(q, ask, provider!, address!, chains, push);
         setResult({ token: tok, chain: dstChain, amount: out, final: arrived, srcLink, to });
       } else {
         const done = await runLifi(sel.raw as Route, provider && address ? { provider, address } : null, chains, push);
@@ -591,7 +595,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
       setAmount(""); setTick((t) => t + 1);
     } catch (e) {
       const m = (e as { shortMessage?: string; message?: string })?.shortMessage ?? (e as Error)?.message ?? "Something went wrong.";
-      if (line && address && sends.size === 1 && /revert/i.test(m)) dropActivity(address, line); // nothing was sent
+      if (line && address && sends.size === 1 && (e instanceof NothingSent || /revert/i.test(m))) dropActivity(address, line); // nothing was sent
       setStep("error");
       setStatus((s) => ({ ...s, text: /reject|denied|cancel/i.test(m) ? "You cancelled in your wallet. Nothing was sent." : m.slice(0, 220) }));
     }
