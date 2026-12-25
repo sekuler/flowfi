@@ -51,6 +51,10 @@ If Circle gives no fee quote, the page offers to keep the balance on the chain i
 
 If Circle's fee changes between the quote and your signature, FlowFi asks you to sign once more with the updated fee. Nothing is sent until you do.
 
+## Deposit into Earn
+
+You can put USDC from your Gateway balance straight into a Morpho vault on Arc with one signature. See [Earn from your Gateway balance](/use/earn-from-another-chain#from-your-gateway-balance).
+
 ## When to use Gateway instead of Bridge
 
 - **Bridge** is best for a one-time move onto Arc.

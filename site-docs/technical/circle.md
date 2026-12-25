@@ -9,6 +9,7 @@ FlowFi uses Circle's products wherever USDC, EURC or cirBTC moves. This page lis
 | CCTP V2 on Sui | [USDC from Sui](/use/bridge#usdc-from-sui) | `src/components/SuiCctpBridge.tsx` |
 | Gateway through Unified Balance Kit | [One balance](/use/gateway) for USDC, EURC and cirBTC across six chains | `src/components/GatewayMainnet.tsx` |
 | CCTP post-mint actions (GenericExecutor, DepositForHandler) | [Earn from another chain](/use/earn-from-another-chain), and [USDC into Gateway](/use/gateway#usdc-from-base-ethereum-arbitrum-or-world-chain) from Base, Ethereum, Arbitrum and World Chain | `src/crossChainEarn.ts`, `src/components/usePostMint.ts` |
+| Gateway post-mint actions (GenericExecutor, DepositForHandler) | [Earn from your Gateway balance](/use/earn-from-another-chain#from-your-gateway-balance) | `src/gatewayEarn.ts` |
 | Facilitator Service (x402) | [Agent API](/developers/agent-api) payments on Arc and Base | `agent-api/server.mjs` |
 | viem adapter for the kits | Lets the kits use the wallet you connected | `src/kitAdapter.ts` |
 
@@ -49,6 +50,15 @@ This uses only Circle's contracts. The burn on the source chain carries hook dat
 Mint and deposit are one transaction, so if the deposit fails, the mint waits and nothing is lost.
 
 Before the user signs, FlowFi simulates the handler call against the real vault or Gateway Wallet on Arc, so a deposit it would refuse is caught before any USDC is burned. The deposit counts as done only when the Arc transaction carries the executor's `Executed` event for that handler. The hook data format was checked against Circle's App Kit and HookDataLib.
+
+## Earn from the Gateway balance
+
+The user signs one Gateway burn intent. It names Circle's GenericExecutor on Arc as both the recipient and the only allowed caller, and carries the same deposit instructions as above. The Forwarding Service submits the Arc transaction: the Gateway Minter mints the USDC, and the handler deposits it into the vault for the user.
+
+- Circle dry-runs the deposit when FlowFi asks for the fee, so a vault that would refuse it has no quote. FlowFi simulates it as well before the signature.
+- The signed intent limits Circle's fee to 20% above the quote.
+- A deposit counts as done when the Arc transaction has the executor's `Executed` event, the handler's `Handled` event and the vault's `Deposit` event with the user as owner and the exact amount.
+- When there is no clear answer, FlowFi sends the same signed intent again, never a new one, and asks `GatewayMinter.isTransferSpecHashUsed` whether Arc has used it.
 
 ## x402 with the Facilitator Service
 

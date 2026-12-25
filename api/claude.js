@@ -46,7 +46,7 @@ function cleanTxs(v) {
 const FEATURES = `Home (a map of the wallet's tokens on every network around Arc: click or drag one to Arc, into a vault or to another network, Robinhood Chain included, and the right screen opens filled in), \
 Bridge (USDC onto Arc from 18 EVM chains and from Sui, and EURC, cirBTC and WETH from the chains Circle supports, all 1:1 over Circle CCTP; or any token from any chain with routes from LI.FI, Relay and Eco compared in one list), \
 Swap (tokens on Arc; Best price compares KyberSwap, De¹, Uniswap and LI.FI, and can split one swap across them; FlowFi charges no fee), \
-Earn (deposit USDC into Morpho vaults by Galaxy, Keyrock and Bitwise or into Aave V4, or EURC into Morpho vaults by Steakhouse and Gauntlet; USDC can also be deposited straight from another chain), \
+Earn (deposit USDC into Morpho vaults by Galaxy, Keyrock and Bitwise or into Aave V4, or EURC into Morpho vaults by Steakhouse and Gauntlet; USDC can also be deposited into a Morpho vault straight from another chain, or from the Gateway balance with one signature), \
 Borrow (USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 Forex), \
 Gateway (one balance for USDC, EURC and cirBTC across Arc, Base, Ethereum, Arbitrum, Avalanche and World Chain, powered by Circle Gateway; it can also send to Solana), \
 Send (to one address, to up to 200 addresses in one transaction, or as a payment request link), \

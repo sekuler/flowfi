@@ -860,7 +860,7 @@ function AppInner() {
             {tab === "print" && <FlowPrint of={printOf} wallet={wallet?.address ?? null} onOpen={setPrintOf} onConnect={() => { setPrintOf(null); askToConnect(); }} onBring={() => goToTab("mainnetbridge")} />}
             {!wallet && !GUEST_TABS.includes(tab) && <NeedsWallet what={tab === "mainnethistory" ? "history" : "dashboard"} onConnect={() => askToConnect(tab)} />}
             {tab === "mainnethistory" && wallet && <TxHistoryMainnet address={wallet.address} />}
-            {tab === "morphomainnet" && <MorphoMainnet browserAddress={wallet?.address} provider={wallet?.provider} onConnect={() => askToConnect()} />}
+            {tab === "morphomainnet" && <MorphoMainnet browserAddress={wallet?.address} provider={wallet?.provider} onConnect={() => askToConnect()} onOpenGateway={() => goToTab("gatewaymainnet")} />}
             {tab === "gatewaymainnet" && <GatewayMainnet browserAddress={wallet?.address} provider={wallet?.provider} onConnect={() => askToConnect()} onOpenNativeBridge={() => { try { sessionStorage.setItem("flowfi-bridge-mode", "cctp"); } catch { /* ignore */ } goToTab("mainnetbridge"); }} />}
             {tab === "dashboardmainnet" && wallet && <DashboardMainnet address={wallet.address} balances={mainnetBalances} onRetry={() => loadMainnetBalances(wallet.address)} provider={wallet.provider} onNavigate={(t) => setTab(t as Tab)} />}
           </Suspense>

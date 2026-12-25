@@ -18,6 +18,11 @@ describe("a deposit from another chain", () => {
   it("finished by hand on Arc it is a deposit too, not a bridge", () => { for (const transfers of [undefined, [{ symbol: "arcUSDC", amount: 99, dir: "in", counterparty: "0x0000000000000000000000000000000000000000" } as Transfer]]) // Gateway, and a vault that sends its shares
       expect(says(tx({ to: EXECUTOR, method: "0x1f6a1eb9", input: "0x1f6a1eb9", transfers }))).toEqual(["Deposit", "Finished a deposit from another chain", "Via Circle"]);
   });
+  it("made by Circle on Arc, all the wallet sees is new shares: named after the vault. Other tokens aren't", () => {
+    const zero = "0x0000000000000000000000000000000000000000", got = (contract: string, counterparty = zero): Partial<Tx> => ({ from: counterparty, to: ME, input: "0x", transfers: [{ symbol: "arcUSDC", amount: 9.9, dir: "in", counterparty, contract }] });
+    expect(says(tx(got("0x8e357432cc12ff425c36432f312968aeb16112af")))).toEqual(["Deposit", "Deposited into Galaxy USDC", "Via Circle"]);
+    expect(says(tx(got("0x1111111111111111111111111111111111111111")))[0]).toBe("Receive"); expect(says(tx(got("0x8E357432CC12ff425c36432F312968aEb16112AF", CIRCLE)))[0]).toBe("Receive");
+  });
   it("leaves the bridge as it was", () => {
     expect(says(tx({ to: "0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d", chain: "base", app: "Circle CCTP", op: "send", transfers: [out(100)] }))[0]).toBe("Bridge");
     expect(metaFor(tx({ to: "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64", method: "0x57ecfd28", input: "0x57ecfd28" }), ME, null).label).toBe("Bridge");

@@ -16,6 +16,7 @@ import {
 } from "./morpho";
 import AaveForexBorrow, { fetchForexSummary } from "./AaveForexBorrow";
 import CrossChainEarnDeposit from "./CrossChainEarnDeposit";
+import GatewayEarnDeposit, { readGatewayEarn } from "./GatewayEarnDeposit";
 import { crossChainEarnReady } from "../crossChainEarn";
 import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 
@@ -92,7 +93,7 @@ async function switchToArc(provider: EIP1193Provider) {
 /** Opened from the map on Home: only Earn, for one asset, with the amount and the network it comes from (null = Arc) filled in, on the page of the vault the user chose there. */
 export interface EarnStart { action: "deposit" | "withdraw"; asset: "USDC" | "EURC"; chain: string | null; amount: string; vault: string }
 
-export default function MorphoMainnet({ browserAddress, provider, onConnect, start: opened, onMove }: { browserAddress?: string; provider?: EIP1193Provider; onConnect?: () => void; start?: EarnStart; onMove?: OnMove }) {
+export default function MorphoMainnet({ browserAddress, provider, onConnect, start: opened, onMove, onOpenGateway }: { browserAddress?: string; provider?: EIP1193Provider; onConnect?: () => void; start?: EarnStart; onMove?: OnMove; onOpenGateway?: () => void }) {
   useTxFeature("earn-borrow");
   const owner = browserAddress && provider ? (browserAddress as `0x${string}`) : undefined;
 
@@ -115,7 +116,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
 
   const [vaultKey, setVaultKey] = useState<string>((VAULTS.find((v) => v.key === opened?.vault) ?? VAULTS[0]).key);
   const [earnAction, setEarnAction] = useState<EarnAction>(opened?.action ?? "deposit");
-  const [depositFrom, setDepositFrom] = useState<"arc" | "chain">(opened?.chain ? "chain" : "arc");
+  const [depositFrom, setDepositFrom] = useState<"arc" | "chain" | "gateway">(opened?.chain ? "chain" : "arc");
   const [borrowAction, setBorrowAction] = useState<BorrowAction>("collateral");
   const [amount, setAmount] = useState(opened && !opened.chain ? opened.amount : "");
   const [step, setStep] = useState<"idle" | "sending" | "done" | "error">("idle");
@@ -140,11 +141,12 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
   // Aave V4 Forex (EURC collateral -> USDC loan) has its own page.
   const [forexOpen, setForexOpen] = useState(false);
   // From the bell: the vault that a deposit from another chain is on its way to.
-  useOpened(opened ? null : "morphomainnet", (address) => {
+  useOpened(opened ? null : "morphomainnet", (part) => {
+    const [address, from] = part.split(":"); // "0x…" or "0x…:gateway"
     const v = VAULTS.find((x) => x.address.toLowerCase() === address.toLowerCase());
     if (!v) return;
     setMode("earn"); setBorrowOpen(false); setForexOpen(false);
-    setEarnAsset(v.asset); setVaultKey(v.key); setEarnAction("deposit"); setDepositFrom("chain"); setPanelOpen(true);
+    setEarnAsset(v.asset); setVaultKey(v.key); setEarnAction("deposit"); setDepositFrom(from === "gateway" ? "gateway" : "chain"); setPanelOpen(true);
   });
   const [forex, setForex] = useState<{ available: number; rate: number; cf: number } | null>(null);
   type MktSummary = { apy: number; available: bigint; util: number };
@@ -593,6 +595,8 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
     : u6(vaults[b.key]?.tvl ?? 0n) - u6(vaults[a.key]?.tvl ?? 0n)));
   const openVault = (k: string, action: EarnAction = opened?.action ?? "deposit") => {
     setVaultKey(k); setEarnAction(action); reset(); setPanelOpen(true);
+    // A deposit from the Gateway balance that isn't finished: open where it is shown.
+    if (owner && !opened && action === "deposit" && readGatewayEarn(owner)?.vault.toLowerCase() === VAULTS.find((v) => v.key === k)?.address.toLowerCase()) setDepositFrom("gateway");
     if (opened && opened.action === action && !opened.chain) setAmount(opened.amount);
     try { (opened ? document.querySelector("[data-move-sheet]") : window)?.scrollTo({ top: 0 }); } catch { /* fine */ }
   };
@@ -980,8 +984,10 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
           {segmented([{ k: "deposit", t: "Deposit" }, { k: "withdraw", t: "Withdraw" }], earnAction, setEarnAction, "Deposit or withdraw")}
           {!vs.assetOk && <p style={{ margin: 0, fontSize: 12, color: "#B91C1C" }}>This vault didn't pass FlowFi's safety check, so deposits are paused. Withdrawals still work.</p>}
           {withdrawLimited && earnAction === "withdraw" && <p style={{ margin: 0, fontSize: 12, color: "#B45309" }}>The vault's funds are mostly lent out right now, so only part of your deposit can be withdrawn at once.</p>}
-          {xChain && segmented([{ k: "arc", t: "From Arc" }, { k: "chain", t: "From another chain" }], depositFrom, setDepositFrom, "Deposit from")}
-          {xChain && depositFrom === "chain" ? (
+          {xChain && segmented([{ k: "arc", t: "From Arc" }, { k: "chain", t: "From another chain" }, ...(opened ? [] : [{ k: "gateway" as const, t: "From Gateway" }])], depositFrom, setDepositFrom, "Deposit from")}
+          {xChain && depositFrom === "gateway" ? (
+            <GatewayEarnDeposit key={`${owner}-${vault.address}`} owner={owner} provider={provider!} vault={vault.address as `0x${string}`} vaultName={vault.name} onDone={() => setTick((t) => t + 1)} onOpenGateway={onOpenGateway} />
+          ) : xChain && depositFrom === "chain" ? (
             <CrossChainEarnDeposit key={`${owner}-${vault.address}`} owner={owner} provider={provider!} vault={vault.address as `0x${string}`} vaultName={vault.name} onDone={() => setTick((t) => t + 1)} prefill={opened?.chain ? { chain: opened.chain, amount: opened.amount } : undefined} onMove={onMove} />
           ) : (<>
           {amountBox()}
@@ -995,7 +1001,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
           </>)}
         </>)}
         {!isAave && <div style={{ display: "flex", justifyContent: "center" }}>{createElement("powered-by-morpho", { theme: "light" })}</div>}
-        <p style={{ margin: 0, fontSize: 11.5, color: MUTED, textAlign: "center", lineHeight: 1.5 }}>Non-custodial: your funds go from your wallet straight to the {isAave ? "Aave market" : "vault"}. FlowFi never holds them.</p>
+        <p style={{ margin: 0, fontSize: 11.5, color: MUTED, textAlign: "center", lineHeight: 1.5 }}>Non-custodial: your funds go from your {xChain && depositFrom === "gateway" ? "Gateway balance" : "wallet"} straight to the {isAave ? "Aave market" : "vault"}. FlowFi never holds them.</p>
       </section>
     );
 

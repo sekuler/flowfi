@@ -25,7 +25,7 @@ Each option has its own page with the current rate after vault fees, its history
 
 Before every deposit, FlowFi checks onchain that the vault's underlying asset is the token you are depositing. If it ever doesn't match, the deposit is blocked.
 
-You can also deposit USDC straight from another chain. See [Earn from another chain](/use/earn-from-another-chain).
+You can also deposit USDC into a Morpho vault straight [from another chain](/use/earn-from-another-chain), or [from your Gateway balance](/use/earn-from-another-chain#from-your-gateway-balance) with one signature.
 
 ## Withdraw
 

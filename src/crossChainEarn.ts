@@ -60,10 +60,14 @@ export const intoGateway = (user: `0x${string}`): ArcAction =>
   ({ target: GATEWAY_WALLET, call: encodeFunctionData({ abi: GATEWAY_ABI, functionName: "depositFor", args: [ARC_USDC, user, 0n] }), at: 68n });
 const handlerData = (a: ArcAction) => encodeAbiParameters(parseAbiParameters("address,address,bytes,uint256[]"), [a.target, a.target, a.call, [a.at]]);
 
-/** Hook data for one deposit. */
-export function buildHook(user: `0x${string}`, action: ArcAction): Hex {
+/** The instructions for Circle's executor alone. A transfer out of a Gateway balance carries only these (gatewayEarn.ts). */
+export function executorHook(user: `0x${string}`, action: ArcAction): Hex {
   const payload = encodeAbiParameters(parseAbiParameters("uint8,bytes32,address,bytes"), [1, pad(user), DEPOSIT_FOR_HANDLER, handlerData(action)]);
-  const hook = concat([frame("cctp-forward", 1, 0), frame("circle-generic-executor", 1, size(payload)), payload]);
+  return concat([frame("circle-generic-executor", 1, size(payload)), payload]);
+}
+/** Hook data for one deposit over CCTP. */
+export function buildHook(user: `0x${string}`, action: ArcAction): Hex {
+  const hook = concat([frame("cctp-forward", 1, 0), executorHook(user, action)]);
   if (size(hook) > 1024) throw new Error("Hook data too large.");
   return hook;
 }

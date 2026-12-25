@@ -13,6 +13,8 @@ export interface Transfer {
   amount: number;
   dir: "in" | "out";
   counterparty: string;
+  /** The token's address. Arc rows only. */
+  contract?: string;
 }
 
 export interface Tx {
@@ -79,6 +81,13 @@ const METHOD_META: Record<string, { label: string; color: string }> = {
 const DEPOSIT_FROM_ELSEWHERE = "0x71f54f818671cd0d7ea140da213e5c8b5c92a408";
 /** The user finished such a deposit on Arc by hand: execute(bytes,bytes) on Circle's GenericExecutor. */
 const finishedDeposit = (tx: Tx) => !tx.chain && tx.method === "0x1f6a1eb9" && (tx.to ?? "").toLowerCase() === "0xfa7be2f04f3ad4ca969260729c6d45b5625984a7";
+
+/** Circle made the deposit on Arc for the user (from another chain, or from the Gateway balance): all the wallet sees is new vault shares. */
+function depositedByCircle(tx: Tx) {
+  const [t, ...more] = tx.transfers ?? [];
+  if (tx.chain || !t || more.length || t.dir !== "in" || !/^0x0{40}$/.test(t.counterparty ?? "")) return undefined;
+  return VAULTS.find((v) => v.kind === "morpho" && v.address.toLowerCase() === t.contract?.toLowerCase());
+}
 
 export const TYPE_ICON: Record<string, ReactNode> = {
   Send: <ArrowUpRight size={12} />,
@@ -243,6 +252,7 @@ export function metaFor(tx: Tx, me: string, diamond: string | null) {
   if (finishedDeposit(tx)) return { label: "Deposit", color: "#0B7A53" };
   const pa = protocolAction(tx);
   if (pa) return pa.kind === "Earn" ? { label: "Earn", color: "#0B7A53" } : { label: "Borrow", color: "#C2410C" };
+  if (depositedByCircle(tx)) return { label: "Deposit", color: "#0B7A53" };
   if (tx.transfers?.length && !BRIDGE_METHODS.includes(tx.method)) {
     const { ins, outs } = summarize(tx);
     if (ins.length && outs.length) return { label: "Swap", color: "#7C3AED" };
@@ -311,6 +321,8 @@ export function describeTx(tx: Tx, me: string, network: "testnet" | "mainnet", d
   const domainNames = network === "mainnet" ? DOMAIN_NAMES_MAINNET : DOMAIN_NAMES;
   const pa = protocolAction(tx);
   if (pa) return pa.text;
+  const into = depositedByCircle(tx);
+  if (into) return <>Deposited into {into.name}</>;
 
   // Token movements from the explorer describe what actually happened (swaps, incoming tokens, bridge mints).
   if (tx.transfers?.length) {
@@ -468,7 +480,7 @@ export function counterpartOf(tx: Tx, me: string): string {
     if (outs.length && outs[0].counterparty) return `To ${nice(outs[0].counterparty)}`;
     return tx.to ? `To ${nice(tx.to)}` : "—";
   }
-  if (finishedDeposit(tx)) return "Via Circle";
+  if (finishedDeposit(tx) || depositedByCircle(tx)) return "Via Circle";
   const v = VAULTS.find((x) => x.address.toLowerCase() === (tx.to ?? "").toLowerCase());
   if (v) return v.name;
   if ((tx.to ?? "").toLowerCase() === MORPHO_BLUE.toLowerCase()) return "Morpho";
@@ -572,7 +584,7 @@ export async function fetchActivity(address: string, network: "testnet" | "mainn
     try { amount = Number(BigInt(t.value)) / 10 ** Number(t.tokenDecimal); } catch { continue; }
     if (!sentByMe.has(t.hash) && isSuspiciousTransfer(t, amount)) continue;
     const dir: "in" | "out" = to === me ? "in" : "out";
-    const transfer: Transfer = { symbol: t.tokenSymbol, amount, dir, counterparty: dir === "in" ? t.from : t.to };
+    const transfer: Transfer = { symbol: t.tokenSymbol, amount, dir, counterparty: dir === "in" ? t.from : t.to, contract: t.contractAddress };
     let tx = items.get(t.hash);
     if (!tx) {
       tx = {

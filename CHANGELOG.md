@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Gateway: for USDC from Base, Ethereum, Arbitrum and World Chain the user picks where the balance is kept. On the chain itself (the default) it takes about 20 minutes. On Arc it takes under a minute: the USDC is burned on that chain, and Circle mints it on Arc and deposits it into Gateway in the same transaction (CCTP post-mint action, only Circle's contracts). Circle's fee is on top and shown before signing. An unfinished deposit is picked up when the page is opened again, and can be finished on Arc by hand.
+- Earn: USDC goes from the Gateway balance straight into a Morpho vault with one signature and no network fee ("From Gateway"). The user picks which chain's balance it comes from, and sees Circle's fee first. An unclear answer never leads to a second deposit: the same signed one is handed over again, and Arc uses each only once.
+- History names a vault deposit that Circle made on Arc for the user, instead of showing it as received vault shares.
 - Gateway: Send works within one chain too, for example from the balance on Base to an address on Base.
 
 ### Changed

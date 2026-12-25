@@ -32,7 +32,22 @@ sequenceDiagram
 
 The mint and the deposit happen in a single transaction on Arc. If the deposit can't go through, the mint doesn't either, and the transfer waits, already signed by Circle, until it is completed.
 
-## If something goes wrong
+## From your Gateway balance
+
+If you already have USDC in your [Gateway balance](/use/gateway), you can deposit it into a Morpho vault with one signature. There is no transaction to send and no network fee to pay.
+
+1. Open **Earn & Borrow** and pick a USDC Morpho vault.
+2. Under **Deposit from**, choose **From Gateway**, then the chain your balance is on.
+3. Enter the amount. Circle's fee is taken from the same balance, on top of the amount. A balance on Ethereum costs more to use than one on the other chains, so compare before you choose.
+4. Sign. Circle mints the USDC on Arc and deposits it into the vault in the same transaction, usually in under a minute. The vault shares go straight to your wallet.
+
+What you sign names the vault, the amount and the most Circle can charge. FlowFi shows the deposit as done only after it has seen your vault shares in the Arc transaction.
+
+If Circle can't complete the deposit, nothing goes into the vault. Circle's approval for it runs out after 10 minutes, and the USDC is then back in your Gateway balance. If the connection drops, FlowFi keeps the deposit you signed and checks it again when you come back. It never asks you to sign the same deposit twice, and Arc accepts each signed deposit only once.
+
+This needs a normal wallet. Gateway doesn't take signatures from smart contract wallets here.
+
+## If a deposit from another chain gets stuck
 
 Your USDC is never lost in between. If Circle can't finish the deposit right away, the transfer is saved. Come back to the same vault page and finish it on Arc from your wallet. FlowFi shows the status of any unfinished transfer when you open the page.
 

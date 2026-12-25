@@ -17,6 +17,7 @@ Every transaction is signed in your own wallet. FlowFi never takes custody of yo
 | Borrow | Every borrow, repayment and collateral withdrawal is simulated. New borrows and collateral withdrawals are capped at 70% LTV, well below the 86% liquidation threshold |
 | Earn | Each vault's underlying asset is verified onchain (`asset()`) before every deposit. Morpho market parameters were verified onchain (`idToMarketParams`) |
 | Earn from another chain | The deposit is simulated against the real vault on Arc before any USDC is burned on the source chain |
+| Earn from the Gateway balance | The deposit is simulated before the signature, the signature limits the fee, and it is shown as done only when the vault shares are in the Arc transaction |
 | Bridge | An interrupted transfer resumes safely. `MessageTransmitterV2.usedNonces` is checked before any manual mint, so a transfer can't be minted twice |
 | Agent API | Every swap is dry-run onchain before it is returned. See the [Agent API threat model](/technical/agent-api-security) |
 | Approvals | FlowFi asks for exact-amount approvals, never unlimited ones |
