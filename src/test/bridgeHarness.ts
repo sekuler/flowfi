@@ -1,5 +1,6 @@
 // Shared parts for the tests of the Circle screens (USDC, EURC/cirBTC/WETH and Sui bridges, Gateway, Earn from another
 // chain): the real React screen in a fake browser, with the wallet, every chain and Circle's API faked. No money, no network.
+import type { Activity } from "../activity";
 import { act, createElement, type ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
@@ -52,7 +53,7 @@ export async function close() { if (root) { await act(async () => root!.unmount(
 /** Lets the fake clock run, with everything that happens in between. */
 export const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 export const text = () => box.textContent ?? "";
-const buttons = () => [...box.querySelectorAll("button")];
+const buttons = () => [...document.querySelectorAll("button")]; // pickers open outside the page (OnTop.tsx)
 export function button(label: string | RegExp) {
   const b = buttons().find((x) => typeof label === "string" ? x.textContent!.trim() === label : label.test(x.textContent!.trim()));
   if (!b) throw new Error(`No button ${label}. On screen: ${buttons().map((x) => x.textContent!.trim()).join(" | ")}`);
@@ -77,4 +78,7 @@ export async function pick(selector: string, value: string) {
   const el = box.querySelector(selector) as HTMLSelectElement;
   await act(async () => { el.value = value; el.dispatchEvent(new Event("change", { bubbles: true })); }); await wait(0);
 }
-export const saved = () => Object.fromEntries(Object.keys(localStorage).map((k) => [k, localStorage.getItem(k)!]));
+const BELL = "flowfi-activity-";
+export const saved = () => Object.fromEntries(Object.keys(localStorage).filter((k) => !k.startsWith(BELL)).map((k) => [k, localStorage.getItem(k)!]));
+/** What the bell lists for a wallet. */
+export const bell = (owner: string = ME) => JSON.parse(localStorage.getItem(BELL + owner.toLowerCase()) ?? "[]") as Activity[];

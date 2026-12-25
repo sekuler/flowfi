@@ -11,6 +11,7 @@ import { BridgeKit } from "@circle-fin/bridge-kit";
 import { createKitAdapter } from "../kitAdapter";
 import { isUserRejection, friendlyTxError } from "./UnconfirmedTx";
 import { minedTx, pendingStore, TxReplaced, UNFINISHED_ELSEWHERE } from "../pendingTransfer";
+import { arriveActivity, dropActivity, hasArrived, noteActivity, renameActivity, shortAmount, useArrived } from "../activity";
 import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 
 // Native EURC, cirBTC and WETH into Arc Mainnet via Circle's "CCTP for non-USDC" (CrossChainTokenService).
@@ -137,16 +138,43 @@ export default function NativeEurcBridge({ address, provider, prefill, onMove }:
   const src = SOURCES[pendingSrc ?? srcIdx];
   const busy = step === "approving" || step === "quoting" || step === "sending" || step === "delivering";
   const unfinished = step === "error" && !!txHash;
+  // It arrived while this page said "unfinished".
+  const landed = useArrived(address, unfinished ? txHash : null);
+  useEffect(() => {
+    if (!landed) return;
+    pendingFor(address).clear();
+    setError(null); setStep("done");
+  }, [landed]); // eslint-disable-line react-hooks/exhaustive-deps
   const [maybeSent, setMaybeSent] = useState(false);
 
   function savePending(hash: string, idx: number, amt: string) {
+    const before = pendingFor(address).read()?.hash;
     pendingFor(address).save({ hash, srcIdx: idx, address, amount: amt, token: tokenKey });
+    if (before && before !== hash) renameActivity(address, before, hash);
+    noteSent(hash, idx, amt, tokenKey);
   }
-  function clearPending() { pendingFor(address).clear(); }
+  /** `arrived`: the token is on Arc. Without it nothing was sent, or the user put the transfer aside. */
+  function clearPending(arrived = false, arcHash?: string) {
+    const hash = pendingFor(address).read()?.hash;
+    pendingFor(address).clear();
+    if (hash && arrived) arriveActivity(address, hash, arcHash && `https://arc.etherscan.io/tx/${arcHash}`);
+    else if (hash) dropActivity(address, hash);
+  }
+  // The bell follows it from here, also when this page is left.
+  function noteSent(hash: string, idx: number, amt: string, key: TokenKey) {
+    const s = SOURCES[idx], url = s.chain.blockExplorers?.default.url, { symbol } = TOKENS[key];
+    noteActivity(address, {
+      id: hash, kind: "transfer", title: `${shortAmount(amt)} ${symbol}`, symbol, from: s.name, to: "Arc", via: "Circle CCTP",
+      about: fast ? "10–20 sec" : s.stdWait.replace("~", "about "), src: url && `${url.replace(/\/+$/, "")}/tx/${hash}`,
+      follow: { by: "circle", domain: s.domain, tx: hash }, open: { tab: "mainnetbridge", part: "eurc" },
+    });
+  }
 
   useEffect(() => {
     const p = pendingFor(address).read();
     if (!p?.hash || typeof p.srcIdx !== "number" || !SOURCES[p.srcIdx]) return;
+    if (hasArrived(address, p.hash)) { pendingFor(address).clear(); return; } // finished while this page was closed
+    noteSent(p.hash, p.srcIdx, p.amount ?? "", p.token && TOKENS[p.token] ? p.token : "eurc");
     setTxHash(p.hash); setPendingSrc(p.srcIdx); setSrcIdx(p.srcIdx); setAmount(p.amount ?? "");
     if (p.token && TOKENS[p.token]) setTokenKey(p.token);
     setStep("error");
@@ -301,7 +329,7 @@ export default function NativeEurcBridge({ address, provider, prefill, onMove }:
       const out = await waitDelivered(landed, s, q.fast ? 5 : s.stdMaxMin);
       if (out.fwd) setMintHash(out.fwd);
       if (!out.delivered) throw new Error(`Circle hasn't delivered on Arc yet. Your ${tok.symbol} was sent, so don't send again. Use Resume to check again.`);
-      clearPending(); setStep("done");
+      clearPending(true, out.fwd); setStep("done");
     } catch (e: unknown) {
       setError(friendlyTxError(e, "Something went wrong."));
       setStep("error");
@@ -345,7 +373,7 @@ export default function NativeEurcBridge({ address, provider, prefill, onMove }:
     }
 
     if (result.state === "success") {
-      clearPending(); setStep("done");
+      clearPending(true); setStep("done");
       return;
     }
     if (sent) throw new Error(`Your ${tok.symbol} was sent, but delivery on Arc isn't confirmed yet. Don't send again. Use Resume to check again.`);
@@ -368,7 +396,7 @@ export default function NativeEurcBridge({ address, provider, prefill, onMove }:
       setStep("delivering");
       const out = await waitDelivered(txHash, s, 1);
       if (out.fwd) setMintHash(out.fwd);
-      if (out.delivered) { clearPending(); setStep("done"); return; }
+      if (out.delivered) { clearPending(true, out.fwd); setStep("done"); return; }
       if (!out.message || !out.attestation) throw new Error("Circle is still confirming this transfer. Try Resume again in a few minutes.");
       await switchTo(provider, arcMainnet);
       const arcWc = createWalletClient({ account: address as `0x${string}`, chain: arcMainnet, transport: custom(provider) });
@@ -381,7 +409,7 @@ export default function NativeEurcBridge({ address, provider, prefill, onMove }:
       const mintNonce = `0x${(out.message as string).slice(26, 90)}` as `0x${string}`;
       const mintUsed = await arcPc.readContract({ address: ARC_MESSAGE_TRANSMITTER_V2, abi: USED_NONCES_ABI, functionName: "usedNonces", args: [mintNonce] });
       if (Number(mintUsed) === 0) throw new Error("We couldn't confirm the mint on Arc yet. Use Resume to check again.");
-      clearPending(); setStep("done");
+      clearPending(true, h); setStep("done");
     } catch (e: unknown) {
       setError(friendlyTxError(e, "Something went wrong."));
       setStep("error");

@@ -1,13 +1,14 @@
 import { useState } from "react";
+import { EURC_LOGO, USDC_LOGO } from "./tokenLogos";
 
-// Real official token logos, hosted on Circle's own documentation site.
+// Token logos. USDC, EURC, cirBTC and WETH are FlowFi's own copies of the official marks (the same ones the map, the
+// Dashboard and Gateway show), so they never depend on another site. USYC still comes from Circle's documentation site.
 export const TOKEN_LOGO: Record<string, string> = {
-  USDC: "https://mintcdn.com/circle-167b8d39/K2XWSLhaeRomzNa1/images/assets/USDC_Token.svg?fit=max&auto=format&n=K2XWSLhaeRomzNa1&q=85&s=c89754c1e0dd17b3e1e1b0f32e256c9a",
-  EURC: "https://mintcdn.com/circle-167b8d39/K2XWSLhaeRomzNa1/images/assets/EURC_Token.svg?fit=max&auto=format&n=K2XWSLhaeRomzNa1&q=85&s=aae9cb36a2c95fb27b5b6ace4bfd2b3c",
+  USDC: USDC_LOGO,
+  EURC: EURC_LOGO,
+  CIRBTC: "/logos/cirbtc.svg",
+  WETH: "/logos/ethereum.svg",
   USYC: "https://mintcdn.com/circle-167b8d39/aiB-bUrkHkvhZQyE/images/assets/USYC_Token.png?fit=max&auto=format&n=aiB-bUrkHkvhZQyE&q=85&s=bcff561a269ee14bdc298ea324250f8f",
-  CIRBTC: "https://mintcdn.com/circle-167b8d39/VmGNa1qFYaZh1eRy/images/assets/cirBTC_Token.svg?fit=max&auto=format&n=VmGNa1qFYaZh1eRy&q=85&s=bd0b164706c925a022fc620e9088a7e1",
-  // WETH: the Ethereum logo from DefiLlama's chain-icon CDN, the same source the bridge uses for chain logos.
-  WETH: "https://icons.llamao.fi/icons/chains/rsz_ethereum.jpg",
   // Trending on Arc tokens: the logos their teams set on DexScreener.
   ARGUS: "https://cdn.dexscreener.com/cms/images/0lkViejHOEfB3StE",
   AF: "https://cdn.dexscreener.com/cms/images/LqcwsWhiWSmC1ZEr",
@@ -18,16 +19,17 @@ export const TOKEN_LOGO: Record<string, string> = {
 
 const TOKEN_FALLBACK: Record<string, { letter: string; color: string }> = {
   USDC: { letter: "$", color: "#2775CA" },
-  EURC: { letter: "€", color: "#22C55E" },
+  EURC: { letter: "€", color: "#2775CA" },
   USYC: { letter: "Y", color: "#F59E0B" },
   CIRBTC: { letter: "₿", color: "#C2410C" },
   WETH: { letter: "Ξ", color: "#627EEA" },
 };
 
-export function TokenIcon({ symbol, size = 32 }: { symbol: string; size?: number }) {
+/** `src`: a picture for a token that has none above. */
+export function TokenIcon({ symbol, size = 32, src }: { symbol: string; size?: number; src?: string }) {
   const [imgFailed, setImgFailed] = useState(false);
   const key = symbol.toUpperCase();
-  const logo = TOKEN_LOGO[key];
+  const logo = TOKEN_LOGO[key] ?? src;
   const fallback = TOKEN_FALLBACK[key] ?? { letter: symbol.charAt(0), color: "#6D5EF7" };
 
   if (logo && !imgFailed) {

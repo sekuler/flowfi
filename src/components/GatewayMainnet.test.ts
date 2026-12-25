@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Gateway: what is handed to Circle's Unified Balance Kit, and that an unclear answer never invites a second transfer.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FakeWallet, ME, OTHER, REJECTED, button, click, close, hasButton, inputValue, json, open, saved, text, type, wait } from "../test/bridgeHarness";
+import { bell, FakeWallet, ME, OTHER, REJECTED, button, click, close, hasButton, inputValue, json, open, saved, text, type, wait } from "../test/bridgeHarness";
 
 const k = vi.hoisted(() => ({ deposits: [] as Record<string, any>[], spends: [] as Record<string, any>[], deposit: null as null | (() => Promise<object>), spend: null as null | (() => Promise<object>), walletBal: 50_000000n }));
 vi.mock("viem", async (orig) => ({ ...(await orig<typeof import("viem")>()), createPublicClient: () => ({ readContract: async () => k.walletBal }) }));
@@ -40,7 +40,8 @@ describe("deposit", () => {
   });
   it("shows as arrived once Gateway credits it", async () => {
     await screen(); await chain("Arc"); await type("5"); await click("Deposit 5 USDC"); expect(Object.keys(saved())).toEqual([`flowfi-gw-arriving-${ME}`]);
-    w.gateway[26] = "105"; await wait(3100); expect(text()).toContain("5 USDC is now in your Gateway balance."); expect(saved()).toEqual({});
+    expect(bell()).toMatchObject([{ title: "5 USDC", from: "Arc", to: "your Gateway balance", stage: "sent", follow: { by: "gateway-in", token: "USDC", domain: 26, want: 104.95 } }]);
+    w.gateway[26] = "105"; await wait(3100); expect(text()).toContain("5 USDC is now in your Gateway balance."); expect(saved()).toEqual({}); expect(bell()[0].stage).toBe("arrived");
   });
   it("cancelled: said plainly. No answer: check first", async () => {
     k.deposit = async () => { throw REJECTED; }; await screen(); await type("5"); await click(/^Deposit 5/); expect(text()).toContain("Transaction cancelled.");

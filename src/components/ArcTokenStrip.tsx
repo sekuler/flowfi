@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
+import { TOKEN_LOGO } from "./TokenIcon";
 
 export interface ArcToken { address: string; symbol: string; logoURI?: string; }
 
 // Tokens that exist on Arc, from LI.FI's public token list (the app already talks to li.quest).
 // Looked up once per chain and cached. This is a list of what's available on Arc, not a popularity ranking.
 const cache = new Map<number, Promise<ArcToken[]>>();
-// Official logos for tokens where LI.FI's list shows a generic icon (cirBTC: Circle's own logo).
+// Circle's tokens with FlowFi's own copies of their logos, like everywhere else in the app.
 const LOGO_OVERRIDE: Record<string, string> = {
-  "0x171a4217b86a807a64eb94757db6849fb4bdbaa0": "/logos/cirbtc.svg",
+  "0x3600000000000000000000000000000000000000": TOKEN_LOGO.USDC,
+  "0xbef5f6d51cb62b58e6a8f77868681825c6fe21c1": TOKEN_LOGO.EURC,
+  "0x171a4217b86a807a64eb94757db6849fb4bdbaa0": TOKEN_LOGO.CIRBTC,
 };
 function loadArcTokens(chainId: number): Promise<ArcToken[]> {
   let p = cache.get(chainId);

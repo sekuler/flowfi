@@ -20,6 +20,12 @@ export function money(n: number, digits = 2) {
   return n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
+/** "12:40", or "Dec 24, 12:40" when it wasn't today. */
+export function clockTime(at: number, now = Date.now()) {
+  const d = new Date(at), today = d.toDateString() === new Date(now).toDateString();
+  return d.toLocaleString("en-US", { ...(today ? {} : { month: "short", day: "numeric" }), hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+}
+
 /** "A", "A and B", "A, B and C" */
 export const listOf = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
@@ -81,6 +87,7 @@ function todayKey() {
 const NO_PRICES: Prices = { btc: null, eur: null, usyc: null, eth: null, tokens: {} };
 /** Wait before asking again for a number that didn't arrive: 20 s, 40 s, 80 s, 160 s, then every 5 minutes. */
 export const retryDelay = (tries: number) => Math.min(300_000, 20_000 * 2 ** tries);
+const OTHER_TRIES = 3;
 const OTHER_WAIT_MS = 4000; // the total waits this long for the other chains, so it doesn't jump right after appearing
 
 /** Prices of the tokens in "Trending on Arc" (DexScreener), asked for only when the wallet holds one of them. */
@@ -124,6 +131,7 @@ export function usePortfolio(address: string, balances: MainnetBalances) {
 
   // The other chains come from Zerion and can take a few seconds. Without them the total still shows, and says what's missing.
   const [other, setOther] = useState<{ of: string; data: OtherChains | null; waited: boolean } | null>(null);
+  const [otherTry, setOtherTry] = useState(0);
   useEffect(() => {
     if (!address) return;
     let cancelled = false;
@@ -134,9 +142,15 @@ export function usePortfolio(address: string, balances: MainnetBalances) {
     });
     return () => { cancelled = true; clearTimeout(waited); };
     // Its own counter and not `retry`: the automatic retries of a missing Arc number must not spend Zerion's daily allowance.
-  }, [address, askedAgain]);
+  }, [address, askedAgain, otherTry]);
   const otherHere = other?.of === address ? other : null;
   const otherChains = otherHere?.data ?? null;
+  // No answer, or only the last known one: asked again after 1, 2 and 4 minutes, then left to Try again.
+  const otherOld = !!otherHere && !otherHere.waited && (!otherChains || otherChains.asOf !== undefined);
+  useEffect(() => {
+    if (!otherOld || otherTry >= OTHER_TRIES) return;
+    return afterWhileVisible(() => setOtherTry((n) => n + 1), 60_000 * 2 ** otherTry);
+  }, [otherOld, otherTry]);
   const otherLoading = !otherHere || otherHere.waited;
 
   const walletRead = balances.usdc !== null || !!balances.failed;
@@ -236,6 +250,6 @@ export function usePortfolio(address: string, balances: MainnetBalances) {
     /** What to name as missing from the total. `unknown` alone is what couldn't be read on Arc and in Gateway. */
     missing: settled && !otherLoading && !otherChains ? [...unknown, "other chains"] : unknown,
     gross, debt: v.debt, cirbtcAmt, eurcAmt, holdings, distribution, top, topPct, chartPoints, hasChart, change,
-    settled, unknown, retry: () => { setRetry((n) => n + 1); setAskedAgain((n) => n + 1); },
+    settled, unknown, retry: () => { setRetry((n) => n + 1); setAskedAgain((n) => n + 1); setOtherTry(0); },
   };
 }

@@ -60,7 +60,7 @@ export default function OnboardingModal({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
-        <h2 style={{ fontSize: 19, fontWeight: 800, color: "#111827", textAlign: "center", margin: "0 0 10px" }}>{current.title}</h2>
+        <h2 className="flowfi-display" style={{ fontSize: 20, fontWeight: 700, color: "#111827", textAlign: "center", margin: "0 0 10px" }}>{current.title}</h2>
         <p style={{ fontSize: 13.5, color: "#4B5563", textAlign: "center", lineHeight: 1.6, margin: "0 0 22px" }}>{current.body}</p>
 
         <div style={{ display: "flex", justifyContent: "center", gap: 6, marginBottom: 22 }}>

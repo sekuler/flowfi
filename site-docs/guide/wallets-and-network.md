@@ -12,6 +12,10 @@
 
 When a wallet connects, FlowFi checks whether the address has an EIP-7702 delegation to an unknown contract and warns you before you continue. It is a simple check for a common phishing setup. It cannot catch every possible problem, so keep reviewing what you sign.
 
+## On your phone
+
+Open [flowfi.finance](https://www.flowfi.finance) in your phone's browser and add it to the home screen: **Share → Add to Home Screen** in Safari, or **⋮ → Add to Home screen** in Chrome. FlowFi then opens from its own icon like an app. Connect your mobile wallet with WalletConnect.
+
 ## Arc Mainnet
 
 | | |

@@ -5,10 +5,13 @@ import { ArrowDown, ArrowLeftRight, Check, ChevronDown, ChevronRight, Clock, Fue
 import { useIsMobile } from "../useIsMobile";
 import { TOKEN_LOGO } from "./TokenIcon";
 import FlowFiMark from "./FlowFiMark";
+import OnTop from "./OnTop";
 import type { Route } from "@lifi/sdk";
 import { runLifi, runRelay, freshRelayQuote, runEco, freshEcoQuote, ecoBody, estimateEcoGas, lifiRouteAllowed, relayQuoteAllowed, ecoQuoteAllowed, type ChainMeta, type ExecUpdate, type EcoRequest, type EcoQuote } from "./bridgeExec";
 import { useSolanaWallet, useBitcoinWallet, listSolanaWallets, listBitcoinWallets, connectSolana, connectBitcoin, disconnectSolana, disconnectBitcoin, type WalletOption } from "./multiWallets";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
+import { SOURCE_CHAINS } from "./cctpSourceChains";
+import { arriveActivity, dropActivity, moveActivity, noteActivity, shortAmount } from "../activity";
 import { flowfiRouteQuote, runFlowfiRoute, type FlowfiRouteQuote } from "./flowfiRoute";
 import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 
@@ -64,6 +67,15 @@ const RH_LOGO: Record<string, string> = {
   "0xd0601ce157db5bdc3162bbac2a2c8af5320d9eec": "/logos/nvda.png",
 };
 
+// Circle's EURC and cirBTC on other networks (the addresses Gateway uses, GatewayMainnet.tsx).
+const CIRCLE_LOGO: Record<string, string> = {
+  "0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42": TOKEN_LOGO.EURC, // Base
+  "0x1abaea1f7c830bd89acc67ec4af516284b1bc33c": TOKEN_LOGO.EURC, // Ethereum
+  "0xc891eb4cbdeff6e073e859e987815ed1505c2acd": TOKEN_LOGO.EURC, // Avalanche
+  "0x1c60ba0a0ed1019e8eb035e6daf4155a5ce2380b": TOKEN_LOGO.EURC, // World Chain
+  "0x72dfb2e44f59c5ad2bafe84314e5b99a7cd5075e": TOKEN_LOGO.CIRBTC, // Ethereum
+};
+
 async function loadTokens(chainId: number): Promise<BToken[]> {
   const hit = tokenCache.get(chainId);
   if (hit) return hit;
@@ -73,7 +85,8 @@ async function loadTokens(chainId: number): Promise<BToken[]> {
   const list: BToken[] = (d?.tokens?.[chainId] ?? [])
     .filter((t: BToken & { verificationStatus?: string }) => t.verificationStatus !== "flagged")
     .map((t: BToken) => {
-      const official = (chainId === ARC_MAINNET_CHAIN_ID ? ARC_OFFICIAL_LOGO : chainId === 4663 ? RH_LOGO : {})[t.address.toLowerCase()];
+      const official = (chainId === ARC_MAINNET_CHAIN_ID ? ARC_OFFICIAL_LOGO : chainId === 4663 ? RH_LOGO : {})[t.address.toLowerCase()]
+        ?? CIRCLE_LOGO[t.address.toLowerCase()] ?? (SOURCE_CHAINS.some((c) => c.chain.id === chainId && same(c.usdc, t.address)) ? TOKEN_LOGO.USDC : undefined); // native USDC
       return { ...t, chainId, ...(official ? { logoURI: official } : {}) };
     });
   // The chain's own coin (ETH, etc.) always first.
@@ -493,8 +506,23 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
     setStep("busy"); setStatus({ text: "Preparing..." }); setLog([]); setCopied(false);
     setResult({ token: tok, chain: dstChain, amount: sel.out, final: false, to });
     let srcLink: string | undefined;
+    // The bell follows it once it has left the wallet, also when this page is left. One line per transfer, under its first transaction.
+    let line: string | null = null, followed = false;
+    const sends = new Set<string>();
+    const what = `${shortAmount(formatUnits(amountIn, fromToken.decimals))} ${fromToken.symbol}`;
+    const oneChain = fromToken.chainId === toToken.chainId;
+    const follow = (u: ExecUpdate) => {
+      if (!u.sent || !u.hash || !address) return;
+      line ??= u.hash; followed ||= !!u.follow; sends.add(u.hash);
+      noteActivity(address, {
+        id: line, kind: oneChain ? "swap" : "transfer", title: oneChain ? `Swap ${what} to ${toToken.symbol}` : what, symbol: fromToken.symbol, logo: /^(https:|\/)/.test(fromToken.logoURI ?? "") ? fromToken.logoURI : undefined,
+        from: fromC?.name, to: toC?.name, via: sel.source === "flowfi" ? "FlowFi" : sel.name, about: sel.secs !== undefined && sel.secs >= 1 ? `about ${fmtTime(sel.secs)}` : undefined,
+        src: u.explorer, open: { tab: "mainnetbridge", part: "lifi" }, ...(u.follow ? { follow: u.follow } : {}),
+      });
+    };
     // Each progress update: shown as the current status and kept as a line on the transfer screen.
     const push = (u: ExecUpdate) => {
+      follow(u);
       setStatus(u);
       // Last link wins: the transfer itself, not the approval before it.
       if (u.explorer) srcLink = u.explorer;
@@ -508,7 +536,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
       if (sel.source === "flowfi") {
         if (!provider || !address) throw new Error("Connect your wallet first.");
         const r = await runFlowfiRoute(sel.raw as FlowfiRouteQuote, fromToken, toToken, amountIn, provider, address,
-          (text, explorer) => push({ text, explorer }));
+          (text, explorer, hash) => push({ text, explorer, ...(hash ? { hash, sent: true, follow: { by: "chain", chainId: ARC_MAINNET_CHAIN_ID, tx: hash } } : {}) }));
         arrived = true;
         setResult({ token: tok, chain: dstChain, amount: r.out, final: true, srcLink, to });
       } else if (sel.source === "eco") {
@@ -551,6 +579,11 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
         }
         arrived = got !== undefined;
         setResult({ token: tok, chain: dstChain, amount: got ?? sel.out, final: arrived, srcLink: src ?? srcLink, dstLink: dst, to });
+        if (line && address && arrived) arriveActivity(address, line, dst);
+      }
+      if (line && address) {
+        if (arrived) arriveActivity(address, line);
+        else if (!followed) moveActivity(address, line, { stage: "ended", note: `Sent. Check your wallet on ${dstChain?.name ?? "the destination chain"}.` });
       }
       setStep("done");
       const where = dstChain?.name ?? "the destination chain";
@@ -558,6 +591,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
       setAmount(""); setTick((t) => t + 1);
     } catch (e) {
       const m = (e as { shortMessage?: string; message?: string })?.shortMessage ?? (e as Error)?.message ?? "Something went wrong.";
+      if (line && address && sends.size === 1 && /revert/i.test(m)) dropActivity(address, line); // nothing was sent
       setStep("error");
       setStatus((s) => ({ ...s, text: /reject|denied|cancel/i.test(m) ? "You cancelled in your wallet. Nothing was sent." : m.slice(0, 220) }));
     }
@@ -1166,7 +1200,7 @@ function Picker({ chains, initialChain, addrFor, onClose, onPick }: { chains: BC
   );
 
   return (
-    <>
+    <OnTop>
       <style>{`
         .ff-pk-row { background: transparent; transition: background 0.12s; }
         .ff-pk-row:hover { background: #F2F4FB; }
@@ -1207,7 +1241,7 @@ function Picker({ chains, initialChain, addrFor, onClose, onPick }: { chains: BC
           </div>
         )}
       </div>
-    </>
+    </OnTop>
   );
 }
 
@@ -1231,7 +1265,7 @@ function WalletModal({ type, onClose }: { type: VmType; onClose: () => void }) {
     } finally { setBusy(null); }
   }
   return (
-    <>
+    <OnTop>
       <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(22,21,28,0.25)" }} />
       <div style={{ position: "fixed", zIndex: 41, top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: "min(380px, 92vw)", background: "#FFFFFF", borderRadius: 24, border: `1px solid ${LINE}`, boxShadow: "0 30px 80px -20px rgba(22,21,28,0.35)", padding: 16, display: "flex", flexDirection: "column", gap: 8 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
@@ -1253,6 +1287,6 @@ function WalletModal({ type, onClose }: { type: VmType; onClose: () => void }) {
         ))}
         {err && <div style={{ fontSize: 12.5, color: "#B91C1C" }}>{err}</div>}
       </div>
-    </>
+    </OnTop>
   );
 }

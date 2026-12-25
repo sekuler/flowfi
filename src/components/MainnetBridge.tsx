@@ -2,6 +2,7 @@ import { useState, useEffect, lazy, Suspense } from "react";
 import { useTxFeature } from "../txTracking";
 import type { EIP1193Provider } from "viem";
 import { SOURCE_CHAINS } from "./cctpSourceChains";
+import { useOpened } from "../activity";
 // Circle's Bridge Kit is large, so the native tabs load only when opened (the page starts on Any token).
 const NativeCctpBridge = lazy(() => import("./NativeCctpBridge"));
 const NativeEurcBridge = lazy(() => import("./NativeEurcBridge"));
@@ -20,6 +21,7 @@ export default function MainnetBridge({ address, provider, onConnect }: { addres
     } catch { return "lifi"; }
   });
   useEffect(() => { try { sessionStorage.removeItem("flowfi-bridge-mode"); } catch { /* ignore */ } }, []);
+  useOpened("mainnetbridge", (part) => { if (part === "cctp" || part === "eurc" || part === "sui" || part === "lifi") setMode(part); });
   useTxFeature(mode === "lifi" ? "any-bridge" : mode === "sui" ? "native-sui" : "native");
   // Copilot prefill ("bridge 2 USDC from Base to Arc"): source chain's USDC + amount, into Arc USDC.
   const [copilotFill, setCopilotFill] = useState<{ fromChain: string; amount: string; n: number } | null>(() => {
@@ -58,9 +60,9 @@ export default function MainnetBridge({ address, provider, onConnect }: { addres
 
         {mode === "cctp" && (
           <div key="native-hero" style={{ animation: "flowfi-fade-in 0.35s ease" }}>
-            <h1 style={{ fontSize: 30, fontWeight: 800, color: "#111827", margin: "16px 0 8px", lineHeight: 1.15, textAlign: "center" }}>
+            <h1 className="flowfi-display" style={{ fontSize: 30, fontWeight: 700, color: "#111827", margin: "16px 0 8px", lineHeight: 1.15, textAlign: "center" }}>
               Send USDC from{" "}
-              <span key={rotatingIdx} className="flowfi-mono" style={{ color: "#3D5AF1", display: "inline-block" }}>{SOURCE_CHAINS[rotatingIdx].name}</span>{" "}
+              <span key={rotatingIdx} style={{ color: "#3D5AF1", display: "inline-block" }}>{SOURCE_CHAINS[rotatingIdx].name}</span>{" "}
               to Arc
             </h1>
             <p style={{ fontSize: 13.5, color: "#6B7280", margin: "0 auto 20px", maxWidth: 470, textAlign: "center", lineHeight: 1.55 }}>
@@ -71,8 +73,8 @@ export default function MainnetBridge({ address, provider, onConnect }: { addres
 
         {mode === "sui" && (
           <div key="sui-hero" style={{ animation: "flowfi-fade-in 0.35s ease" }}>
-            <h1 style={{ fontSize: 30, fontWeight: 800, color: "#111827", margin: "16px 0 8px", lineHeight: 1.15, textAlign: "center" }}>
-              Send USDC from <span className="flowfi-mono" style={{ color: "#3D5AF1" }}>Sui</span> to Arc
+            <h1 className="flowfi-display" style={{ fontSize: 30, fontWeight: 700, color: "#111827", margin: "16px 0 8px", lineHeight: 1.15, textAlign: "center" }}>
+              Send USDC from <span style={{ color: "#3D5AF1" }}>Sui</span> to Arc
             </h1>
             <p style={{ fontSize: 13.5, color: "#6B7280", margin: "0 auto 20px", maxWidth: 470, textAlign: "center", lineHeight: 1.55 }}>
               Native USDC over Circle CCTP V2: it's burned on Sui and minted fresh on Arc, with no wrapped tokens. Connect a Sui wallet to send, and your Arc wallet to receive.

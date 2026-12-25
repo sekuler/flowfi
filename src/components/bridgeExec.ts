@@ -6,6 +6,7 @@ import { BitcoinProvider } from "@lifi/sdk-provider-bitcoin";
 import { getSolanaWallet, bitcoinWalletClient } from "./multiWallets";
 import { trackLifiRoute } from "../txTracking";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
+import type { Follow } from "../activity";
 import { APPROVE_SELECTOR, classifyRelayTx, parseRelayChains, type RelayChainInfo, type RelayRequest } from "./relaySafety";
 
 // Sends the route picked in FlowFi's own bridge list (AnyRouteBridge).
@@ -16,7 +17,8 @@ import { APPROVE_SELECTOR, classifyRelayTx, parseRelayChains, type RelayChainInf
 // Token approvals are checked the same way: the token must be the one being sent and the spender a known contract.
 
 export type ChainMeta = { id: number; name: string; chainType?: string; metamask?: { chainId?: string; chainName?: string; nativeCurrency?: { name: string; symbol: string; decimals: number }; rpcUrls?: string[]; blockExplorerUrls?: string[] } };
-export type ExecUpdate = { text: string; hash?: string; explorer?: string };
+/** `sent`: the transfer itself (not an approval) has left the wallet; `follow` says how to see where it is (activity.ts). */
+export type ExecUpdate = { text: string; hash?: string; explorer?: string; sent?: boolean; follow?: Follow };
 
 const lc = (s: string) => s.toLowerCase();
 // Routes that fail these checks are already left out of the route list (lifiRouteAllowed, relayQuoteAllowed,
@@ -160,7 +162,9 @@ export async function runLifi(route: Route, evm: { provider: EIP1193Provider; ad
           : a.status === "DONE" ? "Done." : "Sending...";
         // LI.FI gives a ready explorer link for every chain (Solana and Bitcoin included).
         const link = (a as { txLink?: string }).txLink;
-        onUpdate({ text, hash, explorer: link ?? (hash ? explorerTx(c, hash) : undefined) });
+        const sent = !!hash && (a.type === "SWAP" || a.type === "CROSS_CHAIN");
+        const more = s !== r.steps[r.steps.length - 1];
+        onUpdate({ text, hash, explorer: link ?? (hash ? explorerTx(c, hash) : undefined), ...(sent ? { sent, follow: { by: "lifi", tx: hash, ...(more ? { more } : {}) } } : {}) });
       }
     },
   });
@@ -239,7 +243,8 @@ export async function runRelay(quote: { steps: RelayStep[] }, req: RelayRequest,
         to: to as `0x${string}`, data: data as `0x${string}`, value: BigInt(value),
       });
       lastHash = hash; lastChain = chain;
-      onUpdate({ text: isApprove ? "Approving..." : isWrap ? (kind === "wrap" ? "Wrapping..." : "Unwrapping...") : "Sending...", hash, explorer: explorerTx(chain, hash) });
+      onUpdate({ text: isApprove ? "Approving..." : isWrap ? (kind === "wrap" ? "Wrapping..." : "Unwrapping...") : "Sending...", hash, explorer: explorerTx(chain, hash),
+        ...(isApprove ? {} : { sent: true, follow: item.check?.endpoint ? { by: "relay", path: item.check.endpoint } : { by: "chain", chainId, tx: hash } }) });
       // Every RPC LI.FI lists for this chain, with fallback (Arc: FlowFi's own proxy).
       const rpcs = chain.id === ARC_MAINNET_CHAIN_ID ? [rpcUrl(chain)!] : (chain.metamask?.rpcUrls ?? []);
       if (rpcs.length) {
@@ -397,18 +402,18 @@ export async function runEco(q: EcoQuote, req: EcoRequest, provider: EIP1193Prov
   }
   if (expired()) throw new Error("Eco's price expired. Review the routes again.");
 
+  // Track the delivery intent: the quote's intentHash, or the last intent in the route (multi-intent routes).
+  const intents = (q.steps ?? []).flatMap((s) => s.intents ?? []).filter((i) => i.intentHash);
+  const intentHash = q.intentHash ?? intents[intents.length - 1]?.intentHash;
   onUpdate({ text: "Confirm the transfer in your wallet..." });
   const hash = await wallet.sendTransaction({
     chain: null, account: address as `0x${string}`,
     to: tx.to as `0x${string}`, data: tx.data as `0x${string}`, value: BigInt(tx.value ?? "0"),
   });
-  onUpdate({ text: "Sending...", hash, explorer: explorerTx(chain, hash) });
+  onUpdate({ text: "Sending...", hash, explorer: explorerTx(chain, hash), sent: true, ...(intentHash ? { follow: { by: "eco", intent: intentHash } } : {}) });
   const r = pc ? await pc.waitForTransactionReceipt({ hash, timeout: 180_000 }).catch(() => null) : null;
   if (r?.status === "reverted") throw new Error("The transaction reverted. Nothing was sent.");
 
-  // Track the delivery intent: the quote's intentHash, or the last intent in the route (multi-intent routes).
-  const intents = (q.steps ?? []).flatMap((s) => s.intents ?? []).filter((i) => i.intentHash);
-  const intentHash = q.intentHash ?? intents[intents.length - 1]?.intentHash;
   if (!intentHash) return false;
   onUpdate({ text: "Waiting for the funds to arrive...", hash, explorer: explorerTx(chain, hash) });
   const until = Date.now() + 15 * 60_000;

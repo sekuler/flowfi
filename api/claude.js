@@ -50,7 +50,7 @@ Earn (deposit USDC into Morpho vaults by Galaxy, Keyrock and Bitwise or into Aav
 Borrow (USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 Forex), \
 Gateway (one balance for USDC, EURC and cirBTC across Arc, Base, Ethereum, Arbitrum, Avalanche and World Chain, powered by Circle Gateway; it can also send to Solana), \
 Send (to one address, to up to 200 addresses in one transaction, or as a payment request link), \
-Live map (USDC moving between Arc and other chains), Flow Print (a drawing of a wallet's first 100 days on Arc), and Dashboard/History`;
+Live map (USDC moving between Arc and other chains), Flow Print (a drawing of a wallet's first 100 days on Arc), Dashboard/History, and the bell at the top (follows every transfer, swap and deposit made in FlowFi step by step until it has arrived, also after leaving the page)`;
 
 const NO_ADVICE = "Never recommend buying, selling, or holding anything. Always respond in the same language the user wrote in.";
 

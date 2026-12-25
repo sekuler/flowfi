@@ -4,6 +4,8 @@ import { createPublicClient, http, erc20Abi, formatUnits, parseUnits } from "vie
 import type { EIP1193Provider } from "viem";
 import { ArrowDown, Check, ChevronRight, Search, X } from "lucide-react";
 import FlowFiMark from "./FlowFiMark";
+import OnTop from "./OnTop";
+import { noteArcTx, shortAmount } from "../activity";
 import { TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice, friendlyTxError } from "./UnconfirmedTx";
 import { arcMainnet } from "../chains";
 import { TokenIcon } from "./TokenIcon";
@@ -221,7 +223,10 @@ export default function BestPriceSwap({ address, provider, onConnect, prefill, o
     if (!provider || !address || !sel) return;
     setStep("busy"); setHash(null);
     try {
-      await runBestPriceSwap({ sel, from, to, amountIn, me: address as `0x${string}`, provider, onStatus: setMsg, onSent: setHash });
+      await runBestPriceSwap({ sel, from, to, amountIn, me: address as `0x${string}`, provider, onStatus: setMsg, onSent: (h) => {
+        setHash(h);
+        noteArcTx(address, h, { kind: "swap", title: `Swap ${shortAmount(amount)} ${from.symbol} to ${to.symbol}`, symbol: from.symbol, via: sel.source, open: { tab: "mainnetswap" } });
+      } });
       setStep("done"); setMsg(`Swapped ${amount} ${from.symbol} for ${to.symbol} via ${sel.source}.`); setAmount(""); setTick((t) => t + 1);
     } catch (e: unknown) {
       if (e instanceof TxOutcomeUnknown) { unconfirmed.set(e.hash); setStep("idle"); setMsg(null); return; }
@@ -343,7 +348,7 @@ export default function BestPriceSwap({ address, provider, onConnect, prefill, o
     };
     const close = () => { setPicker(null); setPq(""); };
     return (
-      <>
+      <OnTop>
         <style>{`
           .ff-bp-row { background: transparent; transition: background 0.12s; }
           .ff-bp-row:hover { background: #F2F4FB; }
@@ -381,7 +386,7 @@ export default function BestPriceSwap({ address, provider, onConnect, prefill, o
             </div>
           </div>
         </div>
-      </>
+      </OnTop>
     );
   })();
 

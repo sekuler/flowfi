@@ -8,7 +8,7 @@ import { USDC_LOGO, EURC_LOGO } from "./tokenLogos";
 import { loadLifiDiamond, metaFor, amountCell, assetOf, counterpartOf, fetchAllActivity, txLink, type Tx } from "./txUtils";
 import { T, glass, glassRow, pill } from "./mainnetTheme";
 import Sparkline from "./Sparkline";
-import { listOf, usePortfolio, money, type MainnetBalances } from "./usePortfolio";
+import { clockTime, listOf, usePortfolio, money, type MainnetBalances } from "./usePortfolio";
 import { otherChainName } from "./otherChains";
 
 // Mainnet counterpart to Dashboard.tsx. Differences from the testnet
@@ -109,6 +109,7 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
   }, [address, reloadKey]);
 
   const { total, parts, otherChains: other, otherLoading, gross, debt, distribution, top, topPct, chartPoints, hasChart, change, settled, ready, unknown, missing, retry } = usePortfolio(address, balances);
+  const oldAt = other?.asOf ?? null; // the other chains are the last known ones, from then
   const walletUnknown = settled && balances.usdc === null;
 
   const [otherOpen, setOtherOpen] = useState(false);
@@ -158,9 +159,9 @@ export default function DashboardMainnet({ address, balances, provider, onNaviga
         <div style={{ ...card, padding: kpiPad, position: "relative", zIndex: otherOpen ? 40 : undefined, gridColumn: isMobile ? "1 / -1" : undefined, background: "linear-gradient(160deg, rgba(246,249,255,0.9) 0%, rgba(214,225,255,0.8) 100%)", border: "1.5px solid rgba(93,125,245,0.45)", boxShadow: "0 16px 36px -20px rgba(61,90,241,0.55), inset 0 1px 0 rgba(255,255,255,0.95)" }}>
           <div style={kpiLabel}>Net worth</div>
           <div style={{ ...bigNum, fontSize: 46, fontWeight: 700, marginTop: 10 }}>{!ready ? "…" : walletUnknown ? "—" : `$${money(total)}`}</div>
-          {ready && missing.length > 0 && (
+          {ready && (missing.length > 0 || oldAt) && (
             <div role="status" style={{ fontSize: 13, color: "#92590A", marginTop: 6, lineHeight: 1.5 }}>
-              {walletUnknown ? "Arc didn't answer. Your assets are where you left them." : `Not included right now: ${listOf(missing)}.`}{" "}
+              {walletUnknown ? "Arc didn't answer. Your assets are where you left them." : [missing.length > 0 && `Not included right now: ${listOf(missing)}.`, oldAt && `Other chains didn't answer. Showing their balances from ${clockTime(oldAt)}.`].filter(Boolean).join(" ")}{" "}
               <button type="button" onClick={() => { onRetry(); retry(); }} style={{ background: "none", border: "none", padding: 0, color: "#3D5AF1", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>Try again</button>
             </div>
           )}

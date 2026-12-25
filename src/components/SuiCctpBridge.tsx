@@ -10,6 +10,7 @@ import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { USDC_LOGO } from "./tokenLogos";
 import { friendlyTxError, isUserRejection } from "./UnconfirmedTx";
 import { pendingStore, UNFINISHED_ELSEWHERE } from "../pendingTransfer";
+import { arriveActivity, dropActivity, hasArrived, noteActivity, shortAmount, useArrived } from "../activity";
 
 // Native USDC from Sui into Arc Mainnet over Circle CCTP V2 (Sui domain 8 -> Arc domain 26).
 // Sources (verified 2026-10-20 against developers.circle.com):
@@ -126,6 +127,13 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
 
   const busy = step === "building" || step === "burning" || step === "attesting" || step === "minting";
   const unfinished = step === "error" && !!digest;
+  // It arrived while this page said "unfinished".
+  const landed = useArrived(address, unfinished ? digest : null);
+  useEffect(() => {
+    if (!landed) return;
+    pendingFor(address).clear();
+    setError(null); setStep("done");
+  }, [landed]); // eslint-disable-line react-hooks/exhaustive-deps
   const isDone = step === "done"; // balances refresh after a finished transfer
 
   // Sui wallets installed in the browser (Slush, Suiet, Phantom, ...), via the Wallet Standard.
@@ -214,17 +222,32 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
     return () => { cancelled = true; };
   }, [address, isDone]);
 
+  function savePending(d: string, amt: string) { pendingFor(address).save({ digest: d, address, amount: amt }); noteSent(d, amt); }
+  /** `arrived`: the USDC is on Arc. Without it nothing was sent, or the user put the transfer aside. */
+  function clearPending(arrived = false, arcHash?: string) {
+    const d = pendingFor(address).read()?.digest;
+    pendingFor(address).clear();
+    if (d && arrived) arriveActivity(address, d, arcHash && `https://arc.etherscan.io/tx/${arcHash}`);
+    else if (d) dropActivity(address, d);
+  }
+  // The bell follows it from here, also when this page is left, and says when the signature on Arc is due.
+  function noteSent(d: string, amt: string) {
+    noteActivity(address, {
+      id: d, kind: "transfer", title: `${shortAmount(amt)} USDC`, symbol: "USDC", from: "Sui", to: "Arc", via: "Circle CCTP",
+      src: `https://suiscan.xyz/mainnet/tx/${d}`, follow: { by: "circle", domain: SUI_DOMAIN, tx: d, sign: true }, open: { tab: "mainnetbridge", part: "sui" },
+    });
+  }
+
   // Unfinished transfer from an earlier visit.
   useEffect(() => {
     const p = pendingFor(address).read();
     if (!p?.digest) return;
+    if (hasArrived(address, p.digest)) { pendingFor(address).clear(); return; } // finished while this page was closed
+    noteSent(p.digest, p.amount ?? "");
     setDigest(p.digest); setAmount(p.amount ?? "");
     setStep("error");
     setError("You have an unfinished transfer from Sui: the USDC left Sui, but it hasn't been received on Arc yet.");
   }, [address]);
-
-  function savePending(d: string, amt: string) { pendingFor(address).save({ digest: d, address, amount: amt }); }
-  function clearPending() { pendingFor(address).clear(); }
 
   // Wait for Circle's attestation, then mint on Arc with the user's EVM wallet.
   async function finish(d: string, maxMin: number) {
@@ -237,7 +260,7 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
       if (!att) await sleep(5000);
     }
     if (!att) throw new Error("Circle is still confirming this transfer. Your USDC is safe. Use Resume in a few minutes.");
-    if (att.minted) { clearPending(); setStep("done"); return; }
+    if (att.minted) { clearPending(true); setStep("done"); return; }
 
     setStep("minting");
     await switchToArc(provider);
@@ -249,7 +272,7 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
     // Trust the chain, not the hash the wallet returned: a transaction cancelled in the wallet also gets a "success"
     // receipt. The recovery record is only erased once this message is really used.
     if (!(await nonceUsed(att.message))) throw new Error("We couldn't confirm your USDC on Arc yet. Use Resume to check again.");
-    clearPending(); setStep("done");
+    clearPending(true, h); setStep("done");
   }
 
   async function send() {

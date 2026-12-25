@@ -4,8 +4,8 @@ import { RollText, WaveDivider } from "./LandingFx";
 
 const CSS = `
 .ff-why { position: relative; z-index: 1; max-width: 1320px; margin: 0 auto; padding: 56px 48px 64px; box-sizing: border-box; font-family: 'Geist', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
-.ff-why h2 { margin: 0; text-align: center; font-size: clamp(34px, 4vw, 56px); font-weight: 500; letter-spacing: -1px; color: #0F1B3D; }
-.ff-why h2 em { font-style: italic; font-weight: 800; color: #3D5AF1; }
+.ff-why h2 { margin: 0; text-align: center; font-size: clamp(34px, 4vw, 56px); font-weight: 700; letter-spacing: -1px; color: #0F1B3D; }
+.ff-why h2 em { font-style: normal; font-weight: 700; color: #3D5AF1; }
 .ff-why-sub { max-width: 560px; margin: 14px auto 36px; text-align: center; font-size: 18px; line-height: 1.5; color: #5B6478; }
 .ff-why-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
 .ff-why-card { overflow: hidden; background: #fff; border: 1px solid rgba(61,90,241,.14); border-radius: 22px; box-shadow: 0 18px 38px -30px rgba(36,58,150,.7); }
@@ -51,7 +51,7 @@ const CSS = `
 @keyframes ff-bob { 50% { transform: translateY(-7px); } }
 @media (prefers-reduced-motion: reduce) { .ff-coin, .ff-route-end, .ff-logos img, .ff-logos::before { animation: none; } .ff-coin { display: none; } }
 .ff-cta { position: relative; z-index: 1; overflow: hidden; padding: 84px 24px; text-align: center; background: radial-gradient(circle at 80% 0%, #4F6BFF 0%, transparent 45%), linear-gradient(120deg, #17248A, #2238C9); font-family: 'Geist', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
-.ff-cta h2 { margin: 0 0 14px; font-size: clamp(34px, 4.2vw, 58px); font-weight: 800; letter-spacing: -1.2px; color: #fff; }
+.ff-cta h2 { margin: 0 0 14px; font-size: clamp(34px, 4.2vw, 58px); font-weight: 700; letter-spacing: -1.2px; color: #fff; }
 .ff-cta p { margin: 0 auto 30px; max-width: 520px; font-size: 18px; line-height: 1.5; color: #D7DEFF; }
 .ff-cta-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .ff-cta button { display: inline-flex; align-items: center; gap: 8px; padding: 15px 26px; border-radius: 15px; cursor: pointer; font: inherit; font-size: 16px; font-weight: 700; border: 1px solid rgba(255,255,255,.4); background: transparent; color: #fff; }
@@ -112,7 +112,7 @@ export function WhyFlowFi() {
   return (
     <section className="ff-why">
       <style>{CSS}</style>
-      <h2>Built for <em>USDC</em>. Live on <em>Arc</em>.</h2>
+      <h2 className="flowfi-display">Built for <em>USDC</em>. Live on <em>Arc</em>.</h2>
       <p className="ff-why-sub">Three things FlowFi built itself.</p>
       <div className="ff-why-grid">
         <article className="ff-why-card" onPointerMove={tilt} onPointerLeave={untilt}>
@@ -125,17 +125,17 @@ export function WhyFlowFi() {
               </div>
             ))}
           </div>
-          <div className="ff-why-body"><h3>From another chain straight to a vault</h3><p>Your USDC goes into a Morpho vault on Arc over Circle CCTP, with no separate bridge step and nothing to sign on Arc.</p></div>
+          <div className="ff-why-body"><h3 className="flowfi-display">From another chain straight to a vault</h3><p>Your USDC goes into a Morpho vault on Arc over Circle CCTP, with no separate bridge step and nothing to sign on Arc.</p></div>
         </article>
         <article className="ff-why-card" onPointerMove={tilt} onPointerLeave={untilt}>
           <div className="ff-why-art"><FlowArt /></div>
-          <div className="ff-why-body"><h3>Checked before you sign</h3><p>FlowFi tests swaps, deposits and batch payments onchain first. You sign with your own wallet, and your keys stay with you.</p></div>
+          <div className="ff-why-body"><h3 className="flowfi-display">Checked before you sign</h3><p>FlowFi tests swaps, deposits and batch payments onchain first. You sign with your own wallet, and your keys stay with you.</p></div>
         </article>
         <article className="ff-why-card" onPointerMove={tilt} onPointerLeave={untilt}>
           <div className="ff-why-art"><div className="ff-logos">
             <img src="/logos/ecosystem/uniswap.jpg" alt="Uniswap" /><img src="/logos/de1.png" alt="De¹" /><img src="/logos/ecosystem/lifi.png" alt="LI.FI" />
           </div></div>
-          <div className="ff-why-body"><h3>Our own swap router</h3><p>It can split one swap across several sources in a single transaction, and it cancels if you would get less than your minimum.</p></div>
+          <div className="ff-why-body"><h3 className="flowfi-display">Our own swap router</h3><p>It can split one swap across several sources in a single transaction, and it cancels if you would get less than your minimum.</p></div>
         </article>
       </div>
     </section>
@@ -155,7 +155,7 @@ export function ClosingCta({ onConnect, onExplore }: { onConnect: () => void; on
       <style>{CSS}</style>
       <WaveDivider />
       <div className="ff-spot" aria-hidden="true" />
-      <h2>Start moving USDC on Arc</h2>
+      <h2 className="flowfi-display">Start moving USDC on Arc</h2>
       <p>Connect your wallet, or look around first.</p>
       <div className="ff-cta-btns">
         <button type="button" className="ff-cta-main" onClick={onConnect}><RollText text="Connect Wallet" /> <ArrowRight size={18} /></button>

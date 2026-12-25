@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, createElement } from "react";
 import { useTxFeature } from "../txTracking";
+import { noteArcTx, shortAmount, useOpened } from "../activity";
 import { receiptOrUnknown, TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice, friendlyTxError } from "./UnconfirmedTx";
 import { createPublicClient, createWalletClient, custom, http, erc20Abi, formatUnits, parseUnits, maxUint256 } from "viem";
 import type { EIP1193Provider } from "viem";
@@ -138,6 +139,13 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
   const [borrowOpen, setBorrowOpen] = useState(false);
   // Aave V4 Forex (EURC collateral -> USDC loan) has its own page.
   const [forexOpen, setForexOpen] = useState(false);
+  // From the bell: the vault that a deposit from another chain is on its way to.
+  useOpened(opened ? null : "morphomainnet", (address) => {
+    const v = VAULTS.find((x) => x.address.toLowerCase() === address.toLowerCase());
+    if (!v) return;
+    setMode("earn"); setBorrowOpen(false); setForexOpen(false);
+    setEarnAsset(v.asset); setVaultKey(v.key); setEarnAction("deposit"); setDepositFrom("chain"); setPanelOpen(true);
+  });
   const [forex, setForex] = useState<{ available: number; rate: number; cf: number } | null>(null);
   type MktSummary = { apy: number; available: bigint; util: number };
   const [mkts, setMkts] = useState<Partial<Record<BorrowAsset, MktSummary>>>({});
@@ -402,11 +410,15 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
   async function run() {
     if (!owner || !provider || !mkt) return;
     setStep("sending"); setHash(null);
+    const sum = `${shortAmount(amount)} ${tokenSymbol}`; // for the bell
+    const title = isEarn ? `${verb} ${sum} ${earnAction === "deposit" ? "into" : "from"} ${vault.name}`
+      : borrowAction === "collateral" ? `Add ${sum} as collateral` : borrowAction === "borrow" ? `Borrow ${sum}` : borrowAction === "repay" ? `Repay ${sum}` : `Withdraw ${sum}`;
     try {
       await switchToArc(provider);
       const wc = createWalletClient({ account: owner, chain: arcMainnet, transport: custom(provider) });
-      const wait = async (h: `0x${string}`) => {
+      const wait = async (h: `0x${string}`, approval = false) => {
         setHash(h);
+        if (!approval) noteArcTx(owner, h, { kind: isEarn ? "earn" : "loan", title, symbol: tokenSymbol, open: { tab: "morphomainnet" } });
         const rc = await receiptOrUnknown(pc, h);
         if (rc.status === "reverted") throw new Error("The transaction reverted. Nothing changed.");
       };
@@ -414,7 +426,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
         const cur = await pc.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [owner, spender] });
         if (cur >= need) return;
         setMsg(`Approve ${label} in your wallet...`);
-        await wait(await wc.writeContract({ address: token, abi: erc20Abi, functionName: "approve", args: [spender, need] }));
+        await wait(await wc.writeContract({ address: token, abi: erc20Abi, functionName: "approve", args: [spender, need] }), true);
       };
 
       if (isEarn && vault.kind === "aave") {
@@ -933,7 +945,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
           <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flex: isMobile ? undefined : "1 1 320px" }}>
             {avatar(vault, 56, false)}
             <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-              <h2 style={{ margin: 0, fontSize: isMobile ? 21 : 26, fontWeight: 800, color: INK, letterSpacing: "-0.02em" }}>{vault.name}</h2>
+              <h2 className="flowfi-display" style={{ margin: 0, fontSize: isMobile ? 21 : 26, fontWeight: 700, color: INK, letterSpacing: "-0.02em" }}>{vault.name}</h2>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                 {chip(<><TokenOnChain symbol={vault.asset} chain="arc" size={16} />{vault.asset} on Arc</>)}
                 {isAave
@@ -1257,7 +1269,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
         <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
           {pairLogo(k, 44)}
           <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-            <h2 style={{ margin: 0, fontSize: isMobile ? 21 : 26, fontWeight: 800, color: INK, letterSpacing: "-0.02em" }}>cirBTC → {k}</h2>
+            <h2 className="flowfi-display" style={{ margin: 0, fontSize: isMobile ? 21 : 26, fontWeight: 700, color: INK, letterSpacing: "-0.02em" }}>cirBTC → {k}</h2>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {chip(<><span style={{ display: "inline-flex", padding: 3, borderRadius: 999, background: "#2F4DE8" }}><img src="/logos/morpho.svg" alt="" width={10} height={9} /></span>Morpho market</>)}
               {chip(<><TokenOnChain symbol="cirBTC" chain="arc" size={16} />Collateral cirBTC</>)}

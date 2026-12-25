@@ -8,7 +8,7 @@ const MCP_URL = "https://agent.flowfi.finance/mcp";
 
 const CSS = `
 .ff-agent { max-width: 1200px; margin: 0 auto; padding: 88px 48px; display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 56px; }
-.ff-agent h2 { margin: 0; font-size: clamp(32px, 3.8vw, 52px); font-weight: 800; letter-spacing: -1.2px; line-height: 1.08; color: #0F1B3D; }
+.ff-agent h2 { margin: 0; font-size: clamp(32px, 3.8vw, 52px); font-weight: 700; letter-spacing: -1.2px; line-height: 1.08; color: #0F1B3D; }
 .ff-agent-lead { margin: 16px 0 22px; font-size: 18px; line-height: 1.55; color: #5B6478; }
 .ff-agent-list { list-style: none; margin: 0 0 26px; padding: 0; display: grid; gap: 10px; }
 .ff-agent-list li { display: flex; align-items: flex-start; gap: 10px; font-size: 16px; line-height: 1.45; color: #3F4A63; }
@@ -46,7 +46,7 @@ export function AgentSection() {
       <div className="ff-agent">
         <div>
           <span className="ff-sec-kicker">For AI agents</span>
-          <h2>Use FlowFi from your AI assistant</h2>
+          <h2 className="flowfi-display">Use FlowFi from your AI assistant</h2>
           <p className="ff-agent-lead">Ask for a price on Arc, or have it prepare a swap, a transfer or a vault deposit. Only your own wallet can sign it.</p>
           <ul className="ff-agent-list">
             {POINTS.map((p) => <li key={p}><Check size={18} />{p}</li>)}

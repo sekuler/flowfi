@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The map asks which token to move, and what should arrive on the other network: USDC, its own coin, or EURC and cirBTC where Circle has them. On Robinhood Chain: USDG, NVDA or ETH.
 - The same map on the front page with a sample wallet, to try before connecting one. Nothing is sent there.
 - The map says it beforehand when the network a token goes to has none of the coin its fees are paid in.
+- The bell follows what you send, step by step, until it has arrived: bridges over Circle, Relay, Eco and LI.FI, deposits from another chain, Gateway transfers, and swaps, payments and deposits on Arc. It goes on after leaving the page or reloading it, says when a signature is still needed, and has links to the transactions.
+- FlowFi can be added to a phone's home screen with its own icon, and opens there like an app.
+- A page of our own for addresses that don't exist, and for a page that stopped working.
 
 ### Changed
 
@@ -19,11 +22,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The bar at the top of every page is gone. The wallet address, switching accounts and disconnecting are in the menu; help and notifications are next to the prices.
 - MAX fills in short amounts, such as 7.23 USDC and 0.001285 ETH, rounded down.
 - Menu: Live map and Flow Print have their own Explore section, apart from Bridge, Swap and Earn.
+- One typeface for headings and the FlowFi name everywhere, and one for text.
+- The prices at the top show USDC, EURC, cirBTC, BTC, ETH and SOL.
+- The logos of USDC, EURC and cirBTC come from FlowFi's own site instead of another one.
+- When the balances on other networks can't be read, Home and the Dashboard show the last known ones with their time, and ask again by themselves.
 - Home and the Dashboard stop refreshing while their tab is in the background, slow down when nobody touches the page for five minutes, and are up to date again the moment the user comes back. A source that doesn't answer is asked again less and less often.
 
 ### Fixed
 
 - Best price: KyberSwap no longer drops out, and a swap through it no longer stops with "Failed to fetch", when the amount is changed a few times in a row. FlowFi asks for a third as many prices, and goes through its own server when KyberSwap's limit per visitor is used up.
+- The bell no longer adds a "Wallet connected" line every time a page is opened.
+- The token and network pickers of Bridge and Swap open over the whole page. On a phone, the bar at the top covered the title and the close button.
 
 ## [1.2.0] - 2026-12-23
 

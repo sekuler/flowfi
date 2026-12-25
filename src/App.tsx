@@ -24,7 +24,8 @@ import ConnectModal from "./components/ConnectModal";
 import OnboardingModal, { hasSeenOnboarding } from "./components/OnboardingModal";
 import ToastContainer from "./components/ToastContainer";
 import MarketTicker from "./components/MarketTicker";
-import NotificationCenter from "./components/NotificationCenter";
+import ActivityCenter, { useActivityWatch } from "./components/ActivityCenter";
+import { askOpen, type Where } from "./activity";
 import DelegationGuard from "./components/DelegationGuard";
 // Page components load on demand: the first screen no longer downloads every
 // page up front (the main chunk was ~2.4 MB).
@@ -167,18 +168,6 @@ function PastelBackground({ mainnet = false }: { mainnet?: boolean }) {
   );
 }
 
-/* ---------- Google Fonts injection ---------- */
-function useFlowFiFonts() {
-  useEffect(() => {
-    if (document.getElementById("flowfi-fonts")) return;
-    const link = document.createElement("link");
-    link.id = "flowfi-fonts";
-    link.rel = "stylesheet";
-    link.href = "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Geist:wght@400;500;600&family=Geist+Mono:wght@500;600&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap";
-    document.head.appendChild(link);
-  }, []);
-}
-
 /* ---------- Error boundary: prevents a full blank white screen on a render crash ---------- */
 class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
   state = { hasError: false, message: "" };
@@ -204,14 +193,15 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
   render() {
     if (this.state.hasError) {
       return (
-        <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16, background: "#F8F8FC", padding: "2rem", textAlign: "center" }}>
-          <div style={{ fontSize: 40 }}>⚠️</div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: "#111827" }}>Something went wrong</div>
-          <div style={{ fontSize: 13, color: "#6B7280", maxWidth: 400 }}>{this.state.message}</div>
-          <button onClick={() => window.location.reload()}
-            style={{ padding: "0.75rem 1.5rem", borderRadius: 12, border: "none", background: "#3D5AF1", color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer" }}>
-            Reload page
-          </button>
+        <div role="alert" style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, background: MAINNET_BG, padding: "2rem", textAlign: "center", fontFamily: "'Geist', system-ui, sans-serif" }}>
+          <FlowFiMark size={64} />
+          <h1 style={{ fontFamily: "'Bricolage Grotesque', 'Geist', sans-serif", fontSize: 32, fontWeight: 700, letterSpacing: "-0.03em", color: "#0F1B3D", marginTop: 10 }}>Something went wrong</h1>
+          <p style={{ fontSize: 16, lineHeight: 1.6, color: "#4C5677", maxWidth: 440 }}>This page stopped working. Your assets stay in your wallet, and a transfer that is already on its way continues.</p>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 10, marginTop: 8 }}>
+            <button onClick={() => window.location.reload()} style={{ font: "inherit", padding: "14px 28px", borderRadius: 999, border: "none", background: "#3D5AF1", color: "#fff", fontSize: 15, fontWeight: 600, cursor: "pointer" }}>Reload page</button>
+            <a href="/" style={{ padding: "13px 26px", borderRadius: 999, border: "1px solid #DCE3FB", background: "rgba(255,255,255,0.75)", color: "#0F1B3D", fontSize: 15, fontWeight: 600, textDecoration: "none" }}>Go to Home</a>
+          </div>
+          <code style={{ marginTop: 14, maxWidth: 520, fontSize: 12, color: "#7A83A3", overflowWrap: "anywhere" }}>{this.state.message.slice(0, 200)}</code>
         </div>
       );
     }
@@ -220,8 +210,6 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: bo
 }
 
 function AppInner() {
-  useFlowFiFonts();
-
   const [wallet, setWallet] = useState<WalletInfo | null>(null);
   const [guestMode, setGuestMode] = useState(OPENED.tab !== "home");
   const [showConnectModal, setShowConnectModal] = useState(false);
@@ -287,7 +275,8 @@ function AppInner() {
     setShowConnectModal(false);
   }
 
-  function handleConnected(provider: EIP1193Provider, address: string, walletName: string) {
+  /** `silent`: the wallet of the last visit came back by itself, which is nothing to announce. */
+  function handleConnected(provider: EIP1193Provider, address: string, walletName: string, silent = false) {
     const before = walletAddressRef.current;
     if (before && before.toLowerCase() !== address.toLowerCase()) {
       setMainnetBalances(NO_BALANCES);
@@ -300,7 +289,7 @@ function AppInner() {
     setGuestMode(false);
     setShowConnectModal(false);
     setTab(next);
-    showToast("Wallet connected", "success");
+    if (!silent) showToast("Wallet connected", "success");
     // The welcome is for people who arrive at Home. In the middle of a swap or a bridge it would only be in the way.
     if (next === "home" && !hasSeenOnboarding()) setShowOnboarding(true);
   }
@@ -313,7 +302,7 @@ function AppInner() {
     if (!lastRdns) return;
     if (lastRdns === "walletconnect") {
       restoreWalletConnect()
-        .then((p) => { if (p) handleConnected(p as unknown as EIP1193Provider, p.accounts[0], "WalletConnect"); })
+        .then((p) => { if (p) handleConnected(p as unknown as EIP1193Provider, p.accounts[0], "WalletConnect", true); })
         .catch(() => {});
       return;
     }
@@ -326,7 +315,7 @@ function AppInner() {
       const match = matches[0];
       try {
         const accounts = (await match.provider.request({ method: "eth_accounts", params: undefined })) as string[];
-        if (accounts[0]) handleConnected(match.provider, accounts[0], match.info.name);
+        if (accounts[0]) handleConnected(match.provider, accounts[0], match.info.name, true);
       } catch {
         // Silent check failed — just show the normal connect screen.
       }
@@ -336,8 +325,12 @@ function AppInner() {
 
   // Circle Wallet was removed: clear its old sign-in record (email + address) from this browser.
   useEffect(() => {
-    try { localStorage.removeItem("flowfi_circle_wallet_live"); } catch { /* ignore */ }
+    // The bell used to store every message it had shown.
+    try { localStorage.removeItem("flowfi_circle_wallet_live"); localStorage.removeItem("flowfi-notifications"); } catch { /* ignore */ }
   }, []);
+
+  useActivityWatch(wallet?.address, () => { if (wallet) loadMainnetBalances(wallet.address); });
+  function openFromBell(w: Where) { askOpen(w); setTab(w.tab); }
 
   // No wallet any more: back to the front page. Connecting again starts from Home.
   function leave() {
@@ -485,7 +478,7 @@ function AppInner() {
         --primary: #3D5AF1;
       }
       * { font-family: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif; }
-      .flowfi-display { font-family: 'Bricolage Grotesque', 'Geist', sans-serif !important; }
+      .flowfi-display, .flowfi-display * { font-family: 'Bricolage Grotesque', 'Geist', sans-serif !important; }
       .flowfi-mono { font-family: 'Geist Mono', ui-monospace, monospace !important; }
       button:not(:disabled) { transition: transform 0.12s ease, opacity 0.12s ease, box-shadow 0.12s ease; }
       button:not(:disabled):hover { transform: translateY(-1px); }
@@ -823,7 +816,7 @@ function AppInner() {
             </button>
             <div style={{ minWidth: 40, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
               {!wallet && connectButton}
-              <NotificationCenter />
+              <ActivityCenter owner={wallet?.address} slim onOpen={openFromBell} onHistory={() => setTab("mainnethistory")} />
             </div>
           </div>
         )}
@@ -832,7 +825,7 @@ function AppInner() {
           <MarketTicker />
           {!isMobile && <>
             <HelpMenu tab={tab} />
-            <NotificationCenter />
+            <ActivityCenter owner={wallet?.address} onOpen={openFromBell} onHistory={() => setTab("mainnethistory")} />
             {!wallet && connectButton}
           </>}
         </header>

@@ -41,7 +41,7 @@ const txLink = (h: string) => `https://arc.etherscan.io/tx/${h}`;
 export async function runFlowfiRoute(
   q: FlowfiRouteQuote, from: FTok, to: FTok, amountIn: bigint,
   provider: EIP1193Provider, address: string,
-  onStatus: (text: string, explorer?: string) => void,
+  onStatus: (text: string, explorer?: string, /** Set once the swap itself is sent. */ sent?: string) => void,
 ): Promise<{ hash: string; out: bigint }> {
   await switchToArc(provider);
   const me = address as `0x${string}`;
@@ -69,7 +69,7 @@ export async function runFlowfiRoute(
 
   onStatus("Confirm the swap in your wallet...");
   const hash = await wc.sendTransaction({ to: tx.to, data: tx.data });
-  onStatus("Swap sent", txLink(hash));
+  onStatus("Swap sent", txLink(hash), hash);
   // Sent, but the result can't be read: that isn't a failure, and sending again could swap twice.
   const receipt = await pc.waitForTransactionReceipt({ hash }).catch(() => { throw new Error("Your swap was sent, but it isn't confirmed yet. Don't send it again. Check it with the link above."); });
   if (receipt.status === "reverted") throw new Error("The swap reverted (price moved more than 0.5%). Nothing was swapped.");

@@ -12,8 +12,9 @@ FlowFi works on Arc Mainnet (chain ID `5042`). Approve the network switch when y
 ## My bridge transfer hasn't arrived
 
 1. **Don't send again.** The burn on the source chain is final and recorded.
-2. Open the Bridge page again. FlowFi shows any unfinished transfer with a **Resume** button.
-3. Resume checks whether Circle already delivered the USDC. If not, you can finish it yourself on Arc. FlowFi checks onchain first, so a transfer can't be completed twice.
+2. Look behind the bell at the top of the page. It shows where the transfer is, with a link to the transaction.
+3. If it says that something is left to do, open the Bridge page again. FlowFi shows any unfinished transfer with a **Resume** button.
+4. Resume checks whether Circle already delivered the USDC. If not, you can finish it yourself on Arc. FlowFi checks onchain first, so a transfer can't be completed twice.
 
 Standard (not Fast) transfers from Ethereum and Base can take 15 to 19 minutes.
 

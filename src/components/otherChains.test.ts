@@ -1,6 +1,6 @@
 // @ts-expect-error -- Node types are not part of the app tsconfig; this test runs in Node
 import { createRequire } from "node:module";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadOtherChains, otherChainName } from "./otherChains";
 
 const { summarize } = createRequire(import.meta.url)("../../api/_lib/zerionPositions.js") as { summarize(d: unknown): { other: number; chains: { chain: string; value: number; items: { symbol: string; app: string | null }[] }[] } };
@@ -61,7 +61,8 @@ describe("tokens the map can pick up", () => {
 });
 
 describe("loading them", () => {
-  afterEach(() => { vi.restoreAllMocks(); });
+  beforeEach(() => { const m = new Map<string, string>(); vi.stubGlobal("localStorage", { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } }); });
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
   const ok = (other: number) => new Response(JSON.stringify({ other, chains: [] }));
   it("asks once for Home and Dashboard together, and again when told to", async () => {
     const get = vi.spyOn(globalThis, "fetch").mockImplementation(async () => ok(5));
@@ -71,12 +72,34 @@ describe("loading them", () => {
     await loadOtherChains("0xa1", true);
     expect(get).toHaveBeenCalledTimes(2);
   });
+  const bad = () => new Response("no", { status: 503 });
+  /** Every failure waits a moment before the second try. */
+  async function later<T>(p: Promise<T>) { p.catch(() => {}); await vi.advanceTimersByTimeAsync(2000); return p; }
+  it("asks a second time by itself before giving up", async () => {
+    vi.useFakeTimers();
+    const get = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(bad()).mockResolvedValueOnce(ok(7));
+    await expect(later(loadOtherChains("0xc3"))).resolves.toEqual({ other: 7, chains: [] });
+    expect(get).toHaveBeenCalledTimes(2);
+  });
   it("doesn't remember a failure or accept a strange answer", async () => {
-    const get = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("no", { status: 503 })).mockResolvedValueOnce(new Response("{}")).mockResolvedValueOnce(ok(1));
-    await expect(loadOtherChains("0xb2")).rejects.toThrow();
-    await expect(loadOtherChains("0xb2")).rejects.toThrow();
-    await expect(loadOtherChains("0xb2")).resolves.toMatchObject({ other: 1 });
+    vi.useFakeTimers();
+    const get = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(bad()).mockResolvedValueOnce(new Response("{}")).mockResolvedValueOnce(ok(1));
+    await expect(later(loadOtherChains("0xb2"))).rejects.toThrow();
+    await expect(later(loadOtherChains("0xb2"))).resolves.toMatchObject({ other: 1 });
     expect(get).toHaveBeenCalledTimes(3);
+  });
+  it("shows the last answer with its time when Zerion is down, for a day, and asks again next time", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-25T12:40:00Z") });
+    const at = Date.now(), get = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(ok(42)).mockImplementation(async () => bad());
+    expect((await later(loadOtherChains("0xD4"))).asOf).toBeUndefined();
+    vi.setSystemTime(at + 3 * 3600_000);
+    await expect(later(loadOtherChains("0xd4", true))).resolves.toEqual({ other: 42, chains: [], asOf: at });
+    const before = get.mock.calls.length;
+    await later(loadOtherChains("0xd4")); // an old answer isn't kept in memory
+    expect(get.mock.calls.length).toBe(before + 2);
+    await expect(later(loadOtherChains("0xe5"))).rejects.toThrow(); // nor shown for another wallet
+    vi.setSystemTime(at + 25 * 3600_000);
+    await expect(later(loadOtherChains("0xd4"))).rejects.toThrow();
   });
 });
 

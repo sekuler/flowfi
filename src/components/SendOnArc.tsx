@@ -7,6 +7,7 @@ import { Check, ChevronDown, Search, AlertTriangle } from "lucide-react";
 import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { TokenIcon } from "./TokenIcon";
 import type { PayLink } from "../payLink";
+import { noteActivity, shortAddress, shortAmount } from "../activity";
 import { receiptOrUnknown, TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice, friendlyTxError } from "./UnconfirmedTx";
 
 // Direct transfer of any ERC-20, or the network's own coin (ETH, AVAX) outside Arc, to another address on the same network. Signed by the user's own
@@ -273,6 +274,10 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
         ? await wc.sendTransaction({ to: getAddress(toTrim), value: amtRaw })
         : await wc.sendTransaction({ to: token.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [getAddress(toTrim), amtRaw] }) });
       setTxHash(h);
+      noteActivity(address, {
+        id: h, kind: "send", title: `Send ${shortAmount(amount)} ${token.symbol} to ${shortAddress(toTrim)}`, symbol: token.symbol, from: net.name,
+        src: `${explorer}/tx/${h}`, follow: { by: "chain", chainId: net.chain.id, tx: h }, open: { tab: "home" },
+      });
       const r = await receiptOrUnknown(pc, h);
       if (r.status === "reverted") throw new Error("The transfer reverted onchain. Nothing was sent.");
       setStep("done");

@@ -15,7 +15,7 @@ export default function ToastContainer() {
   }, []);
 
   return (
-    <div style={{ position: "fixed", top: 20, right: 20, zIndex: 9999, display: "flex", flexDirection: "column", gap: 8, pointerEvents: "none" }}>
+    <div style={{ position: "fixed", top: 68, right: 16, zIndex: 9999, display: "flex", flexDirection: "column", gap: 8, pointerEvents: "none" }}>
       {toasts.map((t) => {
         const style = TYPE_STYLE[t.type] ?? TYPE_STYLE.success;
         return (

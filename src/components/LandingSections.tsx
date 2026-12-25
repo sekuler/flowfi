@@ -7,7 +7,7 @@ const CSS = `
 .ff-sec { position: relative; z-index: 1; font-family: 'Geist', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; box-sizing: border-box; }
 .ff-sec-head { text-align: center; margin: 0 auto 40px; max-width: 640px; }
 .ff-sec-kicker { display: inline-block; margin-bottom: 14px; font-size: 12.5px; font-weight: 700; letter-spacing: 2.5px; text-transform: uppercase; color: #3D5AF1; }
-.ff-sec-head h2 { margin: 0; font-size: clamp(32px, 3.8vw, 52px); font-weight: 800; letter-spacing: -1.2px; line-height: 1.08; color: #0F1B3D; }
+.ff-sec-head h2 { margin: 0; font-size: clamp(32px, 3.8vw, 52px); font-weight: 700; letter-spacing: -1.2px; line-height: 1.08; color: #0F1B3D; }
 .ff-sec-head p { margin: 14px 0 0; font-size: 18px; line-height: 1.5; color: #5B6478; }
 
 /* How it works: stacking cards */
@@ -16,7 +16,7 @@ const CSS = `
   background: #fff; border: 1px solid rgba(61,90,241,.14); box-shadow: 0 -2px 14px rgba(15,27,61,.08), 0 24px 40px -30px rgba(36,58,150,.6); transform-origin: 50% 0; will-change: transform; }
 .ff-stack-card::after { content: ""; position: absolute; inset: 0; background: #0F1B3D; opacity: var(--dim, 0); pointer-events: none; }
 .ff-stack-num { font-size: 14px; font-weight: 800; letter-spacing: 2px; color: #3D5AF1; }
-.ff-stack-card h3 { margin: 10px 0 12px; font-size: clamp(28px, 3vw, 40px); font-weight: 800; letter-spacing: -1px; color: #0F1B3D; }
+.ff-stack-card h3 { margin: 10px 0 12px; font-size: clamp(28px, 3vw, 40px); font-weight: 700; letter-spacing: -1px; color: #0F1B3D; }
 .ff-stack-card p { margin: 0; max-width: 460px; font-size: 18px; line-height: 1.55; color: #5B6478; }
 .ff-stack-art { display: flex; align-items: center; justify-content: center; gap: 12px; height: 180px; border-radius: 20px; background: linear-gradient(135deg, #EDF1FF, #F3EEFF); }
 .ff-stack-tile { width: 64px; height: 64px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: #fff; color: #3D5AF1; font-size: 11px; font-weight: 700; box-shadow: 0 10px 20px -12px rgba(36,58,150,.7); }
@@ -103,13 +103,13 @@ export function HowItWorks() {
       <style>{CSS}</style>
       <div className="ff-sec-head">
         <span className="ff-sec-kicker">How it works</span>
-        <h2>Three steps to put USDC to work</h2>
+        <h2 className="flowfi-display">Three steps to put USDC to work</h2>
       </div>
       {STEPS.map((s, i) => (
         <article key={s.title} className="ff-stack-card" style={{ top: 96 + i * 16 }}>
           <div>
             <span className="ff-stack-num">STEP 0{i + 1}</span>
-            <h3>{s.title}</h3>
+            <h3 className="flowfi-display">{s.title}</h3>
             <p>{s.text}</p>
           </div>
           <div className="ff-stack-art" aria-hidden="true">
@@ -138,14 +138,14 @@ export function SecuritySection() {
       <div className="ff-safe">
         <div className="ff-sec-head">
           <span className="ff-sec-kicker">Security</span>
-          <h2>Built to keep you in control</h2>
+          <h2 className="flowfi-display">Built to keep you in control</h2>
           <p>Your wallet, your keys, your decision on every transaction.</p>
         </div>
         <div className="ff-safe-grid">
           {SAFE.map(({ Icon, title, text, link }) => (
             <div key={title} className="ff-safe-item">
               <div className="ff-safe-icon"><Icon size={22} /></div>
-              <h3>{title}</h3>
+              <h3 className="flowfi-display">{title}</h3>
               <p>{text}</p>
               {link && <a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}<ArrowUpRight size={15} /></a>}
             </div>
@@ -172,7 +172,7 @@ export function Faq() {
       <style>{CSS}</style>
       <div className="ff-sec-head">
         <span className="ff-sec-kicker">FAQ</span>
-        <h2>Questions, answered</h2>
+        <h2 className="flowfi-display">Questions, answered</h2>
       </div>
       {FAQS.map((f, i) => (
         <div key={f.q} className={`ff-faq-item${open === i ? " is-open" : ""}`}>

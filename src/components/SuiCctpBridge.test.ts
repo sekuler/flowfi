@@ -3,7 +3,7 @@
 // sent twice or lost.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decodeFunctionData, parseAbi, type Hex } from "viem";
-import { ATTESTATION, FakeWallet, ME, MESSAGE, NONCE, OTHER, REJECTED, click, close, hasButton, inputValue, json, open, saved, text, type, wait } from "../test/bridgeHarness";
+import { bell, ATTESTATION, FakeWallet, ME, MESSAGE, NONCE, OTHER, REJECTED, click, close, hasButton, inputValue, json, open, saved, text, type, wait } from "../test/bridgeHarness";
 
 const TRANSMITTER = "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64", SUI_ME = `0x${"5".repeat(64)}`;
 const USDC = "0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC";
@@ -82,8 +82,8 @@ describe("sending", () => {
 
 describe("finishing a transfer", () => {
   it("cancelled on Arc after leaving Sui: saved, and only Resume is offered", async () => {
-    wallet.answers = [REJECTED]; await send(); expect(records()).toHaveLength(1); expect(hasButton(/^Resume/)).toBe(true); expect(hasButton(/^(Send|Try)/)).toBe(false);
-    w.used = [0n, 1n]; await click("Resume"); expect(text()).toContain("now on Arc"); expect(records()).toEqual([]); expect(k.signed).toHaveLength(1);
+    wallet.answers = [REJECTED]; await send(); expect(records()).toHaveLength(1); expect(bell()).toMatchObject([{ title: "12.5 USDC", from: "Sui", to: "Arc", follow: { by: "circle", domain: 8, tx: DIGEST, sign: true } }]); expect(hasButton(/^Resume/)).toBe(true); expect(hasButton(/^(Send|Try)/)).toBe(false);
+    w.used = [0n, 1n]; await click("Resume"); expect(text()).toContain("now on Arc"); expect(records()).toEqual([]); expect(k.signed).toHaveLength(1); expect(bell()[0].stage).toBe("arrived");
   });
   it("already received: no second transaction", async () => { pend(); w.used = [1n]; await screen(); await click("Resume"); expect(wallet.sent).toEqual([]); expect(records()).toEqual([]); });
   it("the wallet's transaction went through but the message is still open (cancelled there): the record is kept", async () => {

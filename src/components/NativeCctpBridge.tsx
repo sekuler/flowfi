@@ -9,7 +9,9 @@ import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX, USDC_ERC20_DECIMALS } from "../ch
 import { USDC_LOGO, ARC_LOGO } from "./tokenLogos";
 import { isUserRejection, friendlyTxError } from "./UnconfirmedTx";
 import { minedTx, pendingStore, TxReplaced, UNFINISHED_ELSEWHERE } from "../pendingTransfer";
+import { arriveActivity, dropActivity, hasArrived, noteActivity, renameActivity, shortAmount, useArrived } from "../activity";
 import { SOURCE_CHAINS, type SourceChain } from "./cctpSourceChains";
+import OnTop from "./OnTop";
 import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 
 // Native Circle CCTP V2 bridge into Arc Mainnet -- burn on the source
@@ -233,14 +235,34 @@ export default function NativeCctpBridge({ address, provider, prefill, onMove }:
   const forwarding = forwardFeeRaw !== null;
 
   function savePending(hash: string, idx: number, amt: string, forwarded: boolean) {
+    const before = pendingFor(address).read()?.hash;
     pendingFor(address).save({ hash, sourceIdx: idx, address, amount: amt, forwarded });
+    if (before && before !== hash) renameActivity(address, before, hash);
+    noteSent(hash, idx, amt, forwarded);
   }
-  function clearPending() { pendingFor(address).clear(); }
+  /** `arrived`: the USDC is on Arc. Without it nothing was sent, or the user put the transfer aside. */
+  function clearPending(arrived = false, arcHash?: string) {
+    const hash = pendingFor(address).read()?.hash;
+    pendingFor(address).clear();
+    if (hash && arrived) arriveActivity(address, hash, arcHash && `https://arc.etherscan.io/tx/${arcHash}`);
+    else if (hash) dropActivity(address, hash);
+  }
+  // The bell follows it from here, also when this page is left.
+  function noteSent(hash: string, idx: number, amt: string, forwarded: boolean) {
+    const c = SOURCE_CHAINS[idx], url = c.chain.blockExplorers?.default.url;
+    noteActivity(address, {
+      id: hash, kind: "transfer", title: `${shortAmount(amt)} USDC`, symbol: "USDC", from: c.name, to: "Arc", via: "Circle CCTP",
+      about: PREFER_FAST && c.fastTransfer ? FAST_WAIT_LABEL : STANDARD_WAIT[c.key]?.label, src: url && `${url.replace(/\/+$/, "")}/tx/${hash}`,
+      follow: { by: "circle", domain: c.domain, tx: hash, ...(forwarded ? {} : { sign: true }) }, open: { tab: "mainnetbridge", part: "cctp" },
+    });
+  }
 
   // An earlier transfer whose burn went through but whose mint on Arc never finished.
   useEffect(() => {
     const p = pendingFor(address).read();
     if (!p?.hash || typeof p.sourceIdx !== "number" || !SOURCE_CHAINS[p.sourceIdx]) return;
+    if (hasArrived(address, p.hash)) { pendingFor(address).clear(); return; } // finished while this page was closed
+    noteSent(p.hash, p.sourceIdx, p.amount ?? "", !!p.forwarded);
     setBurnTxHash(p.hash);
     setBurnSourceIdx(p.sourceIdx);
     setSourceIdx(p.sourceIdx);
@@ -428,7 +450,7 @@ export default function NativeCctpBridge({ address, provider, prefill, onMove }:
     if (mintStep?.txHash) setMintTxHash(mintStep.txHash);
 
     if (result.state === "success") {
-      clearPending();
+      clearPending(true, mintStep?.txHash);
       setStep("done");
       return;
     }
@@ -564,7 +586,7 @@ export default function NativeCctpBridge({ address, provider, prefill, onMove }:
         const fwdHash = await pollForwardedMint(burnHash, src.domain, resume ? 1 : waitMax);
         if (fwdHash) {
           setMintTxHash(fwdHash);
-          clearPending();
+          clearPending(true, fwdHash);
           setStep("done");
           return;
         }
@@ -594,7 +616,7 @@ export default function NativeCctpBridge({ address, provider, prefill, onMove }:
       try {
         const nonce = `0x${(message as string).slice(26, 90)}` as `0x${string}`;
         const used = await arcPublicClient.readContract({ address: CCTP_MESSAGE_TRANSMITTER_V2, abi: USED_NONCES_ABI, functionName: "usedNonces", args: [nonce] });
-        if (Number(used) > 0) { clearPending(); setStep("done"); return; }
+        if (Number(used) > 0) { clearPending(true); setStep("done"); return; }
       } catch { /* check failed, continue with the normal mint */ }
 
       setStep("minting");
@@ -609,7 +631,7 @@ export default function NativeCctpBridge({ address, provider, prefill, onMove }:
       const mintNonce = `0x${(message as string).slice(26, 90)}` as `0x${string}`;
       const mintUsed = await arcPublicClient.readContract({ address: CCTP_MESSAGE_TRANSMITTER_V2, abi: USED_NONCES_ABI, functionName: "usedNonces", args: [mintNonce] });
       if (Number(mintUsed) === 0) throw new Error("We couldn't confirm the mint on Arc yet. Use Resume to check again.");
-      clearPending();
+      clearPending(true, mintHash);
       setStep("done");
     } catch (e: unknown) {
       setError(friendlyTxError(e, "Something went wrong."));
@@ -630,6 +652,13 @@ export default function NativeCctpBridge({ address, provider, prefill, onMove }:
 
   const busy = step !== "idle" && step !== "done" && step !== "error";
   const unfinished = step === "error" && !!burnTxHash;
+  // It arrived while this page said "unfinished".
+  const landed = useArrived(address, unfinished ? burnTxHash : null);
+  useEffect(() => {
+    if (!landed) return;
+    pendingFor(address).clear();
+    setError(null); setStep("done");
+  }, [landed]); // eslint-disable-line react-hooks/exhaustive-deps
   const locked = busy || unfinished;
 
   function resetForm() {
@@ -919,7 +948,7 @@ export default function NativeCctpBridge({ address, provider, prefill, onMove }:
       )}
 
       {pickerOpen && (
-        <div onClick={() => setPickerOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(17,24,39,0.45)", backdropFilter: "blur(3px)", display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem" }}>
+        <OnTop><div onClick={() => setPickerOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(17,24,39,0.45)", backdropFilter: "blur(3px)", display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem" }}>
           <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: 420, maxHeight: "80vh", display: "flex", flexDirection: "column", background: "#fff", borderRadius: 24, boxShadow: "0 24px 60px rgba(17,24,39,0.25)", overflow: "hidden" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "1.1rem 1.25rem 0.6rem" }}>
               <span style={{ fontSize: 17, fontWeight: 800, color: "#111827" }}>Select network</span>
@@ -953,7 +982,7 @@ export default function NativeCctpBridge({ address, provider, prefill, onMove }:
               })}
             </div>
           </div>
-        </div>
+        </div></OnTop>
       )}
     </div>
     {!isMobile && summaryCard}

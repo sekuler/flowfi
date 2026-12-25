@@ -12,7 +12,7 @@ import { takePayLink, type PayLink } from "../payLink";
 import CircleAllianceCard from "./CircleAllianceCard";
 import HomeMap from "./flowmap/HomeMap";
 import { everyWhileUsed } from "./whileUsed";
-import { listOf, usePortfolio, type MainnetBalances, type Part } from "./usePortfolio";
+import { clockTime, listOf, usePortfolio, type MainnetBalances, type Part } from "./usePortfolio";
 import { otherChainName, type OtherChain } from "./otherChains";
 import { USDC_LOGO, EURC_LOGO } from "./tokenLogos";
 import { loadLifiDiamond, describeTx, metaFor, counterpartOf, fetchAllActivity, txLink, type Tx } from "./txUtils";
@@ -221,6 +221,7 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
   }, [address]);
 
   const { total, parts, debt, holdings, change, settled, ready, otherChains, otherLoading, unknown, missing, retry } = usePortfolio(address, balances);
+  const oldAt = otherChains?.asOf ?? null; // the other chains are the last known ones, from then
   const [hidden, setHidden] = useState(false);
   const owned = holdings.filter((d) => d.n > 0);
   // "New" only when everything was read and there really is nothing. A read that failed says so instead.
@@ -302,9 +303,9 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
         {otherLoading && !parts.some((p) => p.key === "other") && where("Other chains", "…", PART_COLORS.other)}
       </div>
     )}
-    {ready && missing.length > 0 && (
+    {ready && (missing.length > 0 || oldAt) && (
       <span role="status" className="fm-side">
-        {walletUnknown ? "Arc didn't answer, so your balances can't be shown right now. Your assets are where you left them." : `Not included right now: ${listOf(missing)}.`}
+        {walletUnknown ? "Arc didn't answer, so your balances can't be shown right now. Your assets are where you left them." : [missing.length > 0 && `Not included right now: ${listOf(missing)}.`, oldAt && `Other chains didn't answer. Showing their balances from ${clockTime(oldAt)}.`].filter(Boolean).join(" ")}
         <button type="button" onClick={readAgain} style={{ padding: "4px 12px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.45)", background: "rgba(255,255,255,0.12)", color: "#FFFFFF", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Try again</button>
       </span>
     )}
@@ -567,7 +568,7 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
       <NetworkGuard provider={provider} />
       <style>{`
         .ffh, .ffh * { font-family: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif; }
-        .ffh .ffh-display { font-family: 'Bricolage Grotesque', 'Geist', system-ui, sans-serif; }
+        .ffh .ffh-display, .ffh .ffh-display * { font-family: 'Bricolage Grotesque', 'Geist', system-ui, sans-serif; }
         .ffh .ffh-mono { font-family: 'Geist Mono', ui-monospace, monospace; }
         .ffh .ffh-send { display: flex; align-items: center; gap: 14px; width: 292px; box-sizing: border-box; padding: 13px 20px 13px 14px; border: none; border-radius: 22px; cursor: pointer; font-family: inherit; text-align: left; color: #fff; background: linear-gradient(120deg, #2F4BE0, #5B78FF); box-shadow: 0 18px 34px -18px rgba(47,75,224,0.95); transition: transform 0.18s, box-shadow 0.18s; }
         .ffh .ffh-send:hover { transform: translateY(-2px); box-shadow: 0 24px 38px -18px rgba(47,75,224,1); }

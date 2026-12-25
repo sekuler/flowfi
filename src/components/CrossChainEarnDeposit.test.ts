@@ -3,7 +3,7 @@
 // checks before it, and that a deposit is never sent twice or lost.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decodeAbiParameters, decodeFunctionData, encodeAbiParameters, encodeEventTopics, erc20Abi, parseAbi, parseAbiParameters, slice, size, type Hex } from "viem";
-import { ATTESTATION, FakeWallet, ME, MESSAGE, NONCE, REJECTED, click, close, h32, hasButton, json, open, saved, text, type, wait } from "../test/bridgeHarness";
+import { bell, ATTESTATION, FakeWallet, ME, MESSAGE, NONCE, REJECTED, click, close, h32, hasButton, json, open, saved, text, type, wait } from "../test/bridgeHarness";
 
 const MESSENGER = "0x71f54F818671cD0D7ea140Da213e5C8b5C92a408", EXECUTOR = "0xFa7be2f04F3Ad4ca969260729c6d45B5625984A7", HANDLER = "0x16529813203f77E036576666336554a1210dce4D";
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", VAULT = "0x6666666666666666666666666666666666666666";
@@ -13,6 +13,7 @@ const EV = parseAbi(["event Executed(bytes4 indexed transport,uint8 version,addr
 const k = vi.hoisted(() => ({ client: null as null | ((id: number) => object) }));
 vi.mock("viem", async (orig) => ({ ...(await orig<typeof import("viem")>()), createPublicClient: ({ chain }: { chain: { id: number } }) => new Proxy({}, { get: (_, p) => (k.client!(chain.id) as Record<PropertyKey, unknown>)[p] }) }));
 import CrossChainEarnDeposit from "./CrossChainEarnDeposit";
+import { arriveActivity } from "../activity";
 
 const FEE = 200000n;
 let w: { balance: bigint; allowance: bigint; accepts: boolean; onchainFee: bigint; quoteOver: object; quotes: any[]; ttl: number; message: object | null; netDown: number; executed: boolean; used: bigint; simulate: Error | null; receipt: (h: Hex, o?: (r: object) => void) => object };
@@ -105,5 +106,18 @@ describe("Circle couldn't deliver", () => {
   it("that transaction was cancelled in the wallet: not shown as deposited, the record is kept", async () => {
     await go(); w.receipt = (_, on) => { on?.({ reason: "cancelled" }); return { status: "success", transactionHash: h32("e") }; }; w.executed = false;
     await click("Finish on Arc"); expect(text()).not.toContain("Deposited 100"); expect(saved()[key]).toBeTruthy(); expect(hasButton(/^Finish on Arc/)).toBe(true);
+  });
+});
+
+describe("behind the bell", () => {
+  it("follows the deposit into its vault", async () => {
+    w.message = null; await go();
+    expect(bell()).toMatchObject([{ id: h32("2"), kind: "earn", title: "100 USDC", from: "Base", to: "Test Vault", stage: "sent", follow: { by: "circle", domain: 6, tx: h32("2") }, open: { tab: "morphomainnet", part: VAULT } }]);
+    w.message = delivered; await wait(5000); expect(bell()).toMatchObject([{ stage: "arrived", dst: `https://arc.etherscan.io/tx/${h32("f")}` }]);
+  });
+  it("nothing was sent: nothing is listed", async () => { w.receipt = (h) => ({ status: h === h32("2") ? "reverted" : "success", transactionHash: h }); await go(); expect(bell()).toEqual([]); });
+  it("the bell sees it arrive while the page says it couldn't be delivered", async () => {
+    w.message = { forwardState: "FAILED", message: MESSAGE, attestation: ATTESTATION }; await go(); expect(hasButton(/^Finish on Arc/)).toBe(true);
+    arriveActivity(ME, h32("2")); await wait(0); expect(text()).toContain("Deposited 100 USDC"); expect(saved()).toEqual({}); expect(wallet.sent).toHaveLength(2);
   });
 });

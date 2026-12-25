@@ -18,6 +18,14 @@ The **Bridge** page has four tabs. Three use Circle's own burn-and-mint transfer
 
 **Source chains:** Ethereum, Base, Arbitrum, Optimism, Avalanche, Polygon, Unichain, Linea, Codex, Sonic, World Chain, Monad, Sei, XDC, HyperEVM, Ink, Plume and Morph.
 
+### Follow a transfer
+
+Once you have signed, the bell at the top of every page follows the transfer: sent, being delivered, arrived. You can leave the page or close the tab. When you come back with the same wallet, it goes on from where the transfer really is, and tells you when it has arrived. If something is left for you to do, the bell turns orange and **Finish on Arc** takes you to the right screen.
+
+The bell works the same way for the other tabs on this page, for [deposits from another chain](/use/earn-from-another-chain), and for [Gateway](/use/gateway). Swaps, payments and deposits on Arc are listed there too.
+
+The list is kept in your own browser, for each wallet. "Arrived" is only shown when Arc or the service that carries the transfer has confirmed it.
+
 ### If a transfer is interrupted
 
 If you close the page or lose connection after the burn, nothing is lost. The burn is recorded and Circle signs the transfer. Come back to the Bridge page and use **Resume**. Before finishing a transfer by hand, FlowFi checks onchain whether it was already completed, so a transfer can never be paid out twice.

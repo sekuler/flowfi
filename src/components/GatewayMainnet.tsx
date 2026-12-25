@@ -10,6 +10,7 @@ import { useIsMobile } from "../useIsMobile";
 import { UnifiedBalanceKit } from "@circle-fin/unified-balance-kit";
 import { createKitAdapter } from "../kitAdapter";
 import { isUserRejection, friendlyTxError } from "./UnconfirmedTx";
+import { arriveActivity, noteActivity, noteGatewayDeposit, shortAmount } from "../activity";
 
 // Circle Gateway on MAINNET: one balance across chains for USDC, EURC and cirBTC.
 // EURC/cirBTC support: Unified Balance Kit 1.9.0 (Oct 23, 2026). Chain list, token addresses and
@@ -139,7 +140,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
   // USDC sitting in the wallet itself (not yet deposited into Gateway), per chain.
   const [walletBal, setWalletBal] = useState<Record<string, number>>({});
   // A deposit Gateway hasn't credited yet. Kept in localStorage so it survives leaving the page.
-  const [arriving, setArriving] = useState<{ chain: string; amount: number; eta: number; baseline: number; token?: GToken } | null>(null);
+  const [arriving, setArriving] = useState<{ chain: string; amount: number; eta: number; baseline: number; token?: GToken; /** Its line behind the bell. */ id?: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const arrivingKey = owner ? `flowfi-gw-arriving-${owner.toLowerCase()}` : null;
   useEffect(() => {
@@ -243,6 +244,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
       const out = await refresh();
       const got = out?.[arriving.chain]?.available ?? 0;
       if (got >= arriving.baseline + arriving.amount * 0.99) {
+        if (owner && arriving.id) arriveActivity(owner, arriving.id);
         saveArriving(null);
         setDStep("done");
         setDMsg(`${arriving.amount} ${arriving.token ?? "USDC"} is now in your Gateway balance.`);
@@ -265,7 +267,11 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
     const depToken = dep.tokens.USDC!; // the manual path below is USDC only
     setDStep("busy"); setDMsg(null);
     let kitDeposit = false;
-    const track = () => saveArriving({ chain: dep.key, amount: Number(depAmount), eta: Date.now() + (dep.slow ? 20 * 60000 : 60000), baseline: bal?.[dep.key]?.available ?? 0, token });
+    const track = () => {
+      const id = `gateway-${Date.now()}`, eta = Date.now() + (dep.slow ? 20 * 60000 : 60000), baseline = bal?.[dep.key]?.available ?? 0;
+      saveArriving({ chain: dep.key, amount: Number(depAmount), eta, baseline, token, id });
+      noteGatewayDeposit(owner, { id, amount: depAmount.trim(), token, from: dep.name, domain: dep.domain, baseline, until: eta + 15 * 60000, about: dep.slow ? "about 20 min" : "under a minute" });
+    };
     try {
       if (USE_KIT) {
         await switchTo(provider!, dep.chain);
@@ -378,6 +384,10 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
       transferId = tid;
      }
 
+      noteActivity(owner, {
+        id: transferId, kind: "gateway", title: `${shortAmount(tAmount)} ${token}`, symbol: token, from: "Gateway", to: to.name, via: "Circle Gateway", about: "under a minute",
+        follow: { by: "gateway", id: transferId }, open: { tab: "gatewaymainnet" },
+      });
       setTMsg(`Circle is delivering your ${token} on ${to.name}...`);
       const start = Date.now();
       while (Date.now() - start < 300000) {
@@ -385,6 +395,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
         const st = await fetch(`${GATEWAY_API}/v1/transfer/${transferId}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({}));
         const status = String(st?.status ?? "").toLowerCase();
         if (status === "confirmed" || status === "finalized") {
+          arriveActivity(owner, transferId);
           setTStep("done"); setTMsg(`${tAmount} ${token} delivered on ${to.name}.`); setTAmount(""); setTimeout(refresh, 2000);
           return;
         }

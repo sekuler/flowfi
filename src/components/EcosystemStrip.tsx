@@ -28,7 +28,7 @@ const CSS = `
 .ff-eco-orn { display: flex; align-items: center; justify-content: center; gap: 12px; color: #3D5AF1; }
 .ff-eco-orn::before, .ff-eco-orn::after { content: ""; width: 120px; height: 1px; background: linear-gradient(90deg, transparent, rgba(61,90,241,.75)); }
 .ff-eco-orn::after { transform: scaleX(-1); }
-.ff-eco-title { width: fit-content; margin: 10px auto 28px; padding: 0 16px; text-align: center; font-family: 'Source Serif 4', Georgia, 'Times New Roman', serif; font-size: clamp(34px, 5.4vw, 72px); line-height: 1.1; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: #3D5AF1; background: linear-gradient(90deg, #7B5CF0, #3D5AF1 55%, #3D8BF1); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.ff-eco-title { width: fit-content; margin: 10px auto 28px; padding: 0 16px; text-align: center; font-size: clamp(34px, 4.4vw, 60px); line-height: 1.15; font-weight: 700; letter-spacing: -.035em; color: #3D5AF1; background: linear-gradient(90deg, #7B5CF0, #3D5AF1 55%, #3D8BF1); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .ff-eco-panel { padding: 14px 0; background: linear-gradient(135deg, #E6EBFF, #F1EDFF); border-block: 1px solid rgba(61,90,241,.13); }
 .ff-eco-view { overflow: hidden; padding: 10px 0 12px;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); }
@@ -77,7 +77,7 @@ export default function EcosystemStrip() {
     <section className="ff-eco" aria-label="Ecosystem on Arc">
       <style>{CSS}</style>
       <div className="ff-eco-orn" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1c1 6.6 4.4 10 11 11-6.6 1-10 4.4-11 11-1-6.6-4.4-10-11-11 6.6-1 10-4.4 11-11z" /></svg></div>
-      <h2 className="ff-eco-title">Ecosystem on Arc</h2>
+      <h2 className="flowfi-display ff-eco-title">Ecosystem on Arc</h2>
       <div className="ff-eco-panel">
         <div className="ff-eco-view">
           <Row items={TOP} className="ff-eco-track--split" />

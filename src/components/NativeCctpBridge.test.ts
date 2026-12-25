@@ -3,7 +3,7 @@
 // transfer is never sent twice or lost when the answer doesn't come, the page is closed or the account is switched.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decodeFunctionData, erc20Abi, parseAbi, type Hex } from "viem";
-import { ATTESTATION, FakeWallet, ME, MESSAGE, NONCE, OTHER, REJECTED, button, click, close, h32, hasButton, json, open, saved, text, type, wait } from "../test/bridgeHarness";
+import { ATTESTATION, FakeWallet, ME, MESSAGE, NONCE, OTHER, REJECTED, bell, button, click, close, h32, hasButton, json, open, saved, text, type, wait } from "../test/bridgeHarness";
 
 const MESSENGER = "0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d", TRANSMITTER = "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64", PLUME_USDC = "0x222365EF19F7947e5484218551B56bb3965Aa7aF";
 const ARC = "0x13b2", PLUME = 16, BASE = 4;
@@ -23,6 +23,7 @@ vi.mock("@circle-fin/bridge-kit", () => ({ BridgeKit: class {
   bridge(p: Record<string, any>) { k.params.push(p); return k.run!((e, values) => (this.on as any)[e]?.({ values })); }
 } }));
 import NativeCctpBridge from "./NativeCctpBridge";
+import { arriveActivity } from "../activity";
 
 const FEES = [{ finalityThreshold: 1000, minimumFee: 1, forwardFee: { med: 60000, high: 80000 } }, { finalityThreshold: 2000, minimumFee: 0, forwardFee: { med: 60000, high: 80000 } }];
 let w: { balance: bigint; fees: unknown; message: object | null; netDown: number; used: bigint[]; receipt: (h: Hex, o?: (r: object) => void) => object };
@@ -166,5 +167,40 @@ describe("the manual path (chains the kit doesn't cover, here Plume)", () => {
   it("a reverted burn leaves nothing to resume", async () => {
     w.receipt = (h) => ({ status: h === h32("2") ? "reverted" : "success", transactionHash: h });
     await send("Plume", "100"); expect(text()).toContain("No USDC was burned."); expect(saved()).toEqual({}); expect(button(/^Try again/)).toBeTruthy();
+  });
+});
+
+describe("behind the bell", () => {
+  it("lists the transfer the moment it is sent, and says when it arrived", async () => {
+    let during: unknown; const run = k.run!;
+    k.run = async (emit) => { const r = await run(emit); during = bell(); return r; };
+    await send("Base", "12.5");
+    expect(during).toMatchObject([{ id: h32("a"), title: "12.5 USDC", from: "Base", to: "Arc", stage: "sent", src: `https://basescan.org/tx/${h32("a")}`, follow: { by: "circle", domain: 6, tx: h32("a") }, open: { tab: "mainnetbridge", part: "cctp" } }]);
+    expect((during as { follow: object }[])[0].follow).not.toHaveProperty("sign");
+    expect(bell()).toMatchObject([{ id: h32("a"), stage: "arrived" }]);
+  });
+  it("knows when the last signature is the user's own", async () => {
+    w.fees = [{ finalityThreshold: 2000, minimumFee: 0 }];
+    await send("Base", "10"); expect(bell()[0].follow).toMatchObject({ by: "circle", sign: true });
+  });
+  it("an unfinished transfer from before is listed too, and Dismiss takes it off", async () => {
+    pend({ forwarded: true }); await screen(); expect(bell()).toMatchObject([{ id: h32("7"), title: "25 USDC", stage: "sent" }]);
+    await click(/^Already finished/); expect(bell()).toEqual([]); expect(saved()).toEqual({});
+  });
+  it("sped up: one line, under the hash that landed. Cancelled or reverted: none", async () => {
+    w.receipt = (h, on) => { if (h === h32("2")) { on?.({ reason: "repriced" }); return { status: "success", transactionHash: h32("d") }; } return { status: "success", transactionHash: h }; };
+    await send("Plume", "100"); expect(bell().map((a) => a.id)).toEqual([h32("d")]);
+    await close(); localStorage.clear(); wallet = new FakeWallet();
+    w.receipt = (h) => ({ status: h === h32("2") ? "reverted" : "success", transactionHash: h });
+    await send("Plume", "100"); expect(bell()).toEqual([]);
+  });
+  it("the bell sees it arrive while the page says unfinished: the page is done and its record gone", async () => {
+    pend({ forwarded: true }); await screen(); expect(hasButton(/^Resume/)).toBe(true);
+    arriveActivity(ME, h32("7")); await wait(0);
+    expect(text()).toContain("Your USDC is now on Arc."); expect(saved()).toEqual({}); expect(wallet.sent).toEqual([]);
+  });
+  it("arrived while the page was closed: it opens empty, ready for the next one", async () => {
+    pend({ forwarded: true }); await screen(); await close(); arriveActivity(ME, h32("7"));
+    await screen(); expect(saved()).toEqual({}); expect(text()).not.toContain("unfinished"); await type("5"); expect(hasButton(/^Review/)).toBe(true);
   });
 });

@@ -9,7 +9,7 @@ const CSS = `
 .ff-foot-glow { position: absolute; width: 420px; height: 420px; left: -130px; top: -190px; border-radius: 50%; background: radial-gradient(circle, rgba(91,120,255,.2), transparent 68%); pointer-events: none; }
 .ff-foot-main { position: relative; padding: 68px clamp(32px, 5vw, 96px) 48px; display: grid; grid-template-columns: auto repeat(3, minmax(110px, 1fr)) auto; gap: 44px; }
 .ff-foot-brand { display: flex; align-items: flex-start; gap: 24px; padding-right: 44px; border-right: 1px solid rgba(61,90,241,.18); }
-.ff-foot-name { margin: -2px 0 6px; font-family: 'Source Serif 4', Georgia, 'Times New Roman', serif; font-size: 50px; line-height: 1.05; font-weight: 600; letter-spacing: -.01em; color: #0F1B3D; }
+.ff-foot-name { margin: -2px 0 6px; font-size: 50px; line-height: 1.05; font-weight: 700; letter-spacing: -.03em; color: #0F1B3D; }
 .ff-foot-name span { color: #3D5AF1; }
 .ff-foot-tag { margin: 0 0 8px; font-size: 19px; font-weight: 600; color: #0F1B3D; white-space: nowrap; }
 .ff-foot-desc { margin: 0; font-size: 15px; line-height: 1.5; color: #5B6478; white-space: nowrap; }
@@ -71,7 +71,7 @@ export default function SiteFooter({ mark, product }: { mark: ReactNode; product
             <span className="ff-flowmark-inner">{mark}</span>
           </div>
           <div>
-            <p className="ff-foot-name">Flow<span>Fi</span></p>
+            <p className="flowfi-display ff-foot-name">Flow<span>Fi</span></p>
             <p className="ff-foot-tag">Keep your assets flowing.</p>
             <p className="ff-foot-desc">Bridge, swap and earn on Arc from one app.</p>
           </div>

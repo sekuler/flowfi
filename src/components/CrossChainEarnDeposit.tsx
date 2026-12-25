@@ -5,6 +5,7 @@ import { arcMainnet } from "../chains";
 import { SOURCE_CHAINS, type SourceChain } from "./cctpSourceChains";
 import { friendlyTxError, isUserRejection } from "./UnconfirmedTx";
 import { minedTx, TxReplaced } from "../pendingTransfer";
+import { arriveActivity, dropActivity, noteActivity, renameActivity, shortAmount, useArrived } from "../activity";
 import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 import {
   ARC_DOMAIN, GENERIC_EXECUTOR, TOKEN_MESSENGER_WITH_FEES, TMWF_ABI, EXECUTOR_ABI,
@@ -20,6 +21,7 @@ const arc = createPublicClient({ chain: arcMainnet, transport: http() });
 const pendingKey = (a: string) => `flowfi-xearn-${a.toLowerCase()}`;
 const hasPending = (a: string) => { try { return localStorage.getItem(pendingKey(a)) !== null; } catch { return false; } };
 type Pending = { src: string; burnTx: Hex; amount: string; vault: string; vaultName: string };
+const readPending = (a: string): Pending | null => { try { return JSON.parse(localStorage.getItem(pendingKey(a)) ?? "null"); } catch { return null; } };
 type Step = "idle" | "working" | "delivering" | "done" | "failed";
 
 const trim = (s: string) => (s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s);
@@ -73,7 +75,7 @@ export default function CrossChainEarnDeposit({ owner, provider, vault, vaultNam
   useEffect(() => {
     try {
       const p = JSON.parse(localStorage.getItem(pendingKey(owner)) ?? "null") as Pending | null;
-      if (p?.burnTx && SOURCE_CHAINS.some((c) => c.key === p.src)) { setPending(p); setSrcKey(p.src); setBurnTx(p.burnTx); setAmount(p.amount); track(p); }
+      if (p?.burnTx && SOURCE_CHAINS.some((c) => c.key === p.src)) { setPending(p); setSrcKey(p.src); setBurnTx(p.burnTx); setAmount(p.amount); noteSent(p); track(p); }
     } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [owner]);
@@ -118,10 +120,31 @@ export default function CrossChainEarnDeposit({ owner, provider, vault, vaultNam
   const short = balance !== null && total !== null && total > balance;
   const canGo = !busy && amt > 0n && quote !== null && !short && step !== "done";
 
-  function savePending(p: Pending | null) {
+  /** null ends it: `inVault` with the Arc transaction when it's known, or nothing was sent. */
+  function savePending(p: Pending | null, inVault = false, tx?: Hex) {
+    const before = readPending(owner);
+    if (p) {
+      if (before && before.burnTx !== p.burnTx) renameActivity(owner, before.burnTx, p.burnTx);
+      noteSent(p);
+    } else if (before && inVault) arriveActivity(owner, before.burnTx, tx && `https://arc.etherscan.io/tx/${tx}`);
+    else if (before) dropActivity(owner, before.burnTx);
     try { if (p) localStorage.setItem(pendingKey(owner), JSON.stringify(p)); else localStorage.removeItem(pendingKey(owner)); } catch { /* ignore */ }
     setPending(p);
   }
+
+  // The bell follows it from here, also when this page is left.
+  function noteSent(p: Pending) {
+    const c = SOURCE_CHAINS.find((x) => x.key === p.src);
+    if (!c) return;
+    noteActivity(owner, {
+      id: p.burnTx, kind: "earn", title: `${shortAmount(p.amount)} USDC`, symbol: "USDC", from: c.name, to: p.vaultName, via: "Circle CCTP",
+      about: c.fastTransfer ? "under a minute" : "15–20 min", src: c.chain.blockExplorers && `${c.chain.blockExplorers.default.url.replace(/\/+$/, "")}/tx/${p.burnTx}`,
+      follow: { by: "circle", domain: c.domain, tx: p.burnTx }, open: { tab: "morphomainnet", part: p.vault },
+    });
+  }
+  // It arrived while this page said that it hadn't.
+  const landed = useArrived(owner, step === "failed" ? pending?.burnTx : null);
+  useEffect(() => { if (landed) { savePending(null); setStep("done"); setMsg(null); onDone(); } }, [landed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function track(p: Pending) {
     if (tracking.current === p.burnTx) return; // already polling this transfer
@@ -138,13 +161,13 @@ export default function CrossChainEarnDeposit({ owner, provider, vault, vaultNam
         const st = await forwardStatus(s, p.burnTx);
         if (st.state === "complete") {
           setArcTx(st.arcTx);
-          if (await depositConfirmed(arc, st.arcTx).catch(() => true)) { savePending(null); setStep("done"); setMsg(null); onDone(); return; }
+          if (await depositConfirmed(arc, st.arcTx).catch(() => true)) { savePending(null, true, st.arcTx); setStep("done"); setMsg(null); onDone(); return; }
           setStep("failed"); setMsg("Circle's transaction on Arc didn't go through. Your transfer is saved and can be completed on Arc.");
           return;
         }
         if (st.state === "failed") {
           // Already finished by hand on an earlier visit: only Circle's executor can use this message, and it deposits.
-          if (st.message && (await messageUsed(arc, st.message))) { savePending(null); setStep("done"); setMsg(null); onDone(); return; }
+          if (st.message && (await messageUsed(arc, st.message))) { savePending(null, true); setStep("done"); setMsg(null); onDone(); return; }
           setRelay(st.message && st.attestation ? { message: st.message, attestation: st.attestation } : null);
           setStep("failed");
           setMsg("Circle couldn't finish the deposit on Arc yet. Your USDC isn't lost: the transfer is signed by Circle and can be completed on Arc.");
@@ -227,7 +250,7 @@ export default function CrossChainEarnDeposit({ owner, provider, vault, vaultNam
       const rc = await minedTx(arc, h);
       if (rc.status !== "success") throw new Error("The transaction reverted on Arc.");
       if (!ranDeposit(rc.logs)) throw new Error("We couldn't confirm the deposit on Arc yet. Try again in a few minutes.");
-      setArcTx(rc.transactionHash); savePending(null); setStep("done"); setMsg(null); onDone();
+      setArcTx(rc.transactionHash); savePending(null, true, rc.transactionHash); setStep("done"); setMsg(null); onDone();
     } catch (e) {
       setStep("failed"); setMsg(isUserRejection(e) ? "Cancelled. You can finish it anytime from this page." : friendlyTxError(e, "Couldn't finish on Arc yet. Try again in a few minutes."));
     }

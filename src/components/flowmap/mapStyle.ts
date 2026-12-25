@@ -1,6 +1,6 @@
 /** Styles of the map (FlowMap.tsx). In a string like the rest of Home, so they load only with it. */
 export const MAP_CSS = `
-.fm { position: relative; overflow: hidden; border-radius: 28px; color: #fff; padding: 24px 28px 18px; background: radial-gradient(60% 90% at 50% 52%, #16227A 0%, #0A1036 62%, #070B26 100%); box-shadow: 0 28px 60px -30px rgba(10,16,54,0.9); -webkit-user-select: none; user-select: none; }
+.fm { position: relative; isolation: isolate; overflow: hidden; border-radius: 28px; color: #fff; padding: 24px 28px 18px; background: radial-gradient(60% 90% at 50% 52%, #16227A 0%, #0A1036 62%, #070B26 100%); box-shadow: 0 28px 60px -30px rgba(10,16,54,0.9); -webkit-user-select: none; user-select: none; }
 .fm-head { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
 .fm-parts { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 26px; align-self: flex-end; margin-left: 12px; padding: 2px 0 2px 30px; border-left: 1px solid rgba(157,180,255,0.28); }
 .fm-tag { flex: none; margin-left: auto; padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(157,180,255,0.4); background: rgba(157,180,255,0.12); color: #C9D3FF; font-size: 13px; font-weight: 600; }

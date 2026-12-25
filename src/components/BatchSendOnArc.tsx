@@ -5,6 +5,7 @@ import type { EIP1193Provider } from "viem";
 import { Check, AlertTriangle, Upload } from "lucide-react";
 import { arcMainnet } from "../chains";
 import { TokenIcon } from "./TokenIcon";
+import { noteArcTx, shortAmount } from "../activity";
 import { friendlyTxError, TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice } from "./UnconfirmedTx";
 import { MAX_RECIPIENTS, MULTISEND, TOKENS, parse, parseAmount, parseEqual, hasAmounts, runBatch, type Row, type Tok } from "./batchPayment";
 
@@ -87,7 +88,10 @@ export default function BatchSendOnArc({ address, provider }: { address: string;
     if (!provider || !ready) return;
     setError(null); setTxHash(null);
     try {
-      await runBatch({ provider, me: address as `0x${string}`, token, rows: good, onStep: setStep, onSent: setTxHash });
+      await runBatch({ provider, me: address as `0x${string}`, token, rows: good, onStep: setStep, onSent: (h) => {
+        setTxHash(h);
+        noteArcTx(address, h, { kind: "send", title: `Send ${shortAmount(formatUnits(total, token.decimals))} ${token.symbol} to ${good.length} wallet${good.length === 1 ? "" : "s"}`, symbol: token.symbol, open: { tab: "home" } });
+      } });
       setStep("done");
       setRefresh((n) => n + 1);
     } catch (e: unknown) {

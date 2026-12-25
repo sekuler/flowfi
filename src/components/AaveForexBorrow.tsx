@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { createPublicClient, createWalletClient, custom, http, erc20Abi, formatUnits, parseUnits, maxUint256, parseAbi } from "viem";
 import type { EIP1193Provider } from "viem";
 import { ArrowLeft, RefreshCw, ExternalLink } from "lucide-react";
+import { noteArcTx, shortAmount } from "../activity";
 import { receiptOrUnknown, TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice, friendlyTxError } from "./UnconfirmedTx";
 import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { TokenOnChain } from "./AssetLogos";
@@ -22,6 +23,10 @@ const DEC = 6; // EURC and USDC (ERC-20 side) both use 6 decimals
 const GAS_BUFFER = 50_000n; // keep 0.05 USDC for gas (gas on Arc is paid in USDC)
 const SAFE = 0.7; // MAX borrow uses at most 70% of the borrowing limit (same safe limit as the Morpho markets)
 const WAD = 10n ** 18n;
+// What the bell calls each step (approvals and the collateral switch aren't listed).
+const ACTIVITY: Record<string, ((amount: string) => string) | undefined> = {
+  supply: (a) => `Add ${a} EURC as collateral`, borrow: (a) => `Borrow ${a} USDC`, repay: (a) => `Repay ${a} USDC`, withdraw: (a) => `Withdraw ${a} EURC`,
+};
 
 const SPOKE_ABI = parseAbi([
   "struct Reserve { address underlying; address hub; uint16 assetId; uint8 decimals; uint24 collateralRisk; uint8 flags; uint32 dynamicConfigKey; }",
@@ -249,6 +254,8 @@ export default function AaveForexBorrow({ owner, provider, onBack }: { owner?: `
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const h = await wc.writeContract({ address: to, ...(data as any) });
     setHash(h);
+    const title = ACTIVITY[data.functionName];
+    if (title) noteArcTx(owner!, h, { kind: "loan", title: title(shortAmount(amount)), symbol: data.functionName === "supply" || data.functionName === "withdraw" ? "EURC" : "USDC", open: { tab: "morphomainnet" } });
     const r = await receiptOrUnknown(pc, h);
     if (r.status === "reverted") throw new Error("The transaction reverted onchain.");
   }

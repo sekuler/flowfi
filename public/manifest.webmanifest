@@ -1,0 +1,23 @@
+{
+  "id": "/",
+  "name": "FlowFi",
+  "short_name": "FlowFi",
+  "description": "Bridge, swap and earn on Arc from one app.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F6F5F2",
+  "theme_color": "#FFFFFF",
+  "categories": ["finance"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Bridge to Arc", "short_name": "Bridge", "url": "/bridge" },
+    { "name": "Swap on Arc", "short_name": "Swap", "url": "/swap" },
+    { "name": "Earn on Arc", "short_name": "Earn", "url": "/earn" },
+    { "name": "Live map", "url": "/live" }
+  ]
+}
