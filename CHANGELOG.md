@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- FlowFi from ChatGPT, Claude and other assistants: copy one text into a chat, say what you want, and get a link such as `flowfi.finance/?do=swap&amount=100&token=USDC&buy=EURC` that opens the Copilot with that card. It works for swaps, moves between networks, vaults and the Gateway balance. Without a wallet the connect window opens first and says what the link is for. A link never contains an address, so it can't pay anybody.
+- MCP server: `create_link` makes these links, and estimates come with one. Free, for assistants without a wallet of their own.
+- Agent API: `/skill.md` (also as `/llms.txt`) tells an assistant how to use FlowFi. `openapi.json` declares price, protocol and guidance the way Circle's agent marketplace reads them, and every 402 says how to build the request.
+
 - Copilot: a swap on Arc is done in the chat. "swap 100 USDC to EURC", "half my usdc into cirbtc" or "100 USDC'yi EURC yap" shows a card with what is paid, what arrives and the least that can arrive, and one button. Prices, checks and sending are the ones of the Best price screen. The sentence is read in the browser, without the AI: what could mean something else ("1.000 USDC", "buy 100 EURC with USDC") is asked about, and advice, orders for later, other chains and other people's addresses are never turned into a swap.
 
 - Copilot: bridging, swaps across networks, vaults on Earn and the Gateway balance are done in the chat too. "Bring 50 USDC from Base to Arc", "Base'deki 0.01 ETH'yi Arc'ta USDC yap", "Deposit 20 USDC into Galaxy" or "Withdraw 10 USDC from Gateway to Base" shows a card with both amounts, the fee and one button. What is missing (network, vault, amount) is asked, with what the user has on each. The work is done by the screens of those pages, which can now feed a card instead of drawing themselves, so quotes, checks and sending exist once. The sentence is read in the browser from a fixed list of words: one unknown word, and nothing is offered. An unfinished vault deposit comes before a new one, and an amount that would lose 10% or more to fees isn't offered with one tap.
@@ -16,12 +20,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Agent API and MCP server: a paid answer costs 0.001 USDC instead of 0.01. The price is set in one place (`agent-api/price.mjs`).
+- agent.flowfi.finance is written for people first: one text for assistants, one for agents with their own wallet.
 - Swap: MAX leaves 0.05 USDC for the network fee when USDC is sold, and fills in a short amount.
 - Copilot: new window, with examples to start from. A swap under way keeps its card when the window is closed.
 - AI answers use Claude Haiku 5.5, which costs a tenth of the earlier model per token. The model is set in one place (`api/_lib/ai.js`), and the default ceiling for the whole site is 150 answers a day instead of 50.
 
 ### Fixed
 
+- Agent API: a request without parameters, and a `HEAD` request, get the payment terms (402) instead of 400 or 404. Another method than GET gets 405. What a client adds to its payment is no longer passed on to Circle.
 - Earn: Morpho's notice, shown once before the first action, now also comes before a deposit from another network or from Gateway.
 - Gateway: after signing a transfer, the page says that Circle is delivering it, instead of still asking for the signature.
 - Home: changing the wallet starts the Copilot card afresh.

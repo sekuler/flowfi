@@ -1,6 +1,6 @@
-// A complete swap on Arc from a Circle agent wallet: pays 0.01 USDC for the transaction, checks it, then sends it.
+// A complete swap on Arc from a Circle agent wallet: pays 0.001 USDC for the transaction, checks it, then sends it.
 //   node circle-swap.mjs <wallet> <from> <to> <amount> [--yes]
-// Without --yes it stops before spending anything beyond the 0.01 USDC. Needs the Circle CLI 1.2.3 or newer, logged in.
+// Without --yes it stops before spending anything beyond the 0.001 USDC. Needs the Circle CLI 1.2.3 or newer, logged in.
 import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
@@ -41,9 +41,9 @@ export function needCli() {
   const v = circle(["--version"]).out.match(/(\d+)\.(\d+)\.(\d+)/);
   if (!v || v.slice(1).map(Number).reduce((a, n) => a * 1000 + n, 0) < 1002003) fail(`Circle CLI 1.2.3 or newer is needed (found ${v?.[0] ?? "none"}). Update: npm install -g @circle-fin/cli@latest`);
 }
-// Asks the API and pays its 0.01 USDC from the wallet on `payOn`.
+// Asks the API and pays its 0.001 USDC from the wallet on `payOn`.
 export function paidRequest(path, wallet, payOn = "ARC") {
-  const paid = circle(["services", "pay", `${API}${path}`, "-X", "GET", "--address", wallet, "--chain", payOn, "--max-amount", "0.01", "--timeout", "60", "-q"]);
+  const paid = circle(["services", "pay", `${API}${path}`, "-X", "GET", "--address", wallet, "--chain", payOn, "--max-amount", "0.001", "--timeout", "60", "-q"]);
   if (!paid.ok) fail(`The API request failed:\n${paid.out}\n${paid.err}`);
   try { return JSON.parse(paid.out); } catch { return fail(`Unexpected answer:\n${paid.out}`); }
 }

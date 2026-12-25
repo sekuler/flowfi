@@ -81,8 +81,8 @@ test("money that is lent out: says how much can leave now", async () => {
 });
 test("a withdrawal that pays less is stopped", async () => { set({ deposit: "500000000", short: "1" }); refused(await ask("withdraw"), 409, /pay less/); set({ deposit: "500000000", short: "60000" }); refused(await ask("withdraw", { amount: "all" }), 409, /pay less/); });
 test("gas: a normal wallet needs some, a smart wallet usually has it paid", async () => {
-  set({ deposit: "500000000", cash: "10000" }); refused(await ask("withdraw"), 400, /outside the vault for gas and the API fee/);
-  set({ deposit: "500000000", cash: "10000", code: "0x6001" }); assert.equal((await ask("withdraw")).status, 200);
+  set({ deposit: "500000000", cash: "1000" }); refused(await ask("withdraw"), 400, /outside the vault for gas and the API fee/);
+  set({ deposit: "500000000", cash: "1000", code: "0x6001" }); assert.equal((await ask("withdraw")).status, 200);
 });
 
 // ---------- who and what ----------

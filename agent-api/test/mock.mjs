@@ -4,6 +4,7 @@
 import { readFileSync, appendFileSync } from "node:fs";
 import { decodeFunctionData, encodeFunctionData, encodeFunctionResult, encodeAbiParameters, encodeEventTopics, erc20Abi, parseAbi, parseAbiItem, numberToHex } from "viem";
 import { SIM_ABI } from "../flowfiRoute.mjs";
+import { PRICE_ATOMIC } from "../price.mjs";
 import { bridgeRpc, irisAnswer } from "./mock-bridge.mjs";
 import { earnRpc } from "./mock-earn.mjs";
 
@@ -54,7 +55,7 @@ function receiptLogs(c) {
   const used = mk(0, encodeEventTopics({ abi: [USED], eventName: "AuthorizationUsed", args: { authorizer: lastAuth.from, nonce: lastAuth.nonce } }), "0x");
   const move = (i, to, v) => mk(i, [encodeEventTopics({ abi: [TRANSFER], eventName: "Transfer" })[0], pad(lastAuth.from), pad(to)], encodeAbiParameters([{ type: "uint256" }], [v]));
   // "elsewhere": the payer spent the same nonce on a transfer to somebody else, then paid us nothing.
-  return c.onchain === "elsewhere" ? [used, move(1, A1, 10000n)] : [used, move(1, process.env.PAY_TO, 10000n)];
+  return c.onchain === "elsewhere" ? [used, move(1, A1, BigInt(PRICE_ATOMIC))] : [used, move(1, process.env.PAY_TO, BigInt(PRICE_ATOMIC))];
 }
 function rpcOne(m, c) {
   if (c.rpcDown) return { jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "down" } };
@@ -88,7 +89,7 @@ globalThis.fetch = async (input, init = {}) => {
   if (["rpc.mainnet.arc.io", "rpc.testnet.arc.io", "mainnet.base.org"].includes(host)) return json(Array.isArray(body) ? body.map((m) => rpcOne(m, c)) : rpcOne(body, c));
   if (host === "api.circle.com" && path.endsWith("/settle")) {
     const auth = body.paymentPayload.payload.authorization, id = body.paymentPayload.extensions?.["payment-identifier"]?.info?.id;
-    log("settle", { nonce: auth.nonce, id });
+    log("settle", { nonce: auth.nonce, id, extensions: Object.keys(body.paymentPayload.extensions ?? {}), resource: body.paymentPayload.resource });
     if (c.settle === "timeout") throw new Error("timeout");
     if (c.settle === "pending") return json({ success: false, errorReason: "settlement_pending", extensions: { "settlement-status": { paymentId: "p1", status: "pending" } } });
     if (c.settle === "already") return json({ success: false, errorReason: "invalid_transaction_state" });

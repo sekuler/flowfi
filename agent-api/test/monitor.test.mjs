@@ -57,7 +57,8 @@ test("a vault that closes or opens is reported once; what can't be read isn't ne
 test("daily summary: once a day, after 10:00 Istanbul", () => {
   const s = newState(); const at = (iso, o) => { const r = evaluate(s, good(o), Date.parse(iso)); if (r.daily) s.lastDaily = "2026-12-22"; return r.daily; };
   assert.equal(at("2026-12-22T06:59:00Z"), null); evaluate(s, good({ ledger: paid(A, 1) + paid(A, 2) }), Date.parse("2026-12-22T06:59:30Z"));
-  assert.match(at("2026-12-22T07:00:00Z", { ledger: paid(A, 1) + paid(A, 2) }), /🟢[^]*1 ödeme, 0\.01 USDC/); assert.equal(at("2026-12-22T08:00:00Z"), null);
+  assert.match(at("2026-12-22T07:00:00Z", { ledger: paid(A, 1) + paid(A, 2) }), /🟢[^]*1 ödeme, 0\.001 USDC/); assert.equal(at("2026-12-22T08:00:00Z"), null);
+  assert.match(evaluate(newState(), good({ price: 0.05, ledger: "" }), Date.parse("2026-12-22T07:00:00Z")).daily, /0 ödeme, 0 USDC/);
 });
 test("backup: restores to the exact ledger, keeps 30 days, leaves other files alone", () => {
   const dir = mkdtempSync(join(tmpdir(), "flowfi-mon-")); try {

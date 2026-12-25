@@ -45,7 +45,7 @@ const usd = (n) => String(Math.round(n * 1e6) / 1e6);
 const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 // One round. `seen` is what the checks found; returns the messages to send. Changes `state` in place.
-export function evaluate(state, seen, now, price = 0.01) {
+export function evaluate(state, seen, now, price = seen.price ?? 0.001) {
   const out = [];
   const problem = (id, bad, text, { fails = FAILS_BEFORE_ALERT, recovered = null } = {}) => {
     const p = state.problems[id];
@@ -225,6 +225,7 @@ async function check(state) {
   const payTo = [local, pub].filter(ok).map((r) => String(r.body.payTo).toLowerCase());
   let ledger = null; try { ledger = readFileSync(env.LEDGER_COPY, "utf8"); } catch { /* reported as a problem */ }
   return {
+    price: Number(local?.body?.priceUsdc) || undefined, // the server knows it; this file runs from a folder of its own
     serviceActive: sd.active, restarts: sd.restarts, localOk: ok(local), publicOk: ok(pub),
     payToOk: payTo.length && env.EXPECTED_PAY_TO ? payTo.every((a) => a === env.EXPECTED_PAY_TO.toLowerCase()) : null,
     arcOk, circleOk: typeof circle === "number" && ![502, 503, 504].includes(circle), certDays: cert,
@@ -258,7 +259,7 @@ async function main() {
   const dir = env.STATE_DIRECTORY, file = join(dir, "state.json");
   const state = loadState(file), now = Date.now();
   const seen = await check(state);
-  const { messages, daily } = evaluate(state, seen, now, Number(env.PRICE_USDC || 0.01));
+  const { messages, daily } = evaluate(state, seen, now);
   // Messages that couldn't be delivered wait in the state and go out on the next round.
   state.outbox = [...(state.outbox || []), ...messages].slice(-50);
   saveState(file, state);

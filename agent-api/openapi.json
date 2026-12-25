@@ -2,8 +2,13 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FlowFi Agent API",
-    "version": "1.0.0",
-    "description": "Best swap price on Arc, ready-to-sign swaps, transfers of USDC, EURC and cirBTC to and from Arc, and deposits into large USDC vaults on Arc for AI agents, paid per request with x402. Each quote costs 0.01 USDC on Arc or Base, settled by Circle's Facilitator Service. Quotes are compared live across the FlowFi route (FlowFi's own split router on Arc, which can split one swap across KyberSwap, Uniswap and LI.FI in a single transaction), KyberSwap, Uniswap and LI.FI. If no route exists, the agent is not charged.",
+    "version": "1.1.0",
+    "description": "Best swap price on Arc, ready-to-sign swaps, transfers of USDC, EURC and cirBTC to and from Arc, and deposits into large USDC vaults on Arc for AI agents, paid per request with x402. Each paid request costs 0.001 USDC on Arc or Base, settled by Circle's Facilitator Service. Quotes are compared live across the FlowFi route (FlowFi's own split router on Arc, which can split one swap across KyberSwap, Uniswap and LI.FI in a single transaction), KyberSwap, Uniswap and LI.FI. If no route exists, the agent is not charged.",
+    "x-guidance": "FlowFi swaps, moves and deposits stablecoins on Arc for the wallet that calls it. It returns ready-to-sign transactions and never holds funds or keys.\nWhen to call: /v1/quote for the best price of USDC, EURC, cirBTC or USYC on Arc. /v1/swap to swap them. /v1/bridge to move USDC, EURC or cirBTC between Arc and Base, Ethereum or Arbitrum over Circle's CCTP. /v1/earn (free) to list the USDC vaults on Arc, then /v1/earn/deposit or /v1/earn/withdraw.\nInput: query parameters only, always GET. taker is your own wallet: it pays, signs and receives. amount is in whole tokens, as text (\"100\", \"0.5\").\nOutput: JSON. /v1/swap has approval (may be null) and tx, the others have steps: send them in order from taker and wait for each to confirm. Sign within about a minute.\nPrice: 0.001 USDC per answer over x402, on Arc or Base. No route, no balance or a failed dry run: not charged. After a 503, repeat the same request with the same payment.\nBefore signing, show the user the amount, the minimum received and the fee, and get a clear yes. A vault deposit can lose value.\nNo wallet of your own? Give the user a free link that opens FlowFi with everything filled in: https://agent.flowfi.finance/skill.md",
+    "x-logo": {
+      "url": "https://www.flowfi.finance/favicon.svg",
+      "altText": "FlowFi"
+    },
     "contact": {
       "name": "FlowFi",
       "url": "https://flowfi.finance",
@@ -15,12 +20,28 @@
       "url": "https://agent.flowfi.finance"
     }
   ],
+  "x-agentcash-guidance": {
+    "llmsTxtUrl": "https://agent.flowfi.finance/llms.txt"
+  },
   "paths": {
     "/v1/quote": {
       "get": {
         "operationId": "getBestQuote",
-        "summary": "Best swap quote on Arc (paid, 0.01 USDC via x402)",
+        "summary": "Best swap price on Arc across the FlowFi route, KyberSwap, Uniswap and LI.FI",
         "description": "Call without payment to receive 402 Payment Required with a PAYMENT-REQUIRED header (base64 JSON, x402 v2). Sign the USDC TransferWithAuthorization (EIP-3009) and retry with a PAYMENT-SIGNATURE header. The quote is returned only after the payment is settled on Arc.",
+        "security": [],
+        "x-payment-info": {
+          "price": {
+            "mode": "fixed",
+            "currency": "USD",
+            "amount": "0.001"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        },
         "tags": [
           "swap",
           "dex",
@@ -102,7 +123,7 @@
             }
           },
           "402": {
-            "description": "Payment required: 0.01 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
+            "description": "Payment required: 0.001 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
             "headers": {
               "PAYMENT-REQUIRED": {
                 "description": "Base64 JSON x402 v2 payment requirements",
@@ -191,8 +212,21 @@
     "/v1/swap": {
       "get": {
         "operationId": "buildSwap",
-        "summary": "Ready-to-sign swap transaction on Arc for the agent's wallet (paid, 0.01 USDC via x402)",
+        "summary": "Ready-to-sign swap on Arc at the best verified price, for the agent's own wallet",
         "description": "Same x402 flow as /v1/quote. Returns the best verified route (FlowFi route, KyberSwap or LI.FI) as a transaction for the taker wallet to sign and send itself. FlowFi never holds funds or keys. Safety: the transaction must go to the source's known router, output goes only to the taker, the built route must meet the quote within 0.5% slippage, a swap with more than 3% price impact is refused, approvals are for the exact amount, and every transaction (with its approval, if one is needed) is dry-run onchain first; one that can't be dry-run is never returned. If the taker lacks the balance or no verified route exists, the agent is not charged.",
+        "security": [],
+        "x-payment-info": {
+          "price": {
+            "mode": "fixed",
+            "currency": "USD",
+            "amount": "0.001"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        },
         "tags": [
           "swap",
           "dex",
@@ -248,11 +282,12 @@
             "name": "taker",
             "in": "query",
             "required": true,
-            "description": "The agent's wallet address on Arc. It signs the transaction and receives the output. Must be the wallet that signs the payment, unless allowOtherTaker=true.",
+            "description": "The agent's own wallet. It pays for the request, signs the transaction and receives the result.",
             "schema": {
               "type": "string",
               "pattern": "^0x[0-9a-fA-F]{40}$"
-            }
+            },
+            "example": "0x000000000000000000000000000000000000dEaD"
           },
           {
             "name": "maxImpactBps",
@@ -320,7 +355,7 @@
             }
           },
           "402": {
-            "description": "Payment required: 0.01 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
+            "description": "Payment required: 0.001 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
             "headers": {
               "PAYMENT-REQUIRED": {
                 "description": "Base64 JSON x402 v2 payment requirements",
@@ -408,8 +443,21 @@
     },
     "/v1/bridge": {
       "get": {
-        "summary": "Move USDC, EURC or cirBTC to or from Arc",
+        "summary": "Ready-to-sign transfer of USDC, EURC or cirBTC between Arc and Base, Ethereum or Arbitrum over Circle CCTP, for the agent's own wallet",
         "description": "Same x402 flow as /v1/quote. Returns the transactions that move the token between Arc and another chain over Circle's CCTP, for the agent's wallet to sign and send itself. FlowFi never holds funds or keys. Safety: only Circle's contracts are called, the recipient is always the sending wallet, a smart wallet that can't be reached on the other chain is refused, approvals are for the exact amount, and the transfer is dry-run on the source chain first. Circle delivers on the other chain; nothing has to be signed there.",
+        "security": [],
+        "x-payment-info": {
+          "price": {
+            "mode": "fixed",
+            "currency": "USD",
+            "amount": "0.001"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        },
         "operationId": "bridge",
         "parameters": [
           {
@@ -424,7 +472,8 @@
                 "EURC",
                 "cirBTC"
               ]
-            }
+            },
+            "example": "USDC"
           },
           {
             "name": "from",
@@ -439,7 +488,8 @@
                 "ethereum",
                 "arbitrum"
               ]
-            }
+            },
+            "example": "base"
           },
           {
             "name": "to",
@@ -454,7 +504,8 @@
                 "ethereum",
                 "arbitrum"
               ]
-            }
+            },
+            "example": "arc"
           },
           {
             "name": "amount",
@@ -463,17 +514,19 @@
             "description": "Amount in normal units, e.g. 100",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "100"
           },
           {
             "name": "taker",
             "in": "query",
             "required": true,
-            "description": "The agent's wallet. It signs on the source chain and receives on the other. Must be the wallet that signs the payment, unless allowOtherTaker=true.",
+            "description": "The agent's own wallet. It pays for the request, signs the transaction and receives the result.",
             "schema": {
               "type": "string",
               "pattern": "^0x[0-9a-fA-F]{40}$"
-            }
+            },
+            "example": "0x000000000000000000000000000000000000dEaD"
           },
           {
             "name": "maxFeeBps",
@@ -541,7 +594,7 @@
             }
           },
           "402": {
-            "description": "Payment required: 0.01 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
+            "description": "Payment required: 0.001 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
             "headers": {
               "PAYMENT-REQUIRED": {
                 "description": "Base64 JSON x402 v2 payment requirements",
@@ -627,6 +680,7 @@
       "get": {
         "summary": "Where is a transfer?",
         "description": "Free. Confirmed against the destination chain.",
+        "security": [],
         "operationId": "bridgeStatus",
         "parameters": [
           {
@@ -642,7 +696,8 @@
                 "ethereum",
                 "arbitrum"
               ]
-            }
+            },
+            "example": "base"
           },
           {
             "name": "tx",
@@ -652,7 +707,8 @@
             "schema": {
               "type": "string",
               "pattern": "^0x[0-9a-fA-F]{64}$"
-            }
+            },
+            "example": "0x0000000000000000000000000000000000000000000000000000000000000000"
           },
           {
             "name": "wallet",
@@ -735,6 +791,7 @@
       "get": {
         "summary": "USDC vaults on Arc",
         "description": "Free. Three large USDC lending vaults on Arc, read from their contracts: size, how much can be withdrawn now, and what deposits gained or lost over the last 7 days. Alphabetical order, not a ranking and not advice. A deposit can lose value and the rate is not guaranteed.",
+        "security": [],
         "operationId": "earnVaults",
         "responses": {
           "200": {
@@ -796,6 +853,7 @@
       "get": {
         "summary": "What does a wallet have in the vaults?",
         "description": "Free.",
+        "security": [],
         "operationId": "earnPosition",
         "parameters": [
           {
@@ -805,7 +863,9 @@
             "schema": {
               "type": "string",
               "pattern": "^0x[0-9a-fA-F]{40}$"
-            }
+            },
+            "example": "0x000000000000000000000000000000000000dEaD",
+            "description": "The wallet to look up"
           }
         ],
         "responses": {
@@ -876,8 +936,21 @@
     },
     "/v1/earn/deposit": {
       "get": {
-        "summary": "Deposit USDC into a vault on Arc",
+        "summary": "Ready-to-sign deposit of USDC into a large Morpho vault or Aave on Arc, for the agent's own wallet",
         "description": "Same x402 flow as /v1/quote. Returns the transactions that deposit USDC from the agent's wallet into Aave V4 or a Morpho vault, for the wallet to sign and send itself. FlowFi never holds funds or keys, and only the wallet can withdraw. Refused if the amount is more than 10% of the vault, or if ten times the amount couldn't be withdrawn right now. Approvals are exact, and the deposit is dry-run first. A deposit can lose value and the rate is not guaranteed.",
+        "security": [],
+        "x-payment-info": {
+          "price": {
+            "mode": "fixed",
+            "currency": "USD",
+            "amount": "0.001"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        },
         "operationId": "earnDeposit",
         "parameters": [
           {
@@ -892,7 +965,8 @@
                 "galaxy-usdc",
                 "keyrock-usdc"
               ]
-            }
+            },
+            "example": "galaxy-usdc"
           },
           {
             "name": "amount",
@@ -901,17 +975,19 @@
             "description": "Amount of USDC in normal units, at most 6 decimals, e.g. 100",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "100"
           },
           {
             "name": "taker",
             "in": "query",
             "required": true,
-            "description": "The agent's wallet on Arc. It signs, and it owns the deposit. Must be the wallet that signs the payment, unless allowOtherTaker=true.",
+            "description": "The agent's own wallet. It pays for the request, signs the transaction and receives the result.",
             "schema": {
               "type": "string",
               "pattern": "^0x[0-9a-fA-F]{40}$"
-            }
+            },
+            "example": "0x000000000000000000000000000000000000dEaD"
           },
           {
             "name": "allowOtherTaker",
@@ -953,7 +1029,7 @@
             }
           },
           "402": {
-            "description": "Payment required: 0.01 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
+            "description": "Payment required: 0.001 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
             "headers": {
               "PAYMENT-REQUIRED": {
                 "description": "Base64 JSON x402 v2 payment requirements",
@@ -1037,8 +1113,21 @@
     },
     "/v1/earn/withdraw": {
       "get": {
-        "summary": "Take USDC out of a vault on Arc",
+        "summary": "Ready-to-sign withdrawal of USDC from a Morpho vault or Aave on Arc, to the agent's own wallet",
         "description": "Same x402 flow as /v1/quote. Returns the transaction that takes USDC out of a vault, to the wallet that owns the deposit, after a dry run. Never refused for how the vault is doing. If most of the vault is lent out, the answer says how much can leave now.",
+        "security": [],
+        "x-payment-info": {
+          "price": {
+            "mode": "fixed",
+            "currency": "USD",
+            "amount": "0.001"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        },
         "operationId": "earnWithdraw",
         "parameters": [
           {
@@ -1053,7 +1142,8 @@
                 "galaxy-usdc",
                 "keyrock-usdc"
               ]
-            }
+            },
+            "example": "galaxy-usdc"
           },
           {
             "name": "amount",
@@ -1062,17 +1152,19 @@
             "description": "Amount of USDC in normal units, or \"all\"",
             "schema": {
               "type": "string"
-            }
+            },
+            "example": "100"
           },
           {
             "name": "taker",
             "in": "query",
             "required": true,
-            "description": "The agent's wallet on Arc. It signs, and it owns the deposit. Must be the wallet that signs the payment, unless allowOtherTaker=true.",
+            "description": "The agent's own wallet. It pays for the request, signs the transaction and receives the result.",
             "schema": {
               "type": "string",
               "pattern": "^0x[0-9a-fA-F]{40}$"
-            }
+            },
+            "example": "0x000000000000000000000000000000000000dEaD"
           },
           {
             "name": "allowOtherTaker",
@@ -1114,7 +1206,7 @@
             }
           },
           "402": {
-            "description": "Payment required: 0.01 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
+            "description": "Payment required: 0.001 USDC on Arc (eip155:5042) or Base (eip155:8453), scheme exact. Pick one entry from accepts.",
             "headers": {
               "PAYMENT-REQUIRED": {
                 "description": "Base64 JSON x402 v2 payment requirements",
@@ -1200,6 +1292,7 @@
       "get": {
         "operationId": "health",
         "summary": "Service status, payment network and price (free)",
+        "security": [],
         "responses": {
           "200": {
             "description": "OK",

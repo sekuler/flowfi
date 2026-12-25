@@ -1,111 +1,114 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FlowFi Agent API · Best swap price on Arc, paid per request</title>
-<link rel="icon" href="https://flowfi.finance/favicon.svg">
+<title>FlowFi for AI assistants and agents</title>
+<meta name="description" content="Swap, move and deposit USDC, EURC and cirBTC on Arc from ChatGPT, Claude or your own agent. You sign in your own wallet.">
+<link rel="icon" href="https://www.flowfi.finance/favicon.svg">
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:Inter,"Helvetica Neue",Arial,sans-serif;background:#F4F6FF;color:#16151C}
-.wrap{max-width:980px;margin:0 auto;padding:40px 24px 80px}
-.brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:22px}.brand img{width:40px;height:40px}.brand span{color:#3D5AF1}
-.live{display:inline-flex;align-items:center;gap:8px;margin-top:40px;font:600 13px ui-monospace,Menlo,monospace;letter-spacing:2px;color:#3D5AF1}
-.dot{width:9px;height:9px;border-radius:50%;background:#aaa}.dot.ok{background:#18A058}
-h1{font-size:48px;line-height:1.08;letter-spacing:-1px;margin:14px 0 0}h1 b{color:#3D5AF1}
-.lead{font-size:19px;color:#5E5B6B;line-height:1.6;max-width:760px}
-.card{background:#fff;border:1px solid #E3E7F7;border-radius:18px;padding:24px;margin-top:22px}
-h2{font-size:22px;margin:0 0 14px}
-ol{margin:0;padding-left:22px;line-height:1.9;font-size:16px}
-code,pre{font-family:ui-monospace,Menlo,monospace}code{background:#EEF1FF;color:#2238C9;padding:2px 7px;border-radius:6px;font-size:14px}
-pre{background:#0E1020;color:#DDE3FF;border-radius:14px;padding:18px;overflow:auto;font-size:13px;line-height:1.55;margin:12px 0 0;white-space:pre-wrap;word-break:break-all}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-.src{display:flex;align-items:center;justify-content:center;gap:10px;padding:14px;border-radius:14px;font-weight:700;color:#E8EDF3;background:linear-gradient(180deg,#00193A 0%,#0B2A55 55%,#4F7AA6 100%);box-shadow:0 8px 20px rgba(0,25,58,.28)}
-.src img{width:28px;height:28px;border-radius:8px;background:#fff;padding:3px;object-fit:contain}
-.foot{margin-top:40px;display:flex;flex-direction:column;align-items:center;gap:14px;color:#5B6478;font-size:14px;text-align:center}
-.foot-pill{display:inline-flex;align-items:center;gap:10px;padding:14px 30px;border-radius:999px;background:rgba(255,255,255,.8);border:1px solid rgba(61,90,241,.3);box-shadow:0 8px 22px -14px rgba(61,90,241,.7);font-size:17px;font-weight:600;color:#0F1B3D}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,"Helvetica Neue",Arial,sans-serif;background:#F4F6FF;color:#0F1B3D;font-size:16px;line-height:1.6}
+.wrap{max-width:1020px;margin:0 auto;padding:36px 24px 72px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:21px}.brand img{width:38px;height:38px}.brand span{color:#3D5AF1}
+.live{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:#4B587C}
+.dot{width:9px;height:9px;border-radius:50%;background:#B8C0D9}.dot.ok{background:#18A058}
+h1{font-size:54px;line-height:1.05;letter-spacing:-1.6px;margin:56px 0 0;font-weight:750}h1 b{color:#3D5AF1;font-weight:inherit}
+.lead{font-size:19px;color:#4B587C;max-width:660px;margin:18px 0 0}
+h2{font-size:26px;line-height:1.2;letter-spacing:-.4px;margin:0}
+.card{background:#fff;border:1px solid #E3E7F7;border-radius:24px;padding:30px;margin-top:20px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:36px}
+.tab{padding:16px 20px;border-radius:18px;border:1px solid #D5DCF8;background:#fff;color:#0F1B3D;font:inherit;text-align:left;cursor:pointer}
+.tab b{display:block;font-size:17px}.tab span{font-size:14px;color:#4B587C}
+.tab[aria-selected=true]{background:#3D5AF1;border-color:#3D5AF1;color:#fff}.tab[aria-selected=true] span{color:#DCE3FF}
+.two{display:grid;grid-template-columns:1.15fr .85fr;gap:36px;align-items:start}
+.prompt{margin:0 0 14px;padding:18px 20px;border-radius:16px;background:#EEF2FF;font:15px/1.6 inherit;font-family:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:50px;padding:0 24px;border:0;border-radius:14px;background:#3D5AF1;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.btn:hover{background:#2C46D8}.btn.small{min-height:40px;padding:0 16px;font-size:14px;border-radius:11px}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #9DB4FF;outline-offset:2px}
+ol.steps{margin:0;padding:0;list-style:none;counter-reset:s;display:grid;gap:16px}
+ol.steps li{counter-increment:s;padding-left:46px;position:relative;color:#4B587C}ol.steps b{display:block;color:#0F1B3D}
+ol.steps li:before{content:counter(s);position:absolute;left:0;top:2px;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#E3E9FF;color:#2C46D8;font-weight:700;font-size:14px}
+.say{display:grid;gap:10px;margin-top:18px}.say p{margin:0;padding:12px 18px;border-radius:18px;background:#EEF2FF;width:fit-content;max-width:100%}
+.say p.me{background:#3D5AF1;color:#fff;justify-self:end}.say a{font-weight:700;color:#2C46D8;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;margin-top:16px}td,th{text-align:left;padding:12px 14px 12px 0;border-top:1px solid #E8ECFA;vertical-align:top}th{border:0;font-size:13.5px;color:#4B587C;font-weight:600;padding-bottom:6px}td code{white-space:nowrap}td:first-child{padding-right:28px}td:last-child,th:last-child{padding-right:0;white-space:nowrap;text-align:right}
+code,pre.code{font-family:ui-monospace,Menlo,Consolas,monospace}code{font-size:14px;color:#2238C9;overflow-wrap:anywhere}
+pre.code{background:#0E1020;color:#DDE3FF;border-radius:16px;padding:18px;overflow:auto;font-size:13px;line-height:1.55;margin:14px 0 0;white-space:pre-wrap;word-break:break-word;max-height:420px}
+.url{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;margin-top:16px;padding:8px 8px 8px 18px;border-radius:16px;background:#EEF2FF}.url code{font-size:15px}
+.muted{color:#4B587C;font-size:15px;margin:12px 0 0}a{color:#2C46D8}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}
+.src{display:flex;align-items:center;gap:10px;padding:11px 13px;border-radius:14px;font-weight:650;font-size:15px;background:#F4F6FF}.src img{width:26px;height:26px;border-radius:8px;background:#fff;object-fit:contain}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px}
+select,input{font:inherit;font-size:15px;min-height:44px;padding:0 12px;border-radius:12px;border:1px solid #D0D8F6;background:#fff;color:inherit}
+.links{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:18px;font-weight:600}
+.foot{margin-top:44px;display:flex;flex-direction:column;align-items:center;gap:14px;color:#5B6478;font-size:14px;text-align:center}
+.foot-pill{display:inline-flex;align-items:center;gap:10px;padding:13px 28px;border-radius:999px;background:#fff;border:1px solid #D5DCF8;font-size:16px;font-weight:600;color:#0F1B3D}
 .foot-pill svg{flex:none;color:#3D5AF1}.foot-pill b{font-weight:600;color:#3D5AF1}
-select,input,button{font:inherit;font-size:15px;padding:10px 12px;border-radius:10px;border:1px solid #D9DEF5;background:#fff}
-button{background:#3D5AF1;color:#fff;border:0;font-weight:600;cursor:pointer}button:hover{background:#2238C9}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.muted{color:#5E5B6B;font-size:14px;line-height:1.6}a{color:#3D5AF1}
-@media(max-width:720px){h1{font-size:34px}.grid{grid-template-columns:1fr}.foot-pill{padding:10px 18px;font-size:14px}}
+[hidden]{display:none!important}
+@media(max-width:780px){.wrap{padding:24px 16px 56px}h1{font-size:37px;margin-top:38px;letter-spacing:-1px}.lead{font-size:17px}.card{padding:22px 18px;border-radius:20px}.two{grid-template-columns:1fr;gap:26px}.grid{grid-template-columns:1fr 1fr}.foot-pill{padding:10px 18px;font-size:14px}.btn{width:100%}.btn.small{width:auto}thead{display:none}tr{display:block;padding:14px 0;border-top:1px solid #E8ECFA}td{display:block;border:0;padding:0 0 5px}td:last-child{text-align:left;font-weight:650}}
+@media(max-width:520px){.tabs{grid-template-columns:1fr}}
 </style></head><body><div class="wrap">
-<div class="brand"><img src="https://flowfi.finance/favicon.svg" alt=""><div>Flow<span>Fi</span> Agent API</div></div>
-<div class="live"><span class="dot" id="dot"></span><span id="status">CHECKING…</span></div>
-<h1>Best swap price on Arc,<br><b>and swaps for AI agents.</b></h1>
-<p class="lead">AI agents pay <b>0.01 USDC</b> per request to get the best price on Arc, or a ready-to-sign swap at the best verified route. Paid in USDC on Arc or Base, settled by Circle. No accounts, no API keys, no subscriptions.</p>
+<div class="top"><div class="brand"><img src="https://www.flowfi.finance/favicon.svg" alt=""><div>Flow<span>Fi</span> for AI</div></div>
+<div class="live"><span class="dot" id="dot"></span><span id="status">Checking…</span></div></div>
 
-<div class="card"><h2>Sources compared for every quote</h2>
-<div class="grid"><div class="src"><img src="https://flowfi.finance/favicon.svg" alt="">FlowFi route</div><div class="src"><img src="https://flowfi.finance/logos/kyberswap.svg" alt="">KyberSwap</div><div class="src"><img src="https://flowfi.finance/logos/uniswap.svg" alt="">Uniswap</div><div class="src"><img src="https://flowfi.finance/logos/lifi.svg" alt="">LI.FI</div></div></div>
+<h1>Tell your AI what to do on Arc.<br><b>You sign it.</b></h1>
+<p class="lead">Swap, move and deposit USDC, EURC and cirBTC from ChatGPT, Claude or your own agent. FlowFi finds the route and checks it. Nothing moves without a signature from the wallet.</p>
 
-<div class="card"><h2>How a paid request works</h2><ol>
-<li>Agent calls <code>GET /v1/quote?from=USDC&amp;to=EURC&amp;amount=100</code></li>
-<li>API answers <code>402 Payment Required</code> with a <code>PAYMENT-REQUIRED</code> header: 0.01 USDC on Arc or Base</li>
-<li>Agent signs a USDC <code>TransferWithAuthorization</code> (EIP-3009) and retries with <code>PAYMENT-SIGNATURE</code></li>
-<li>Circle's Facilitator Service settles the payment on the chosen network</li>
-<li>Only after settlement completes, the API returns the best quote and the full comparison</li></ol></div>
+<div class="tabs" role="tablist" aria-label="How do you use it?">
+<button class="tab" role="tab" id="t1" aria-controls="p1" aria-selected="true"><b>I use an AI assistant</b><span>ChatGPT, Claude, Gemini, Grok. Free</span></button>
+<button class="tab" role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1"><b>My agent has its own wallet</b><span>Circle agent wallet or x402. 0.001 USDC per answer</span></button></div>
 
-<div class="card"><h2>Let your agent swap: <code>/v1/swap</code></h2>
-<p class="muted" style="margin-top:0">Same price, same x402 payment. Add your agent's wallet as <code>taker</code> and get a ready-to-sign transaction at the best verified route. Your agent signs and sends it itself: FlowFi never holds funds or keys.</p>
-<pre>GET /v1/swap?from=USDC&amp;to=EURC&amp;amount=100&amp;taker=0xYourAgentWallet</pre>
-<ol style="margin-top:12px">
-<li>Router check: the transaction goes only to FlowFi's own router or KyberSwap's or LI.FI's known router</li>
-<li>Output goes only to the taker wallet</li>
-<li>Price check: the built route must meet the quote within 0.5% slippage</li>
-<li>Onchain dry run before you get it, every time</li>
-<li>Approval for the exact amount only, never unlimited</li>
-<li>Not enough balance or no safe route? Not charged.</li></ol></div>
+<section class="card two" id="p1" role="tabpanel" aria-labelledby="t1">
+<div><p class="prompt" id="prompt1">Help me use FlowFi (https://flowfi.finance) on Arc. Read https://agent.flowfi.finance/skill.md first.
+When I tell you what I want to do, ask me for anything that is missing, then give me one FlowFi link with it filled in. A link looks like this: https://flowfi.finance/?do=swap&amp;amount=100&amp;token=USDC&amp;buy=EURC
+I check the amounts there and sign in my own wallet.</p>
+<button class="btn" data-copy="prompt1">Copy for your assistant</button></div>
+<ol class="steps"><li><b>Copy and paste</b>Into a new chat with your assistant.</li><li><b>Say what you want</b>“Swap 100 USDC to EURC” or “Bring 50 USDC from Base to Arc”.</li><li><b>Open the link and sign</b>FlowFi shows both amounts first. Your own wallet has the last word.</li></ol>
+</section>
 
-<div class="card"><h2>Move funds to and from Arc: <code>/v1/bridge</code></h2>
-<p class="muted" style="margin-top:0">USDC, EURC and cirBTC between Arc and Base, Ethereum or Arbitrum, over Circle's CCTP. Same x402 payment. Your agent signs on the source chain only, and Circle delivers on the other side.</p>
-<pre>GET /v1/bridge?token=USDC&amp;from=base&amp;to=arc&amp;amount=100&amp;taker=0xYourAgentWallet</pre>
-<ol style="margin-top:12px">
-<li>Only Circle's own contracts are called, and funds go only to the same wallet</li>
-<li>Stopped before signing if the wallet can't be reached on the other chain</li>
-<li>Onchain dry run, exact approvals, and a limit on the delivery fee</li>
-<li>Free tracking: <code>/v1/bridge/status</code></li>
-<li>Add <code>swapTo=EURC</code> to get the next step, a swap on Arc, along with the transfer</li></ol></div>
+<section class="card two" id="p2" role="tabpanel" aria-labelledby="t2" hidden>
+<div><p class="prompt" id="prompt2">Use FlowFi for me on Arc with your own Circle agent wallet. Read https://agent.flowfi.finance/skill.md and follow part 2.
+Show me the amounts and the fee, and ask me before you send anything.</p>
+<button class="btn" data-copy="prompt2">Give to your agent</button></div>
+<ol class="steps"><li><b>Paste it into an agent that can run commands</b>Such as Claude Code. No wallet yet? It sets one up with <a href="https://agents.circle.com">Circle’s guide</a>.</li><li><b>Set a limit</b>Keep only what the agent may use in that wallet, and give it a spending limit.</li><li><b>Say what you want</b>The agent pays 0.001 USDC per answer over x402, shows you the amounts, then signs. No answer, no charge.</li></ol>
+</section>
 
-<div class="card"><h2>Deposit USDC on Arc: <code>/v1/earn</code></h2>
-<p class="muted" style="margin-top:0">Large USDC vaults on Aave and Morpho. The list and an agent's own deposits are free to look up. A ready-to-sign deposit or withdrawal costs the same 0.01 USDC. Rates change and are not guaranteed, and a deposit can lose value.</p>
-<pre>GET /v1/earn/deposit?vault=galaxy-usdc&amp;amount=100&amp;taker=0xYourAgentWallet</pre>
-<ol style="margin-top:12px">
-<li>The wallet deals with the vault directly: FlowFi has no contract in between, and only the wallet can withdraw</li>
-<li>Before a deposit, a withdrawal of ten times the amount is tried on the live vault</li>
-<li>Onchain dry run and exact approval, every time</li></ol></div>
+<div class="card"><h2>What that looks like</h2>
+<div class="say"><p class="me">Swap 100 USDC to EURC on Arc</p><p>Here it is, filled in and ready to check:<br><a href="https://flowfi.finance/?do=swap&amp;amount=100&amp;token=USDC&amp;buy=EURC">Open the swap in FlowFi</a></p></div>
+<p class="muted">This is a real link. It opens FlowFi with the swap filled in, and nothing happens until you confirm in your wallet.</p></div>
 
-<div class="card"><h2>Try it live: step 1 (the 402 an agent receives)</h2>
-<div class="row"><select id="f"><option>USDC</option><option>EURC</option><option>cirBTC</option><option>USYC</option></select>
-<span>→</span><select id="t"><option>EURC</option><option>USDC</option><option>cirBTC</option><option>USYC</option></select>
-<input id="a" value="100" size="8"><button id="go">Request a quote</button></div>
-<p class="muted">This sends a real, unpaid request to the API. You will see the payment requirements an agent receives. Paying needs a wallet with USDC on Arc or Base: use the test buyer script or a Circle Agent Wallet.</p>
-<pre id="out">Click "Request a quote".</pre></div>
+<div class="card"><h2>Live prices in the chat</h2>
+<p class="muted">If your assistant supports MCP, add this address, with no sign-in. It then knows today’s price, the vaults and where your transfer is, and makes the same links. Free.</p>
+<div class="url"><code id="mcp">https://agent.flowfi.finance/mcp</code><button class="btn small" data-copy="mcp">Copy</button></div>
+<p class="muted"><a href="https://docs.flowfi.finance/use/ai-assistant">Steps for ChatGPT and Claude</a></p></div>
 
-<div class="card"><h2>Use it from an AI assistant: <code>/mcp</code></h2>
-<p class="muted" style="margin-top:0">Add this address to your assistant as a remote MCP server, with no sign-in. Price estimates, transfer tracking and vault lookups are free. Preparing a swap, a transfer or a deposit costs the same 0.01 USDC, and only your own wallet can sign it.</p>
-<pre>https://agent.flowfi.finance/mcp</pre>
-<p class="muted">How to connect: <a href="https://docs.flowfi.finance/developers/mcp">docs.flowfi.finance/developers/mcp</a></p></div>
+<div class="card"><h2>What an agent can ask for</h2>
+<table><thead><tr><th>Request</th><th>What it gets</th><th>Price</th></tr></thead><tbody>
+<tr><td><code>/v1/quote</code></td><td>Best price on Arc, with every source compared</td><td>0.001 USDC</td></tr>
+<tr><td><code>/v1/swap</code></td><td>A swap of USDC, EURC, cirBTC or USYC, ready to sign</td><td>0.001 USDC</td></tr>
+<tr><td><code>/v1/bridge</code></td><td>USDC, EURC or cirBTC between Arc and Base, Ethereum or Arbitrum, over Circle’s CCTP</td><td>0.001 USDC</td></tr>
+<tr><td><code>/v1/earn/deposit</code><br><code>/v1/earn/withdraw</code></td><td>USDC into a large vault on Aave or Morpho, and out again. A deposit can lose value</td><td>0.001 USDC</td></tr>
+<tr><td><code>/v1/earn</code><br><code>/v1/earn/position</code><br><code>/v1/bridge/status</code></td><td>The vaults, a wallet’s deposits, and where a transfer is</td><td>Free</td></tr></tbody></table>
+<p class="muted">Every transaction is tried onchain before it is handed over, approves the exact amount only, and pays out to the wallet that asked. FlowFi never holds funds or keys.</p>
+<div class="grid"><div class="src"><img src="https://www.flowfi.finance/favicon.svg" alt="">FlowFi route</div><div class="src"><img src="https://www.flowfi.finance/logos/kyberswap.svg" alt="">KyberSwap</div><div class="src"><img src="https://www.flowfi.finance/logos/uniswap.svg" alt="">Uniswap</div><div class="src"><img src="https://www.flowfi.finance/logos/lifi.svg" alt="">LI.FI</div></div></div>
 
-<div class="card"><h2>Pay with a Circle Agent Wallet</h2>
-<pre>circle services pay '<span class="base"></span>/v1/quote?from=USDC&amp;to=EURC&amp;amount=100' -X GET --address '&lt;agent wallet&gt;' --chain '&lt;chain&gt;'</pre>
-<p class="muted">Or run the open-source test buyer: <a href="https://github.com/sekuler/flowfi/tree/main/agent-api">github.com/sekuler/flowfi/tree/main/agent-api</a></p></div>
-
-<div class="card"><h2>Example paid response: /v1/quote</h2><pre>{
-  "chain": "Arc mainnet", "from": "USDC", "to": "EURC", "amountIn": "100",
-  "best": { "source": "KyberSwap", "amountOut": "92.051486" },
-  "quotes": [ { "source": "KyberSwap", "amountOut": "92.051486" },
-              { "source": "Uniswap",   "amountOut": "92.042892" },
-              { "source": "LI.FI",     "amountOut": "91.863393" } ],
-  "validForSeconds": 30
-}</pre>
-<p class="muted">Real response on Arc mainnet, Dec 7, 2026. If no route exists, the agent is not charged. FlowFi never holds funds or keys.</p>
-<p class="muted">API spec for agents and developers: <a href="/openapi.json">agent.flowfi.finance/openapi.json</a></p></div>
+<div class="card"><h2>For developers</h2>
+<p class="muted">Plain HTTP with x402: ask, get <code>402 Payment Required</code> with the terms, sign a USDC authorization on Arc or Base, and ask again. Circle’s Facilitator Service settles it. No accounts and no API keys. See the answer an agent gets first:</p>
+<div class="row"><select id="f" aria-label="From"><option>USDC</option><option>EURC</option><option>cirBTC</option><option>USYC</option></select><span>to</span><select id="t" aria-label="To"><option>EURC</option><option>USDC</option><option>cirBTC</option><option>USYC</option></select>
+<input id="a" value="100" size="8" inputmode="decimal" aria-label="Amount"><button class="btn small" id="go">Request a quote</button></div>
+<pre class="code" id="out" hidden></pre>
+<div class="links"><a href="https://docs.flowfi.finance/developers/agent-api">Documentation</a><a href="/openapi.json">OpenAPI</a><a href="/skill.md">skill.md</a><a href="https://github.com/sekuler/flowfi/tree/main/agent-api">Source and examples</a><a href="https://docs.flowfi.finance/technical/agent-api-security">Threat model</a></div></div>
 
 <div class="foot"><div class="foot-pill"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1c1 6.6 4.4 10 11 11-6.6 1-10 4.4-11 11-1-6.6-4.4-10-11-11 6.6-1 10-4.4 11-11z"/></svg><span>Built on <b>Arc</b>. Integrated with <b>USDC</b>.</span></div><span>© 2026 FlowFi. All rights reserved.</span></div>
 </div>
 <script>
-const base=location.origin;document.querySelectorAll('.base').forEach(e=>e.textContent=base);
-fetch('/health').then(r=>r.json()).then(h=>{document.getElementById('dot').classList.add('ok');
-const n=h.networks||[h.network];document.getElementById('status').textContent='LIVE · PAYMENTS ON '+(n.includes('eip155:5042')?'ARC MAINNET':'ARC TESTNET')+(n.includes('eip155:8453')?' + BASE':'')+' · '+h.priceUsdc+' USDC / REQUEST'}).catch(()=>{document.getElementById('status').textContent='OFFLINE'});
-document.getElementById('go').onclick=async()=>{const o=document.getElementById('out');o.textContent='Requesting…';
-const q=new URLSearchParams({from:document.getElementById('f').value,to:document.getElementById('t').value,amount:document.getElementById('a').value});
-try{const r=await fetch('/v1/quote?'+q);const h=r.headers.get('payment-required');
-o.textContent='HTTP '+r.status+(r.status===402?' Payment Required':'')+'\n\n'+JSON.stringify(h?JSON.parse(atob(h)):await r.json(),null,2);}catch(e){o.textContent='Error: '+e.message}};
+const $=(id)=>document.getElementById(id);
+const tabs=[$('t1'),$('t2')];
+const pick=(i,focus)=>tabs.forEach((b,j)=>{b.setAttribute('aria-selected',j===i);b.tabIndex=j===i?0:-1;$(b.getAttribute('aria-controls')).hidden=j!==i;if(j===i&&focus)b.focus()});
+tabs.forEach((b,i)=>{b.onclick=()=>pick(i);b.onkeydown=(e)=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft')pick(1-i,true)}});
+if(location.hash==='#agent')pick(1);
+document.querySelectorAll('[data-copy]').forEach((b)=>{const was=b.textContent;b.onclick=async()=>{const el=$(b.dataset.copy);
+try{await navigator.clipboard.writeText(el.textContent);b.textContent='Copied'}catch{const r=document.createRange();r.selectNodeContents(el);const s=getSelection();s.removeAllRanges();s.addRange(r);b.textContent='Selected, copy it now'}
+setTimeout(()=>b.textContent=was,2200)}});
+fetch('/health').then((r)=>r.json()).then((h)=>{if(!h.ok)throw 0;$('dot').classList.add('ok');$('status').textContent='Live on Arc'}).catch(()=>{$('status').textContent='Not reachable right now'});
+$('go').onclick=async()=>{const o=$('out');o.hidden=false;o.textContent='Requesting…';
+try{const r=await fetch('/v1/quote?'+new URLSearchParams({from:$('f').value,to:$('t').value,amount:$('a').value}));
+o.textContent='HTTP '+r.status+(r.status===402?' Payment Required':'')+'\n\n'+JSON.stringify(await r.json(),null,2)}catch(e){o.textContent='Error: '+e.message}};
 </script></body></html>

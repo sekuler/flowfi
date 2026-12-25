@@ -1,23 +1,24 @@
 # Agent API
 
-The FlowFi Agent API gives AI agents the best swap price on Arc, a ready-to-sign swap, transfers to and from Arc, and deposits into large USDC vaults on Arc, all for the agent's own wallet. There are no API keys and no accounts. An agent pays **0.01 USDC per request** with [x402](https://www.x402.org), in USDC on Arc or Base, and the payment is settled by Circle's Facilitator Service.
+The FlowFi Agent API gives AI agents the best swap price on Arc, a ready-to-sign swap, transfers to and from Arc, and deposits into large USDC vaults on Arc, all for the agent's own wallet. There are no API keys and no accounts. An agent pays **0.001 USDC per request** with [x402](https://www.x402.org), in USDC on Arc or Base, and the payment is settled by Circle's Facilitator Service.
 
 - **Base URL:** `https://agent.flowfi.finance`
 - **OpenAPI spec:** [`/openapi.json`](https://agent.flowfi.finance/openapi.json)
+- **Instructions for agents:** [`/skill.md`](https://agent.flowfi.finance/skill.md)
 - **Status:** [`/health`](https://agent.flowfi.finance/health) (free)
 
 ## Endpoints
 
 | Endpoint | Returns | Price |
 |---|---|---|
-| `GET /v1/quote` | Best quote on Arc and the full comparison of every source | 0.01 USDC |
-| `GET /v1/swap` | Approval (if needed) and swap transaction for the agent's wallet to sign and send | 0.01 USDC |
-| `GET /v1/bridge` | Transactions that move USDC, EURC or cirBTC between Arc and Base, Ethereum or Arbitrum over Circle's CCTP | 0.01 USDC |
+| `GET /v1/quote` | Best quote on Arc and the full comparison of every source | 0.001 USDC |
+| `GET /v1/swap` | Approval (if needed) and swap transaction for the agent's wallet to sign and send | 0.001 USDC |
+| `GET /v1/bridge` | Transactions that move USDC, EURC or cirBTC between Arc and Base, Ethereum or Arbitrum over Circle's CCTP | 0.001 USDC |
 | `GET /v1/bridge/status` | Where a transfer is | Free |
 | `GET /v1/earn` | The USDC vaults on Arc: size, how much can be withdrawn now, and what deposits gained or lost over the last 7 days | Free |
 | `GET /v1/earn/position` | What a wallet has in them | Free |
-| `GET /v1/earn/deposit` | Transactions that deposit USDC into a vault | 0.01 USDC |
-| `GET /v1/earn/withdraw` | Transaction that takes USDC out of a vault | 0.01 USDC |
+| `GET /v1/earn/deposit` | Transactions that deposit USDC into a vault | 0.001 USDC |
+| `GET /v1/earn/withdraw` | Transaction that takes USDC out of a vault | 0.001 USDC |
 | `GET /health` | Service status, payment networks, price and pay-to address | Free |
 | `GET /openapi.json` | OpenAPI 3.1 spec | Free |
 
@@ -38,12 +39,12 @@ sequenceDiagram
     A->>A: Sign USDC TransferWithAuthorization (EIP-3009)
     A->>F: Same request + PAYMENT-SIGNATURE header
     F->>F: Find the route first
-    F->>C: Settle 0.01 USDC on Arc or Base
+    F->>C: Settle 0.001 USDC on Arc or Base
     C-->>F: Settled
     F-->>A: 200 quote + PAYMENT-RESPONSE receipt
 ```
 
-1. Call the endpoint with no payment. You get `402 Payment Required` and a `PAYMENT-REQUIRED` header (base64 JSON, x402 v2) listing the accepted payment options: 0.01 USDC on Arc (`eip155:5042`) or on Base (`eip155:8453`), scheme `exact`.
+1. Call the endpoint with no payment. You get `402 Payment Required` and a `PAYMENT-REQUIRED` header (base64 JSON, x402 v2) listing the accepted payment options: 0.001 USDC on Arc (`eip155:5042`) or on Base (`eip155:8453`), scheme `exact`.
 2. Pick one option and sign a USDC `TransferWithAuthorization` (EIP-3009) to the `payTo` address.
 3. Retry the same request with the `PAYMENT-SIGNATURE` header.
 4. You get the result and a `PAYMENT-RESPONSE` header with the settlement receipt.
@@ -95,6 +96,7 @@ The API does not rank vaults, gives no advice and offers no borrowing.
 
 ## Next
 
+- [Use FlowFi from ChatGPT or Claude](/use/ai-assistant): free, for people without an agent wallet
 - [MCP server](/developers/mcp): the same API as tools for an AI assistant
 - [API reference](/developers/api-reference): parameters and response fields
 - [Code example](/developers/example): a complete paid request in TypeScript

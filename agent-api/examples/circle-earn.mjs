@@ -1,4 +1,4 @@
-// Deposits USDC into a vault on Arc from a Circle agent wallet, or takes it out again: pays 0.01 USDC for the
+// Deposits USDC into a vault on Arc from a Circle agent wallet, or takes it out again: pays 0.001 USDC for the
 // transaction, checks it, then sends it. The rate changes and is not guaranteed, and a deposit can lose value.
 //   node circle-earn.mjs vaults
 //   node circle-earn.mjs deposit  <wallet> <vault> <amount> [--yes]

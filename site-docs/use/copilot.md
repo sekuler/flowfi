@@ -2,6 +2,8 @@
 
 Type what you want to do and Copilot does it in the chat: a swap, a move to another network, a vault, your Gateway balance or a payment to someone. You see both amounts first, press one button and confirm in your own wallet. It also answers questions.
 
+Prefer to stay in ChatGPT or Claude? They can [open the same card with a link](/use/ai-assistant).
+
 Copilot needs a connected wallet. It is in the corner of every screen, and a card on Home. You can write in English or Turkish.
 
 ## What you can type

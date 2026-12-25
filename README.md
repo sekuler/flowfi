@@ -37,7 +37,9 @@ No wallet is needed to look around.
 
 The app also has sending and batch payments, a portfolio across chains, history, an AI Copilot that swaps, bridges, and uses vaults and Gateway from a sentence you type, a [live map](https://flowfi.finance/live) of USDC moving to Arc, and [Flow Print](https://flowfi.finance/print), which draws any wallet's days on Arc from its real transactions.
 
-**For AI agents:** the [Agent API](https://agent.flowfi.finance) and its [MCP server](https://docs.flowfi.finance/developers/mcp) prepare the same swaps, transfers and deposits for an agent's own wallet, for 0.01 USDC per request.
+**From ChatGPT or Claude:** [copy one text into a chat](https://docs.flowfi.finance/use/ai-assistant), say what you want, and get a link that opens FlowFi with everything filled in. Free, and you sign in your own wallet.
+
+**For AI agents:** the [Agent API](https://agent.flowfi.finance) and its [MCP server](https://docs.flowfi.finance/developers/mcp) prepare the same swaps, transfers and deposits for an agent's own wallet, for 0.001 USDC per request.
 
 <p align="center">
   <a href="https://flowfi.finance/live"><img src="./screenshots/10-live-map.jpg" alt="FlowFi live map: USDC moving between Arc and other chains" width="100%" /></a>
@@ -135,7 +137,7 @@ flowchart TD
     EB --> ARC
     XR --> ARC
     MS --> ARC
-    AG(["AI agent wallet"]) -->|"pays 0.01 USDC via x402"| AAPI["Agent API<br/>Circle Facilitator"]
+    AG(["AI agent wallet"]) -->|"pays 0.001 USDC via x402"| AAPI["Agent API<br/>Circle Facilitator"]
     AAPI -.->|"returns ready-to-sign swaps"| SR
 ```
 

@@ -7,7 +7,7 @@ This page lists what could go wrong between an AI agent and the [FlowFi Agent AP
 | Asset | Where it lives | Who can move it |
 |---|---|---|
 | The agent's funds | The agent's own wallet | Only the agent, by signing |
-| The agent's payment | A signed USDC authorization for exactly 0.01 USDC | Only toward FlowFi's published pay-to address |
+| The agent's payment | A signed USDC authorization for exactly 0.001 USDC | Only toward FlowFi's published pay-to address |
 | The swap transaction | Built by FlowFi, signed by the agent | Only the agent, by signing |
 
 The API is non-custodial by design. It never asks for a private key, never signs for an agent and holds no key that can move user funds.
@@ -90,6 +90,7 @@ These apply to the [MCP server](/developers/mcp), where a language model chooses
 | An assistant talked into paying out to another wallet | The funds return only to the wallet that signed the payment. The API's option for a second wallet doesn't exist here |
 | An assistant talked into raising a safety limit | The options that raise the price impact or fee limit don't exist here either |
 | Hidden instructions inside a tool's answer | Text from outside services is never passed on |
+| A link from an assistant, or from a stranger, that isn't what the user wanted | A link can only name coins, networks and FlowFi's vaults from a fixed list. It never contains an address, so it can't pay anybody. FlowFi says that it came from a link, shows both amounts, and waits for the button and the wallet |
 | Tool descriptions that change quietly | The texts are locked by a test, and a change shows up in the public code |
 | Paying twice after a lost answer | The assistant is told to repeat the call with the same payment, which is never charged again |
 | Using up the free prices | They are limited per caller and for everybody together, and the answers are cached. The paid tools don't depend on them |
@@ -112,7 +113,7 @@ These apply to the [MCP server](/developers/mcp), where a language model chooses
 
 An agent doesn't have to take FlowFi's word for any of this. Before signing:
 
-1. **Payment:** `payTo` matches the address on [`/health`](https://agent.flowfi.finance/health), and the amount is `10000` (0.01 USDC).
+1. **Payment:** `payTo` matches the address on [`/health`](https://agent.flowfi.finance/health), and the amount is `1000` (0.001 USDC).
 2. **Approval, if there is one:** `approval.amount` equals the amount being swapped, and `approval.spender` equals `tx.to`.
 3. **Transfer:** every step comes from the agent's own wallet, and the last one calls Circle's [`TokenMessengerV2`](https://developers.circle.com/cctp/references/contract-addresses) (USDC) or [`CrossChainTokenService`](https://developers.circle.com/cctp/expanded-assets/references/contract-addresses) (EURC, cirBTC) with that wallet as recipient.
 4. **Vault:** the last step calls one of the vaults below, with the agent's own wallet as owner and receiver. An approval, if there is one, is for exactly the deposited amount.

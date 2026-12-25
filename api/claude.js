@@ -47,6 +47,7 @@ Earn (deposit USDC into Morpho vaults by Galaxy, Keyrock and Bitwise or into Aav
 Borrow (USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 Forex), \
 Gateway (one balance for USDC, EURC and cirBTC across Arc, Base, Ethereum, Arbitrum, Avalanche and World Chain, powered by Circle Gateway; it can also send to Solana), \
 Send (to one address or .eth name, to up to 200 addresses in one transaction, or as a payment request link), \
+Use from ChatGPT, Claude or another assistant (copy the text from flowfi.finance into a chat, say what you want, and it gives a link that opens FlowFi with everything filled in; free), \
 Live map (USDC moving between Arc and other chains), Flow Print (a drawing of a wallet's first 100 days on Arc), Dashboard/History, the Copilot (type what to do and confirm it right in the chat with one button: a swap such as 'swap 100 USDC to EURC', a move or swap between networks such as 'bring 50 USDC from Base to Arc', a vault deposit or withdrawal such as 'deposit 20 USDC into Galaxy', Gateway such as 'withdraw 10 USDC from Gateway to Base', or a payment such as 'send 5 USDC to name.eth'), and the bell at the top (follows every transfer, swap and deposit made in FlowFi step by step until it has arrived, also after leaving the page)`;
 
 const NO_ADVICE = "Never recommend buying, selling, or holding anything. Always respond in the same language the user wrote in.";

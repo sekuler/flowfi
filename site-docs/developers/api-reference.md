@@ -4,7 +4,7 @@ Base URL: `https://agent.flowfi.finance`. The machine-readable spec is at [`/ope
 
 ## `GET /v1/quote`
 
-Best swap quote on Arc. Paid: 0.01 USDC via x402.
+Best swap quote on Arc. Paid: 0.001 USDC via x402.
 
 ### Query parameters
 
@@ -43,7 +43,7 @@ The values above are an example of the shape, not a live price. `quotes` lists e
 
 ## `GET /v1/swap`
 
-Ready-to-sign swap on Arc for the agent's wallet. Paid: 0.01 USDC via x402.
+Ready-to-sign swap on Arc for the agent's wallet. Paid: 0.001 USDC via x402.
 
 ### Query parameters
 
@@ -86,7 +86,7 @@ For an agent that runs unattended, set limits on the wallet itself: a transfer l
 
 ## `GET /v1/bridge`
 
-Moves a token between Arc and another chain, from the agent's wallet to the same wallet. Paid: 0.01 USDC via x402.
+Moves a token between Arc and another chain, from the agent's wallet to the same wallet. Paid: 0.001 USDC via x402.
 
 | Token | Between Arc and |
 |---|---|
@@ -157,7 +157,7 @@ Free. Parameter: `wallet`. Returns `positions`: each vault the wallet has a depo
 
 ## `GET /v1/earn/deposit`
 
-Deposits USDC on Arc into a vault, from the agent's wallet. Paid: 0.01 USDC via x402.
+Deposits USDC on Arc into a vault, from the agent's wallet. Paid: 0.001 USDC via x402.
 
 | Name | Required | Description |
 |---|---|---|
@@ -176,7 +176,7 @@ Deposits USDC on Arc into a vault, from the agent's wallet. Paid: 0.01 USDC via 
 
 ## `GET /v1/earn/withdraw`
 
-Takes USDC out of a vault, to the wallet that owns the deposit. Paid: 0.01 USDC via x402. Same parameters; `amount` can also be `all`. The response has one step, `receive` (the USDC that arrives) and `left` (what stays in the vault).
+Takes USDC out of a vault, to the wallet that owns the deposit. Paid: 0.001 USDC via x402. Same parameters; `amount` can also be `all`. The response has one step, `receive` (the USDC that arrives) and `left` (what stays in the vault).
 
 A complete agent is in the repository: [`circle-earn.mjs`](https://github.com/sekuler/flowfi/blob/main/agent-api/examples/circle-earn.mjs).
 
@@ -196,19 +196,22 @@ Free. Returns `ok`, the payment `networks`, `payTo` and `priceUsdc`.
 {
   "x402Version": 2,
   "error": "...",
-  "resource": { "url": "https://agent.flowfi.finance/v1/quote?...", "description": "...", "mimeType": "application/json" },
+  "resource": { "url": "https://agent.flowfi.finance/v1/quote", "description": "...", "mimeType": "application/json", "serviceName": "FlowFi" },
   "accepts": [
     {
       "scheme": "exact",
       "network": "eip155:5042",
-      "amount": "10000",
+      "amount": "1000",
       "asset": "0x3600000000000000000000000000000000000000",
       "payTo": "0x...",
       "maxTimeoutSeconds": 60,
       "extra": { "name": "USDC", "version": "2", "assetTransferMethod": "eip3009" }
     }
-  ]
+  ],
+  "extensions": { "bazaar": { "info": { "input": { "type": "http", "method": "GET", "queryParams": { "from": "USDC", "to": "EURC", "amount": "100" } } }, "schema": {} } }
 }
 ```
 
-`amount` is in USDC base units (`10000` = 0.01 USDC). `extra.name` and `extra.version` are the EIP-712 domain of the USDC contract on that network (`USDC` / `2` on Arc, `USD Coin` / `2` on Base). The same JSON is in the `PAYMENT-REQUIRED` header, base64-encoded. Use the values from the live response, not from this example.
+A paid endpoint gives this answer to `GET` and `HEAD`, also without any parameters. `extensions.bazaar` holds an example call and the JSON Schema of the parameters, so an agent that only knows the address can build the request.
+
+`amount` is in USDC base units (`1000` = 0.001 USDC). `extra.name` and `extra.version` are the EIP-712 domain of the USDC contract on that network (`USDC` / `2` on Arc, `USD Coin` / `2` on Base). The same JSON is in the `PAYMENT-REQUIRED` header, base64-encoded. Use the values from the live response, not from this example.

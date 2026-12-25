@@ -1,6 +1,6 @@
 # Code example
 
-A complete paid request to `/v1/quote` in TypeScript with [viem](https://viem.sh). It pays 0.01 USDC from the agent's wallet on Arc. Set `PAY_NETWORK=eip155:8453` to pay on Base instead.
+A complete paid request to `/v1/quote` in TypeScript with [viem](https://viem.sh). It pays 0.001 USDC from the agent's wallet on Arc. Set `PAY_NETWORK=eip155:8453` to pay on Base instead.
 
 ```ts
 import { randomBytes } from "node:crypto";

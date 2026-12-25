@@ -62,7 +62,7 @@ The user signs one Gateway burn intent. It names Circle's GenericExecutor on Arc
 
 ## x402 with the Facilitator Service
 
-The Agent API charges 0.01 USDC per request. Agents sign an EIP-3009 `TransferWithAuthorization`, and Circle's Facilitator Service verifies and settles it on Arc or Base. FlowFi looks for a route before settling, so an agent is never charged for a request that can't be answered.
+The Agent API charges 0.001 USDC per request. Agents sign an EIP-3009 `TransferWithAuthorization`, and Circle's Facilitator Service verifies and settles it on Arc or Base. FlowFi looks for a route before settling, so an agent is never charged for a request that can't be answered.
 
 ## Circle contracts on Arc
 

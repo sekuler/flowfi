@@ -1,4 +1,4 @@
-// A complete transfer to or from Arc from a Circle agent wallet: pays 0.01 USDC for the transaction, checks it, sends it
+// A complete transfer to or from Arc from a Circle agent wallet: pays 0.001 USDC for the transaction, checks it, sends it
 // and follows it until the funds arrive.
 //   node circle-bridge.mjs <wallet> <token> <from> <to> <amount> [--pay-on ARC|BASE] [--yes]
 //   node circle-bridge.mjs 0xYourAgentWallet USDC arc base 10

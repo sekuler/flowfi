@@ -159,7 +159,7 @@ const partners = [
           <span class="ffh-code-title">Agent API · quick start</span>
           <a class="ffh-code-link" :href="withBase('/developers/api-reference')">API reference →</a>
         </div>
-<pre class="ffh-pre"><code><span class="c">// Best swap price on Arc. No API key, 0.01 USDC per request.</span>
+<pre class="ffh-pre"><code><span class="c">// Best swap price on Arc. No API key, 0.001 USDC per request.</span>
 <span class="k">const</span> api = <span class="s">"https://agent.flowfi.finance"</span>;
 <span class="k">const</span> url = api + <span class="s">"/v1/quote?from=USDC&amp;to=EURC&amp;amount=100"</span>;
 

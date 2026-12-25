@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { PRICE_ATOMIC } from "../price.mjs";
 
 export const PAY_TO = "0xB7D7DB9712E575B5E1b6b5c8687986fFA329b6C7";
 const USDC = "0x3600000000000000000000000000000000000000";
@@ -30,12 +31,12 @@ export function harness(PORT) {
 
   async function sign(o = {}) {
     const acct = o.account || privateKeyToAccount(generatePrivateKey());
-    const a = { from: acct.address, to: PAY_TO, value: "10000", validAfter: "0", validBefore: String(Math.floor(Date.now() / 1000) + (o.ttl ?? 300)), nonce: o.nonce || generatePrivateKey() };
+    const a = { from: acct.address, to: PAY_TO, value: PRICE_ATOMIC, validAfter: "0", validBefore: String(Math.floor(Date.now() / 1000) + (o.ttl ?? 300)), nonce: o.nonce || generatePrivateKey() };
     const signature = await acct.signTypedData({ domain: { name: "USDC", version: "2", chainId: 5042, verifyingContract: USDC },
       types: { TransferWithAuthorization: [{ name: "from", type: "address" }, { name: "to", type: "address" }, { name: "value", type: "uint256" }, { name: "validAfter", type: "uint256" }, { name: "validBefore", type: "uint256" }, { name: "nonce", type: "bytes32" }] },
-      primaryType: "TransferWithAuthorization", message: { ...a, value: 10000n, validAfter: 0n, validBefore: BigInt(a.validBefore) } });
-    const p = { x402Version: 2, accepted: { scheme: "exact", network: "eip155:5042", amount: "10000", asset: USDC, payTo: PAY_TO },
-      payload: { signature: o.forge ? `0x${"11".repeat(65)}` : signature, authorization: a }, ...(o.extensions !== undefined ? { extensions: o.extensions } : {}) };
+      primaryType: "TransferWithAuthorization", message: { ...a, value: BigInt(PRICE_ATOMIC), validAfter: 0n, validBefore: BigInt(a.validBefore) } });
+    const p = { x402Version: 2, accepted: { scheme: "exact", network: "eip155:5042", amount: PRICE_ATOMIC, asset: USDC, payTo: PAY_TO },
+      payload: { signature: o.forge ? `0x${"11".repeat(65)}` : signature, authorization: a }, ...(o.extensions !== undefined ? { extensions: o.extensions } : {}), ...(o.resource !== undefined ? { resource: o.resource } : {}) };
     return Buffer.from(JSON.stringify(p)).toString("base64");
   }
   const fresh = () => `10.0.${ipn >> 8}.${ipn++ & 255}`;

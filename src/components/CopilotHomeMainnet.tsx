@@ -9,6 +9,8 @@ import SendOnArc from "./SendOnArc";
 import BatchSendOnArc from "./BatchSendOnArc";
 import RequestPayment from "./RequestPayment";
 import { takePayLink, type PayLink } from "../payLink";
+import { linkedJob } from "../jobLink";
+import { dropJobLink } from "../jobLinkStore";
 import CircleAllianceCard from "./CircleAllianceCard";
 import HomeMap from "./flowmap/HomeMap";
 import { everyWhileUsed } from "./whileUsed";
@@ -134,11 +136,14 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
   const [swapped, setSwapped] = useState(false);
   const [diamond, setDiamond] = useState<string | null>(null);
 
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Opened from a link with something to do (?do=swap…): the Copilot is open with that card, and says where it came from.
+  const [linked] = useState(linkedJob);
+  useEffect(dropJobLink, []);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => (linked ? [{ role: "assistant", content: `From your link: ${linked.says}. Check it before you confirm in your wallet.` }, { role: "assistant", ...replyTo(linked.read) }] : []));
   const [input, setInput] = useState("");
   const [asking, setAsking] = useState(false);
   // Copilot card can be opened full-size (button in its header; Esc or the backdrop closes it).
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!!linked);
   // A payment request link (?pay=…) opens Send with the form filled in.
   const [payLink] = useState<PayLink | null>(() => takePayLink());
   const [sendOpen, setSendOpen] = useState(() => !!payLink || sendWanted());

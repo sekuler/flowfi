@@ -1,4 +1,4 @@
-// Test agent for /v1/swap: pays 0.01 USDC (x402), gets a ready-to-sign swap, then signs and sends it from its own wallet.
+// Test agent for /v1/swap: pays 0.001 USDC (x402), gets a ready-to-sign swap, then signs and sends it from its own wallet.
 // Usage: node --env-file=.env test-swap.mjs "https://agent.flowfi.finance/v1/swap?from=USDC&to=EURC&amount=0.5"
 // The taker is the buyer wallet itself. Arc mainnet only.
 import { randomBytes } from "node:crypto";

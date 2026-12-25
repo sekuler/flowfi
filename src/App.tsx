@@ -44,6 +44,7 @@ const PrintTeaser = lazy(() => import("./components/print/PrintTeaser"));
 import { getNickname, setNickname as saveNickname, clearNickname } from "./nickname";
 import { showToast } from "./toast";
 import { capturePayLink, hasPayLink } from "./payLink";
+import { captureJobLink, dropJobLink, seeJobLink } from "./jobLinkStore";
 import { setCopilotPrefill } from "./copilotPrefill";
 import {
   Home, Repeat,
@@ -76,6 +77,8 @@ const NO_BALANCES: Balances = { usdc: null, eurc: null, usyc: null, cirbtc: null
 const queryClient = new QueryClient();
 // Payment request link (?pay=…): stored for Home's Send screen, URL cleaned right away.
 const PAY_LINK_STATUS = capturePayLink();
+// A link with something to do filled in (?do=swap…, see jobLink.ts): kept for the Copilot on Home.
+const JOB_LINK = captureJobLink();
 
 // The screen this visit was opened on (see routes.ts). Anything but the front page opens straight away, without a wallet.
 const OPENED = placeOf(typeof window === "undefined" ? "/" : window.location.pathname);
@@ -231,6 +234,21 @@ function AppInner() {
     if (PAY_LINK_STATUS === "invalid") showToast("This payment link isn't valid. Ask the sender for a new one.", "error");
     else if (PAY_LINK_STATUS === "ok") showToast("Payment request received. It opens in Send once your wallet is connected.", "info");
   }, []);
+  // What an opened ?do= link asks for, in words, until it is on screen. Without a wallet the connect window opens with it;
+  // a wallet from the last visit gets a moment to come back by itself first.
+  const [linkSays, setLinkSays] = useState<string | null>(null);
+  useEffect(() => {
+    if (!JOB_LINK) return;
+    let timer: ReturnType<typeof setTimeout> | undefined, on = true;
+    import("./jobLink").then(({ readJob }) => {
+      const kept = seeJobLink(), job = kept && readJob(kept);
+      if (!on || !job) return;
+      if (job === "invalid") { dropJobLink(); showToast("This link isn't complete or has a mistake in it. You can tell the Copilot what you want instead.", "error"); return; }
+      setLinkSays(job.says);
+      timer = setTimeout(() => { if (!walletAddressRef.current) askToConnect(); }, localStorage.getItem("flowfi-last-wallet-rdns") ? 2500 : 300);
+    }).catch(() => { /* the page still works; the Copilot opens the link when a wallet is connected */ });
+    return () => { on = false; clearTimeout(timer); };
+  }, []);
   // The address bar always names the screen: opening one adds a step to the browser's history, and Back returns to it.
   const onLanding = !wallet && !guestMode;
   useEffect(() => {
@@ -282,16 +300,17 @@ function AppInner() {
       setMainnetBalances(NO_BALANCES);
       setAccountTurn((n) => n + 1);
     }
-    // A payment request opens in Home's Send screen, so that comes first.
-    const next = hasPayLink() ? "home" : wantedTab.current ?? tabRef.current;
+    // A payment request opens in Home's Send screen and a link with something to do in the Copilot there, so those come first.
+    const linked = seeJobLink() !== null, next = hasPayLink() || linked ? "home" : wantedTab.current ?? tabRef.current;
     wantedTab.current = null;
     setWallet({ provider: withTxTracking(provider), address, walletName });
     setGuestMode(false);
     setShowConnectModal(false);
+    setLinkSays(null);
     setTab(next);
     if (!silent) showToast("Wallet connected", "success");
     // The welcome is for people who arrive at Home. In the middle of a swap or a bridge it would only be in the way.
-    if (next === "home" && !hasSeenOnboarding()) setShowOnboarding(true);
+    if (next === "home" && !linked && !hasSeenOnboarding()) setShowOnboarding(true);
   }
 
   // Silently check whether the wallet from a previous session is still authorized —
@@ -681,7 +700,8 @@ function AppInner() {
           { label: "Watch Demo", href: "https://youtu.be/ECRQsVKIiNM" },
         ]} />
       </div>
-      {showConnectModal && <ConnectModal onClose={closeConnect} onConnected={handleConnected} />}
+      <ToastContainer />
+      {showConnectModal && <ConnectModal onClose={closeConnect} onConnected={handleConnected} todo={linkSays} />}
     </div>
   );
 }
@@ -881,7 +901,7 @@ function AppInner() {
       {wallet && tab !== "home" && <AiCopilotMainnet key={wallet.address} address={wallet.address} provider={wallet.provider} onNavigate={(t) => setTab(t)} />}
       </Suspense>
       {showOnboarding && <OnboardingModal onClose={() => setShowOnboarding(false)} />}
-      {showConnectModal && <ConnectModal onClose={closeConnect} onConnected={handleConnected} />}
+      {showConnectModal && <ConnectModal onClose={closeConnect} onConnected={handleConnected} todo={linkSays} />}
     </div>
   );
 }

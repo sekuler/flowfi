@@ -3,13 +3,14 @@
 // Payments are settled by Circle's Facilitator Service. No user funds are touched: /v1/quote returns prices, /v1/swap, /v1/bridge and /v1/earn return transactions the agent signs itself.
 import http from "node:http";
 import { isIPv6 } from "node:net";
-import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { keccak256, toBytes, toHex, parseUnits, formatUnits, getAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { parseTaker, precheck, buildSwap, flowfiQuoteOut, priceImpactBps, usdcValue } from "./swap.mjs";
 import { parseBridge, buildBridge, parseStatus, bridgeStatus, ASSETS, CHAINS } from "./bridge.mjs";
 import { parseEarn, parseWallet, earnList, earnPositions, buildDeposit, buildWithdraw } from "./earn.mjs";
+import { PRICE_ATOMIC as PRICE, PRICE_USDC } from "./price.mjs";
+import { PAGES, PAID } from "./discovery.mjs";
 import { readPayment, verifyPayment, requestHash, openLedger, paymentId, settledOnchain, findSettlement } from "./payments.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -29,7 +30,6 @@ const PAY_NETWORKS = [
     ? [{ network: "eip155:8453", chainId: 8453, asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", extra: { name: "USD Coin", version: "2", assetTransferMethod: "eip3009" } }]
     : []),
 ];
-const PRICE = process.env.PRICE_ATOMIC || "10000"; // 0.01 USDC (6 decimals)
 const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
 const FACILITATOR = "https://api.circle.com/v1/facilitator/x402";
 const CIRCLE_API_KEY = process.env.CIRCLE_API_KEY || ""; // mainnet
@@ -62,9 +62,6 @@ const TOKENS = {
   USYC: { address: "0x8a5D989Bbb96929F689B0200f435f53dA42bF490", decimals: 6 },
 };
 const SYMBOL = { USDC: "USDC", EURC: "EURC", CIRBTC: "cirBTC", USYC: "USYC" };
-
-const LANDING = readFileSync(new URL("./landing.html", import.meta.url), "utf8");
-const OPENAPI = readFileSync(new URL("./openapi.json", import.meta.url), "utf8");
 
 // ---------- helpers ----------
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
@@ -198,21 +195,10 @@ function requirements() {
     scheme: "exact", network: n.network, amount: PRICE, asset: n.asset, payTo: PAY_TO, maxTimeoutSeconds: 60, extra: n.extra,
   }));
 }
-function paymentRequired(resourceUrl, error = "Payment required") {
-  const description = resourceUrl.endsWith("/v1/earn/deposit")
-    ? "Ready-to-sign deposit of USDC into a large Morpho vault or Aave on Arc, for the agent's own wallet"
-    : resourceUrl.endsWith("/v1/earn/withdraw")
-    ? "Ready-to-sign withdrawal of USDC from a Morpho vault or Aave on Arc, to the agent's own wallet"
-    : resourceUrl.endsWith("/v1/bridge")
-    ? "Ready-to-sign transfer of USDC, EURC or cirBTC between Arc and Base, Ethereum or Arbitrum over Circle CCTP, from the agent's own wallet"
-    : resourceUrl.endsWith("/v1/swap")
-    ? "Ready-to-sign swap transaction on Arc at the best verified price (FlowFi route, KyberSwap or LI.FI), for the agent's own wallet"
-    : "Best swap price on Arc across the FlowFi route, KyberSwap, Uniswap and LI.FI";
-  return {
-    x402Version: 2, error,
-    resource: { url: resourceUrl, description, mimeType: "application/json" },
-    accepts: requirements(),
-  };
+// What it costs and how to call it (discovery.mjs), as x402 clients and marketplaces read it.
+function paymentRequired(path, error = "Payment required") {
+  const { resource, bazaar } = PAID[path];
+  return { x402Version: 2, error, resource: { url: `${PUBLIC_URL}${path}`, ...resource }, accepts: requirements(), extensions: { bazaar } };
 }
 
 async function sellerProof(purpose, method, body, net) {
@@ -317,45 +303,45 @@ const server = http.createServer(async (req, res) => {
     const read = req.method === "GET" || req.method === "HEAD"; // uptime checks use HEAD
     const ip = clientIp(req);
     if (req.method === "OPTIONS") return send(res, 204, {}, { "Access-Control-Allow-Headers": "PAYMENT-SIGNATURE, Content-Type" });
-    if (url.pathname === "/" && read) {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...SECURITY_HEADERS });
-      return res.end(LANDING);
+    const page = Object.hasOwn(PAGES, url.pathname) ? PAGES[url.pathname] : null;
+    if (page && read) {
+      res.writeHead(200, { "Content-Type": page[0], "Cache-Control": "no-store", ...(url.pathname === "/" ? {} : { "Access-Control-Allow-Origin": "*" }), ...SECURITY_HEADERS });
+      return res.end(page[1]);
     }
-    if (url.pathname === "/openapi.json") {
-      res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", ...SECURITY_HEADERS });
-      return res.end(OPENAPI);
-    }
-    if (url.pathname === "/health") return send(res, 200, { ok: true, network: NETWORK, networks: PAY_NETWORKS.map((n) => n.network), payTo: PAY_TO, priceUsdc: formatUnits(BigInt(PRICE), 6) });
+    if (url.pathname === "/health") return send(res, 200, { ok: true, network: NETWORK, networks: PAY_NETWORKS.map((n) => n.network), payTo: PAY_TO, priceUsdc: PRICE_USDC });
     const isSwap = url.pathname === "/v1/swap", isBridge = url.pathname === "/v1/bridge", isStatus = url.pathname === "/v1/bridge/status";
     const isEarn = url.pathname === "/v1/earn" || url.pathname === "/v1/earn/position"; // free
     const earnAction = url.pathname === "/v1/earn/deposit" ? "deposit" : url.pathname === "/v1/earn/withdraw" ? "withdraw" : null;
-    if ((url.pathname !== "/v1/quote" && !isSwap && !isBridge && !isStatus && !isEarn && !earnAction) || req.method !== "GET") return send(res, 404, { error: "Not found. Use GET /v1/quote?from=USDC&to=EURC&amount=100, /v1/swap?from=USDC&to=EURC&amount=100&taker=0x..., /v1/bridge?token=USDC&from=base&to=arc&amount=100&taker=0x... or /v1/earn (free)" });
+    const isPaid = Object.hasOwn(PAID, url.pathname);
+    if ((page || isPaid || isStatus || isEarn) && !read) return send(res, 405, { error: "Use GET. The parameters go into the address." }, { Allow: "GET, HEAD, OPTIONS" });
+    if (!isPaid && !isStatus && !isEarn) return send(res, 404, { error: "Not found. Use GET /v1/quote?from=USDC&to=EURC&amount=100, /v1/swap?from=USDC&to=EURC&amount=100&taker=0x..., /v1/bridge?token=USDC&from=base&to=arc&amount=100&taker=0x... or /v1/earn (free). How to use it: /skill.md" });
     if (limited(ip)) return send(res, 429, { error: "Too many requests, try again in a minute." });
     if (isStatus) return status(res, url);
     if (isEarn) return earn(res, url);
+
+    // Marketplaces and Circle's CLI look at an address without any parameters first, and expect the terms, not an error.
+    // A request that does have parameters is still checked before anybody is asked to pay.
+    const terms = () => { const pr = paymentRequired(url.pathname); return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) }); };
+    const sig = req.method === "GET" ? req.headers["payment-signature"] : undefined;
+    if (!sig && ![...url.searchParams.values()].some(Boolean)) return terms();
 
     const tk = isSwap || isBridge || earnAction ? parseTaker(url) : {};
     const q = earnAction ? parseEarn(url, earnAction) : isBridge ? parseBridge(url, tk.taker) : parseQuery(url);
     if (q.error || tk.error) return send(res, 400, { error: q.error || tk.error });
     if (tk.bridgeTo && (!isSwap || tk.bridgeTo === "arc" || !Object.hasOwn(CHAINS, tk.bridgeTo) || !ASSETS[q.t]?.on[tk.bridgeTo])) return send(res, 400, { error: `bridgeTo works only on /v1/swap, for a chain that ${SYMBOL[q.t] || "the token"} can be moved to: ${Object.keys(ASSETS[q.t]?.on || {}).filter((c) => c !== "arc").join(", ") || "none"}` });
-    const resourceUrl = `${PUBLIC_URL}${url.pathname}`;
     const allReqs = requirements();
-    const sig = req.headers["payment-signature"];
-    if (!sig) {
-      const pr = paymentRequired(resourceUrl);
-      return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) });
-    }
+    if (!sig) return terms();
 
     let payload;
     try { payload = unb64(sig); } catch { return send(res, 400, { error: "PAYMENT-SIGNATURE is not valid base64 JSON" }); }
     // Match the payment to the network the agent chose (Arc or Base).
     const reqs = allReqs.find((r) => r.network === payload?.accepted?.network);
     const bad = reqs ? checkPayload(payload, reqs) : "unsupported network";
-    if (bad) { const pr = paymentRequired(resourceUrl, bad); return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) }); }
+    if (bad) { const pr = paymentRequired(url.pathname, bad); return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) }); }
     const pay = readPayment(payload, reqs.network);
-    if (pay.error) { const pr = paymentRequired(resourceUrl, pay.error); return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) }); }
+    if (pay.error) { const pr = paymentRequired(url.pathname, pay.error); return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) }); }
     const hash = requestHash(sig, url.pathname + url.search);
-    const refuse = (reason) => { const pr = paymentRequired(resourceUrl, reason); return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) }); };
+    const refuse = (reason) => { const pr = paymentRequired(url.pathname, reason); return send(res, 402, pr, { "PAYMENT-REQUIRED": b64(pr) }); };
     // Same payment, same request, already answered: give the same answer again, no new work, no new charge.
     const again = served.get(hash);
     if (again && Date.now() - again.at <= SERVED_TTL) return send(res, 200, again.body, again.headers);
@@ -379,9 +365,11 @@ const server = http.createServer(async (req, res) => {
         if (v?.unavailable) return send(res, 503, { error: "Could not check the payment right now. You were not charged. Try again." });
         if (v) return refuse(v.error);
       }
-      // Idempotency key made from the signed payment, so a retry never charges twice. Whatever id the payer sent is replaced.
-      const ext = payload.extensions;
-      payload.extensions = { ...(ext && typeof ext === "object" && !Array.isArray(ext) ? ext : {}), "payment-identifier": { info: { required: true, id: paymentId(pay.key) } } };
+      // Idempotency key made from the signed payment, so a retry never charges twice. It is the only extension Circle gets:
+      // an id the payer sent is dropped, and so is the description of this API that x402 clients send back from the 402.
+      payload.extensions = { "payment-identifier": { info: { required: true, id: paymentId(pay.key) } } };
+      const { url: at, description, mimeType } = payload.resource ?? {};
+      if (payload.resource) payload.resource = { url: at, description, mimeType };
 
       // Do the work first: if it fails, the agent is not charged.
       let quote;
@@ -455,7 +443,7 @@ const server = http.createServer(async (req, res) => {
       ledger.markUsed(pay.key);
       const headers = { "PAYMENT-RESPONSE": b64({ success: true, transaction: s.tx, network: reqs.network, payer: s.payer }) };
       served.set(hash, { at: Date.now(), body: quote, headers });
-      console.log(`paid ${formatUnits(BigInt(PRICE), 6)} USDC on ${reqs.network} by ${s.payer} tx ${s.tx} | ${earnAction ? `earn ${earnAction} ${q.a} USDC ${q.vault}` : isBridge ? `bridge ${q.a} ${q.token} ${q.from}->${q.to}` : `${isSwap ? "swap" : "quote"} ${q.a} ${q.f}->${q.t} via ${isSwap ? quote.source : quote.best.source}`}`);
+      console.log(`paid ${PRICE_USDC} USDC on ${reqs.network} by ${s.payer} tx ${s.tx} | ${earnAction ? `earn ${earnAction} ${q.a} USDC ${q.vault}` : isBridge ? `bridge ${q.a} ${q.token} ${q.from}->${q.to}` : `${isSwap ? "swap" : "quote"} ${q.a} ${q.f}->${q.t} via ${isSwap ? quote.source : quote.best.source}`}`);
       return send(res, 200, quote, headers);
     } finally {
       inflight.delete(pay.key);
@@ -470,7 +458,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => console.log(`FlowFi Agent API on ${HOST}:${PORT} | ${PAY_NETWORKS.map((n) => n.network).join(", ")} | payTo ${PAY_TO} | price ${formatUnits(BigInt(PRICE), 6)} USDC`));
+server.listen(PORT, HOST, () => console.log(`FlowFi Agent API on ${HOST}:${PORT} | ${PAY_NETWORKS.map((n) => n.network).join(", ")} | payTo ${PAY_TO} | price ${PRICE_USDC} USDC`));
 
 // On restart (deploy), let requests that are taking a payment finish before exiting.
 process.on("SIGTERM", () => {

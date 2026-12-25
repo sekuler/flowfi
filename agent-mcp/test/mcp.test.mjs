@@ -12,6 +12,8 @@ import { harness, sleep, PAY_TO } from "../../agent-api/test/harness.mjs";
 import { generatePrivateKey, privateKeyToAccount } from "../../agent-api/node_modules/viem/_esm/accounts/index.js";
 import { createLimits, ipBucket } from "../limits.mjs";
 import { TOKENS, CHAINS, VAULTS } from "../tools.mjs";
+import { ACTIONS, COINS, createLink, NETWORKS, PLACES } from "../link.mjs";
+import { PRICE_ATOMIC } from "../../agent-api/price.mjs";
 import * as bridge from "../../agent-api/bridge.mjs";
 import { VAULTS as API_VAULTS, WARNING } from "../../agent-api/earn.mjs";
 
@@ -51,17 +53,17 @@ after(async () => { await stop(); await api.stop(); rmSync(dir, { recursive: tru
 beforeEach(() => { api.set(); mock(); api.clearCalls(); rmSync(MCP_LOG, { force: true }); });
 
 // ---------- what an assistant sees ----------
-test("nine tools, and none of them can loosen a limit or name another receiver", async () => {
+test("ten tools, and none of them can loosen a limit or name another receiver", async () => {
   const { tools } = (await rpc("tools/list", {})).result;
-  assert.deepEqual(tools.map((t) => t.name), ["estimate_swap", "estimate_transfer", "track_transfer", "prepare_swap", "prepare_transfer", "earn_vaults", "earn_position", "prepare_deposit", "prepare_withdrawal"]);
+  assert.deepEqual(tools.map((t) => t.name), ["estimate_swap", "estimate_transfer", "create_link", "track_transfer", "prepare_swap", "prepare_transfer", "earn_vaults", "earn_position", "prepare_deposit", "prepare_withdrawal"]);
   assert.doesNotMatch(JSON.stringify(tools), /allowOtherTaker|maxImpact|maxFee|recipient|receiver/i);
-  for (const t of tools) { assert.equal(t.inputSchema.additionalProperties, false); assert.ok(t.description.length < 500); }
+  for (const t of tools) { assert.equal(t.inputSchema.additionalProperties, false); assert.ok(t.description.length < 520); }
 });
 test("the tool texts change only on purpose", async () => {
   // Assistants trust these texts, so a silent change is what an attacker would want. Update the hash together with the texts.
   const { tools } = (await rpc("tools/list", {})).result;
   const init = (await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } })).result;
-  assert.equal(createHash("sha256").update(JSON.stringify([tools.map((t) => [t.name, t.title, t.description, t.inputSchema, t.annotations]), init.instructions])).digest("hex").slice(0, 16), "15606c222299787f");
+  assert.equal(createHash("sha256").update(JSON.stringify([tools.map((t) => [t.name, t.title, t.description, t.inputSchema, t.annotations]), init.instructions])).digest("hex").slice(0, 16), "b65268c17df9d921");
 });
 test("tokens, chains and vaults are the same as in the Agent API", () => {
   assert.deepEqual(VAULTS, Object.keys(API_VAULTS));
@@ -71,7 +73,7 @@ test("tokens, chains and vaults are the same as in the Agent API", () => {
 test("clients of the 2026 protocol are served too", async () => {
   const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "t", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {} };
   const r = await post({ jsonrpc: "2.0", id: 1, method: "tools/list", params: { _meta: meta } }, { headers: { "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/list" } });
-  assert.equal(r.status, 200); assert.equal((await read(r)).result.tools.length, 9);
+  assert.equal(r.status, 200); assert.equal((await read(r)).result.tools.length, 10);
 });
 
 // ---------- free ----------
@@ -122,18 +124,55 @@ test("inputs outside the pattern never leave this server", async () => {
   assert.equal(outside(), 0); assert.equal(api.calls("work").length, n);
 });
 
+// ---------- links ----------
+test("an estimate comes with a link that opens the same thing, unless the amount is a bad idea", async () => {
+  mock(); assert.equal((await call("estimate_swap", { from: "USDC", to: "EURC", amount: "100" })).structuredContent.link, "https://flowfi.finance/?do=swap&amount=100&token=USDC&buy=EURC");
+  assert.equal((await call("estimate_transfer", { from: "base", to: "arc", amount: "100" })).structuredContent.link, "https://flowfi.finance/?do=bridge&amount=100&token=USDC&from=base&to=arc");
+  assert.equal((await call("estimate_transfer", { from: "base", to: "arc", amount: "0.1" })).structuredContent.link, undefined);
+});
+test("create_link makes a link without asking anybody, and warns before a vault", async () => {
+  const n = api.calls("work").length, link = async (a) => { const r = await call("create_link", a); return r.isError ? r.content[0].text : r.structuredContent.link.replace("https://flowfi.finance/?", ""); };
+  assert.equal(await link({ action: "swap", amount: "0.01", token: "ETH", buy: "USDC", from: "base", to: "arc" }), "do=swap&amount=0.01&token=ETH&buy=USDC&from=base&to=arc");
+  assert.equal(await link({ action: "deposit", amount: "20", place: "galaxy", from: "base" }), "do=deposit&amount=20&token=USDC&place=galaxy&from=base");
+  assert.equal(await link({ action: "withdraw", amount: "all", place: "steakhouse" }), "do=withdraw&amount=all&token=EURC&place=steakhouse");
+  assert.equal(await link({ action: "withdraw", amount: "5", token: "USDC", place: "gateway", to: "base" }), "do=withdraw&amount=5&token=USDC&place=gateway&to=base");
+  assert.match((await call("create_link", { action: "deposit", amount: "20", place: "galaxy" })).structuredContent.warning, /losing part or all/);
+  assert.equal(outside(), 0); assert.equal(api.calls("work").length, n);
+});
+test("what is missing or impossible is said, so the assistant can ask the user", async () => {
+  for (const [a, why] of [[{ action: "deposit", amount: "20" }, /Let the user choose/], [{ action: "swap", amount: "5", token: "USDC" }, /buy is missing/], [{ action: "bridge", amount: "5", token: "USDC", to: "base" }, /two different networks/], [{ action: "deposit", amount: "5", token: "EURC", place: "galaxy" }, /holds USDC/],
+    [{ action: "deposit", amount: "5", place: "gauntlet", from: "base" }, /Bring it to Arc first/], [{ action: "swap", amount: "5", token: "USDC", buy: "USDC" }, /must be different/], [{ action: "swap", amount: "0.0", token: "USDC", buy: "EURC" }, /must be a number/], [{ action: "withdraw", amount: "5", place: "galaxy", to: "base" }, /second link/]]) {
+    const r = await call("create_link", a); assert.equal(r.isError, true, JSON.stringify(a)); assert.match(r.content[0].text, why);
+  }
+});
+test("a link can't be talked into an address, a payment to somebody or another site", async () => {
+  const evil = ["0x000000000000000000000000000000000000dEaD", "ali.eth", "USDC&to=ali.eth", "https://evil.example", "send", "__proto__", "constructor", "base#x", "usdc"];
+  for (const field of ["action", "token", "buy", "from", "to", "place", "amount", "wallet", "who", "url"]) for (const v of evil) {
+    const r = await call("create_link", { action: "swap", amount: "5", token: "USDC", buy: "EURC", [field]: v }); assert.equal(r.isError, true, `${field}=${v}`); assert.doesNotMatch(r.structuredContent ? JSON.stringify(r.structuredContent) : "", /link/);
+  }
+  for (const action of ACTIONS) for (const token of COINS) for (const from of [undefined, "gateway", ...NETWORKS]) for (const place of [undefined, ...Object.keys(PLACES)]) { const { url } = createLink({ action, amount: "1", token, buy: "EURC", from, to: "arc", place }); if (url) assert.match(url, /^https:\/\/flowfi\.finance\/\?do=(swap|bridge|deposit|withdraw)&amount=1(&(token|buy|from|to|place)=[a-zA-Z]+)+$/); }
+});
+
 // ---------- paid ----------
 test("without a payment the terms come back, as x402 clients read them, plus a command for everybody else", async () => {
   const w = newWallet().address, r = await call("prepare_swap", swapArgs(w));
-  assert.equal(r.isError, true); assert.equal(r.structuredContent.x402Version, 2); assert.equal(r.structuredContent.accepts[0].payTo, PAY_TO); assert.equal(r.structuredContent.accepts[0].amount, "10000");
+  assert.equal(r.isError, true); assert.equal(r.structuredContent.x402Version, 2); assert.equal(r.structuredContent.accepts[0].payTo, PAY_TO); assert.equal(r.structuredContent.accepts[0].amount, PRICE_ATOMIC);
   assert.deepEqual(JSON.parse(r.content[0].text), r.structuredContent);
-  assert.match(r.content[1].text, new RegExp(`circle services pay "https://agent\\.flowfi\\.finance/v1/swap\\?from=USDC&to=EURC&amount=100&taker=${w}" -X GET --address ${w} --chain ARC --max-amount 0\\.01`));
+  assert.match(r.content[1].text, new RegExp(`circle services pay "https://agent\\.flowfi\\.finance/v1/swap\\?from=USDC&to=EURC&amount=100&taker=${w}" -X GET --address ${w} --chain ARC --max-amount 0\\.001`));
+  assert.ok(r.content[1].text.endsWith("https://flowfi.finance/?do=swap&amount=100&token=USDC&buy=EURC"), "and the free link for a user without an agent wallet");
   assert.equal(api.calls("work").length, 0);
 });
 test("a paid swap: one charge, the wallet's own transaction, a receipt", async () => {
   const a = newWallet(), r = await call("prepare_swap", swapArgs(a.address), { meta: await pay(a) });
   assert.equal(r.isError, undefined); assert.equal(r.structuredContent.taker, a.address); assert.equal(r.structuredContent.tx.from, a.address);
   assert.equal(r._meta["x402/payment-response"].success, true); assert.equal(money(), 1);
+});
+test("a client that sends the terms back with its payment, as x402 asks, fits through", async () => {
+  api.set({ bridge: {} }); const a = newWallet(), args = { token: "USDC", from: "base", to: "arc", amount: "100", wallet: a.address, swapTo: "EURC" }, asked = (await call("prepare_transfer", args)).structuredContent;
+  assert.ok(asked.extensions.bazaar); const { "x402/payment": p } = await pay(a, { extensions: asked.extensions });
+  const meta = { "x402/payment": { ...p, resource: asked.resource } }, size = Buffer.from(JSON.stringify(meta["x402/payment"])).toString("base64").length;
+  assert.ok(size < 5500, `${size}: leaves room for the long signature of a smart wallet`);
+  assert.equal((await call("prepare_transfer", args, { meta })).structuredContent.wallet, a.address); assert.equal(money(), 1);
 });
 test("the same payment again gives the same answer and no second charge; for another swap it is refused", async () => {
   const a = newWallet(), meta = await pay(a), one = await call("prepare_swap", swapArgs(a.address), { meta }), two = await call("prepare_swap", swapArgs(a.address), { meta });
@@ -248,7 +287,7 @@ test("the Agent API sees the caller's address, not this server's", async () => {
 });
 test("senders that never finish don't block the others", async () => {
   const socks = Array.from({ length: 60 }, (_, i) => { const s = net.connect(PORT, "127.0.0.1"); s.on("error", () => {}); s.write(`POST /mcp HTTP/1.1\r\nHost: x\r\nX-Forwarded-For: 10.8.0.${i % 6}\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{`); return s; });
-  await sleep(200); assert.equal((await rpc("tools/list", {})).result.tools.length, 9); socks.forEach((s) => s.destroy());
+  await sleep(200); assert.equal((await rpc("tools/list", {})).result.tools.length, 10); socks.forEach((s) => s.destroy());
 });
 test("nothing a caller sends is written to the log", () => { assert.doesNotMatch(out, /evil|x402|0x[0-9a-f]{20}/i); });
 

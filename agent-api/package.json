@@ -6,7 +6,7 @@
   "description": "FlowFi Agent API: best swap price on Arc, paid per request with x402 (USDC on Arc)",
   "scripts": {
     "start": "node --env-file=.env server.mjs",
-    "test": "node --test test/agent-api.test.mjs test/bridge.test.mjs test/earn.test.mjs test/monitor.test.mjs",
+    "test": "node --test test/agent-api.test.mjs test/bridge.test.mjs test/earn.test.mjs test/monitor.test.mjs test/discovery.test.mjs",
     "test-buy": "node --env-file=.env test-buyer.mjs"
   },
   "dependencies": {
