@@ -529,6 +529,14 @@ function AppInner() {
       .flowfi-shimmer-title { position: relative; display: inline-block; font-size: clamp(32px, 6vw, 46px); font-weight: 900; letter-spacing: -1px; line-height: 1.1; padding-bottom: 6px; background: linear-gradient(100deg, #5B21B6 0%, #6D5EF7 30%, #B7A6FF 45%, #6D5EF7 60%, #5B21B6 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; animation: flowfi-shimmer 3.5s linear infinite; }
       .flowfi-shimmer-title::after { content: ""; position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; border-radius: 999px; background: linear-gradient(90deg, rgba(109,94,247,0) 0%, #6D5EF7 25%, #B7A6FF 50%, #6D5EF7 75%, rgba(109,94,247,0) 100%); background-size: 200% 100%; animation: flowfi-ribbon 2.8s linear infinite; }
       @media (prefers-reduced-motion: reduce) { .flowfi-shimmer-title, .flowfi-shimmer-title::after { animation: none; } }
+      /* Short laptop screens: the front page's buttons fit without scrolling. */
+      @media (min-width: 861px) and (max-height: 720px) {
+        .ff-land-top { padding-block: 0.75rem !important; }
+        .ff-land-hero { padding-top: 0.5rem !important; }
+        .ff-land-hero h1, .ff-land-hero .ff-land-badge { margin-bottom: 16px !important; }
+        .ff-land-hero h1 + p { margin-bottom: 24px !important; }
+        .ff-land-actions { gap: 16px !important; }
+      }
       @media (max-height: 820px) { .flowfi-shimmer-title { font-size: 26px; padding-bottom: 4px; } }
       @keyframes flowfi-float { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-14px) rotate(0.8deg); } }
       .flowfi-float { animation: flowfi-float 7s ease-in-out infinite; will-change: transform; }
@@ -549,7 +557,7 @@ function AppInner() {
       {sharedStyle}
       <PastelBackground />
 
-      <header style={{ position: "relative", zIndex: 1, display: "flex", justifyContent: "space-between", alignItems: "center", padding: isMobile ? "1.25rem 1rem" : "1.5rem 3rem", maxWidth: 1320, margin: "0 auto" }}>
+      <header className="ff-land-top" style={{ position: "relative", zIndex: 1, display: "flex", justifyContent: "space-between", alignItems: "center", padding: isMobile ? "1.25rem 1rem" : "1.5rem 3rem", maxWidth: 1320, margin: "0 auto" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <FlowFiMark size={34} />
           <div className="flowfi-display" style={{ fontSize: 19, fontWeight: 700, lineHeight: 1.1, color: "#111827" }}>Flow<span style={{ color: "#3D5AF1" }}>Fi</span></div>
@@ -564,9 +572,9 @@ function AppInner() {
         </div>
       </header>
 
-      <div style={{ position: "relative", zIndex: 1, maxWidth: 1320, margin: "0 auto", padding: isMobile ? "1.5rem 1rem 2rem" : "2.5rem 3rem 3rem", display: "flex", alignItems: "center", gap: "2.5rem", flexWrap: "wrap" }}>
+      <div className="ff-land-hero" style={{ position: "relative", zIndex: 1, maxWidth: 1320, margin: "0 auto", padding: isMobile ? "1.5rem 1rem 2rem" : "1rem 3rem 3rem", display: "flex", alignItems: "center", gap: "2.5rem", flexWrap: "wrap" }}>
         <div style={{ flex: "1 1 520px", minWidth: isMobile ? 0 : 320 }}>
-          <div style={{ display: "inline-flex", alignItems: "center", padding: "9px 20px", borderRadius: 30, background: "rgba(255,255,255,0.75)", border: "1px solid rgba(61,90,241,0.2)", fontSize: 12.5, fontWeight: 600, color: "#3D5AF1", marginBottom: 24, letterSpacing: "2.5px" }}>
+          <div className="ff-land-badge" style={{ display: "inline-flex", alignItems: "center", padding: "9px 20px", borderRadius: 30, background: "rgba(255,255,255,0.75)", border: "1px solid rgba(61,90,241,0.2)", fontSize: 12.5, fontWeight: 600, color: "#3D5AF1", marginBottom: 24, letterSpacing: "2.5px" }}>
             <img src="/logos/arc.jpg" alt="Arc" style={{ width: 24, height: 24, borderRadius: "50%", objectFit: "cover", marginRight: 10 }} />
             ON ARC MAINNET
           </div>
@@ -577,7 +585,7 @@ function AppInner() {
           <p style={{ fontSize: isMobile ? 18 : 20, color: "#4B5563", lineHeight: 1.65, maxWidth: 520, marginBottom: 30 }}>
             Bring your assets to Arc from Ethereum, Base, Solana, Sui and more, and put them to work there. You sign every step in your own wallet.
           </p>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 20, marginBottom: 28 }}>
+          <div className="ff-land-actions" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 20, marginBottom: 28 }}>
             <button className="ff-magnet" onClick={() => askToConnect()}
               style={{ padding: "1.25rem 2.6rem", borderRadius: 18, border: "none", background: "linear-gradient(90deg, #7C3AED, #3B82F6)", color: "#ffffff", fontSize: 19, fontWeight: 700, boxShadow: "0 8px 24px rgba(109,94,247,0.4)", cursor: "pointer", display: "flex", alignItems: "center", gap: 10 }}>
               <RollText text="Connect Wallet" /> <span>→</span>
