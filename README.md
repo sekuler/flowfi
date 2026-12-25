@@ -23,6 +23,12 @@ No wallet is needed to look around.
 
 ## What you can do
 
+**It starts on one map.** Home shows the tokens in your wallet on every network around Arc. Click a network, or drag it to Arc, to a vault or to another network. Pick the token and the amount, and the right screen opens filled in. Nothing moves until you sign. The [front page](https://flowfi.finance) has the same map with a sample wallet, so you can try it before connecting yours.
+
+<p align="center">
+  <a href="https://flowfi.finance"><img src="./screenshots/12-asset-map.jpg" alt="FlowFi asset map: a sample wallet's tokens on every network around Arc, with USDC on its way from Base to Arc" width="100%" /></a>
+</p>
+
 | Step | What happens |
 |---|---|
 | **1. Bring** | Move USDC, EURC, cirBTC and WETH to Arc with Circle CCTP, or any token with routes from LI.FI, Relay and Eco. Circle Gateway keeps one balance across six chains |
