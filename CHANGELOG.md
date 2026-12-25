@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-25
+
 ### Added
 
 - Gateway: for USDC from Base, Ethereum, Arbitrum and World Chain the user picks where the balance is kept. On the chain itself (the default) it takes about 20 minutes. On Arc it takes under a minute: the USDC is burned on that chain, and Circle mints it on Arc and deposits it into Gateway in the same transaction (CCTP post-mint action, only Circle's contracts). Circle's fee is on top and shown before signing. An unfinished deposit is picked up when the page is opened again, and can be finished on Arc by hand.
@@ -15,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Solana requests of the bridge go through `/api/rpc-proxy` and the server's existing Alchemy key, with a list of allowed methods, a limit per visitor and one per day. The app has no Solana key of its own any more, and `VITE_SOLANA_RPC` is no longer read.
+- Solana requests of the bridge go through FlowFi's own server, with a list of allowed methods, a limit per visitor and one per day.
 - Earn from another chain: a fee quote that ran out while the approval was waiting is renewed, a missing part of the approval is asked for, and a clearly higher fee is shown before anything is signed.
 - Deposits from another chain (vaults and Gateway) are refused before signing for a smart contract wallet that doesn't exist on Arc, because what arrives there couldn't be moved.
 - History shows deposits from another chain into a vault or Gateway as Deposit instead of Bridge.
@@ -24,7 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Earn: estimated earnings of a vault whose rate is below zero right now are written as "-$0.0004" instead of "+$-0.0004".
-- USDC from World Chain: the token's address was written with a wrong capital letter, so its balance couldn't be read and the transfer couldn't start. Every chain of the USDC bridge is now checked against Circle's own list.
+- USDC from World Chain: the balance is shown and the transfer starts. Every chain of the USDC bridge is now checked against Circle's own list.
 - Front page: the white arcs of the USDC coin and a part of its stand were see-through, so the cards moving behind the coin showed through it.
 
 ## [1.3.0] - 2026-12-25
@@ -171,7 +173,8 @@ Both are verified on the Arc explorer. All other addresses are in [`ADDRESSES.md
 
 First tagged release, on Arc Testnet. FlowFi's testnet contracts remain deployed and verified; see [`contracts/testnet/README.md`](./contracts/testnet/README.md).
 
-[Unreleased]: https://github.com/sekuler/flowfi/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/sekuler/flowfi/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/sekuler/flowfi/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/sekuler/flowfi/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/sekuler/flowfi/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/sekuler/flowfi/compare/v1.1.0...v1.1.1
