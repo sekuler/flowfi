@@ -50,9 +50,12 @@ const MODE_TRANSFER = 1;
 const ARC_MAINNET_CHAIN_ID = 5042;
 
 // What differs between the browser and the server: the RPC client and how Uniswap / LI.FI are reached (the browser
-// goes through FlowFi's server, which adds the API keys; the Agent API holds its own keys).
+// goes through FlowFi's server, which adds the API keys; the Agent API holds its own keys). KyberSwap is asked
+// directly unless `kyber` is given (the browser's way around its request limit, see kyberApi.ts).
+type KyberCall = (path: string, init?: { method?: "GET" | "POST"; body?: string }) => Promise<Response>;
 export type FlowfiEnv = {
   client: PublicClient;
+  kyber?: KyberCall;
   uniswapQuote: (body: Record<string, unknown>) => Promise<{ ok: boolean; json: unknown }>;
   lifiQuote: (params: URLSearchParams) => Promise<{ ok: boolean; json: unknown }>;
   lifiDiamond: () => Promise<string | null>;
@@ -60,6 +63,10 @@ export type FlowfiEnv = {
 let env: FlowfiEnv | null = null;
 export function setFlowfiEnv(e: FlowfiEnv) { env = e; routerState = null; }
 const need = () => { if (!env) throw new Error("FlowFi route is not configured."); return env; };
+const kyber: KyberCall = (path, init = {}) => (need().kyber ?? kyberDirect)(path, init);
+const kyberDirect: KyberCall = (path, { method = "GET", body } = {}) => fetch(KYBER_API + path, {
+  method, body, signal: AbortSignal.timeout(API_TIMEOUT_MS), headers: { ...(body ? { "Content-Type": "application/json" } : {}), "x-client-id": "flowfi" },
+});
 // The RPC client of the current environment, read on use.
 const pc = new Proxy({} as PublicClient, { get: (_t, k) => (need().client as unknown as Record<string | symbol, unknown>)[k] });
 
@@ -250,7 +257,7 @@ async function legQuote(src: LegSource, from: FTok, to: FTok, amount: bigint, kn
   try {
     if (src === "KyberSwap") {
       if (known) { const rs = known.raw as { gas?: string }; return { src, amount, out: known.out, raw: known.raw, gas: toBig(rs?.gas) }; }
-      const r = await fetch(`${KYBER_API}/routes?tokenIn=${from.address}&tokenOut=${to.address}&amountIn=${amount}&gasInclude=true&excludeRFQSources=true`, { headers: { "x-client-id": "flowfi" }, signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+      const r = await kyber(`/routes?tokenIn=${from.address}&tokenOut=${to.address}&amountIn=${amount}&gasInclude=true&excludeRFQSources=true`);
       const d = await r.json();
       const rs = d?.data?.routeSummary;
       if (!r.ok || !rs?.amountOut || !same(String(d.data.routerAddress), KYBER_ROUTER)) return null;
@@ -358,14 +365,15 @@ async function simulateRoute(q: FlowfiRouteQuote, from: FTok, to: FTok, amountIn
 
 // FlowFi route's quote: the best router-ready source on its own, or a split between the two best ones
 // (25/75, 50/50, 75/25), whichever gives the most output. Arc -> Arc only.
-export async function flowfiRouteQuote(from: FTok, to: FTok, amountIn: bigint, known: Partial<Record<LegSource, KnownQuote>> = {}): Promise<FlowfiRouteQuote | null> {
+// wanted: false once the user has moved on (another amount or token). The remaining requests are then not made.
+export async function flowfiRouteQuote(from: FTok, to: FTok, amountIn: bigint, known: Partial<Record<LegSource, KnownQuote>> = {}, wanted: () => boolean = () => true): Promise<FlowfiRouteQuote | null> {
   if (amountIn <= 0n || same(from.address, to.address)) return null;
   const st = await loadRouterState();
   if (st.paused || st.ready.length === 0) return null;
   const singles = (await Promise.all(st.ready.map((s) => legQuote(s, from, to, amountIn, known[s]))))
     .filter((q): q is LegQuote => !!q)
     .sort((a, b) => (b.out > a.out ? 1 : b.out < a.out ? -1 : 0));
-  if (singles.length === 0) return null;
+  if (singles.length === 0 || !wanted()) return null;
   const a = singles[0];
   let split: FlowfiRouteQuote | null = null;
   if (singles.length > 1) {
@@ -379,6 +387,7 @@ export async function flowfiRouteQuote(from: FTok, to: FTok, amountIn: bigint, k
     }));
     for (const t of tries) if (t && (!split || t.out > split.out)) split = t;
   }
+  if (!wanted()) return null;
   // Candidates by quoted output: the best split (only if it beats the best single by more than 0.01%, about what its
   // extra gas costs), then the single sources. Each is run onchain before it is shown; the first one that really
   // executes is checked against the next, and the one that really pays more wins, at the amount it really pays.
@@ -415,8 +424,8 @@ export async function flowfiRouteQuote(from: FTok, to: FTok, amountIn: bigint, k
 // Builds one leg's calldata with the router as sender and recipient, and checks it targets that source's known router.
 async function buildLeg(leg: LegQuote, from: FTok, to: FTok, lifiDiamond: string | null): Promise<{ target: `0x${string}`; data: `0x${string}`; out: bigint; mode: number }> {
   if (leg.src === "KyberSwap") {
-    const r = await fetch(`${KYBER_API}/route/build`, {
-      method: "POST", signal: AbortSignal.timeout(API_TIMEOUT_MS), headers: { "Content-Type": "application/json", "x-client-id": "flowfi" },
+    const r = await kyber("/route/build", {
+      method: "POST",
       body: JSON.stringify({ routeSummary: leg.raw, sender: FLOWFI_ROUTER, recipient: FLOWFI_ROUTER, slippageTolerance: SLIPPAGE_BPS }),
     });
     const d = await r.json();

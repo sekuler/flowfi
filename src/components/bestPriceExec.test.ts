@@ -8,6 +8,7 @@ import { KYBER_ABI, LIFI_ABI } from "../../agent-api/calldata.mjs";
 import { runBestPriceSwap, setExecClient, PriceChanged, SourceDropped, fairOut, kyberQuote, type Quote, type Source, type SwapTok } from "./bestPriceExec";
 import { setFlowfiEnv, SIM_ABI, FLOWFI_ROUTER } from "./flowfiRouteCore";
 import { TxOutcomeUnknown } from "./UnconfirmedTx";
+import { forgetKyberRest } from "./kyberApi";
 
 type Hex = `0x${string}`;
 const ME = "0x000077D4cAd5a94A505CAeA8d5A5c4C4Eff969Da" as Hex, EVIL = "0x000000000000000000000000000000000000bad1" as Hex, Z = `0x${"00".repeat(20)}` as Hex;
@@ -116,6 +117,24 @@ describe("after the wallet", () => {
   it("a reverted approval stops the swap", async () => { start({ approveStatus: "reverted" }); await expect(go("KyberSwap")).rejects.toThrow(/approval reverted/); expect(sent()).toHaveLength(1); });
   it("a reverted swap is an error", async () => { start({ allowance: IN, swapStatus: "reverted" }); await expect(go("KyberSwap")).rejects.toThrow(/Nothing was swapped/); });
   it("sent, but the result can't be read: not a failure, and the hash is kept", async () => { start({ allowance: IN, swapStatus: new Error("timeout") }); const e = await go("KyberSwap").catch((x) => x); expect(e).toBeInstanceOf(TxOutcomeUnknown); expect(e.hash).toBe(T1); });
+});
+
+describe("KyberSwap's limit is used up", () => {
+  const overLimit = (server: (u: string) => unknown) => { forgetKyberRest(); const f = globalThis.fetch as (u: string, i?: unknown) => unknown; vi.stubGlobal("fetch", async (u: string, i?: unknown) => { if (host(u) === "aggregator-api.kyberswap.com") throw new TypeError("Failed to fetch"); return u.startsWith("/api/kyber") ? server(u) : f(u, i); }); };
+  afterEach(forgetKyberRest);
+  it("the swap is prepared through FlowFi's server, with the same checks", async () => {
+    const build = (o: object = {}) => overLimit(() => reply({ data: { routerAddress: KYBER, data: kyberData(), amountOut: String(w.out), transactionValue: "0", ...o } }));
+    start({ allowance: IN }); build(); expect(await go("KyberSwap")).toBe(T1); expect(sent()[0].to.toLowerCase()).toBe(KYBER);
+    start(); build({ routerAddress: EVIL }); await expect(go("KyberSwap")).rejects.toThrow(/Unexpected KyberSwap router/); nothingAsked();
+    start({ receiver: EVIL }); build(); await expect(go("KyberSwap")).rejects.toBeInstanceOf(SourceDropped); nothingAsked();
+  });
+  it("no answer there either: a clear message, and nothing is asked of the wallet", async () => {
+    overLimit(() => { throw new TypeError("Failed to fetch"); }); await expect(go("KyberSwap")).rejects.toThrow("KyberSwap couldn't build this route. Please try again."); nothingAsked();
+  });
+  it.each(["De¹", "Uniswap"] as const)("%s doesn't answer while preparing: said in plain words", async (src) => {
+    const f = globalThis.fetch as (u: string, i?: unknown) => unknown; vi.stubGlobal("fetch", async (u: string, i?: unknown) => { if (/\/swap/.test(u)) throw new TypeError("Failed to fetch"); return f(u, i); });
+    await expect(go(src)).rejects.toThrow(`${src} didn't answer just now. Nothing was sent. Please try again.`); nothingAsked();
+  });
 });
 
 describe("quotes", () => {

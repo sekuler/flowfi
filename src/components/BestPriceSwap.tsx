@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { takeCopilotPrefill, clearCopilotPrefill, COPILOT_PREFILL_EVENT, type CopilotPrefill } from "../copilotPrefill";
 import { createPublicClient, http, erc20Abi, formatUnits, parseUnits } from "viem";
 import type { EIP1193Provider } from "viem";
@@ -9,7 +9,7 @@ import { arcMainnet } from "../chains";
 import { TokenIcon } from "./TokenIcon";
 import { useIsMobile } from "../useIsMobile";
 import { flowfiRouteQuote, type FlowfiRouteQuote, type KnownQuote, type LegSource } from "./flowfiRoute";
-import { kyberQuote, de1Quote, lifiQuote, uniQuote, fairOut, byOut, runBestPriceSwap, PriceChanged, SourceDropped, SLIPPAGE_BPS, QUOTE_ADDRESS, type Quote, type Source } from "./bestPriceExec";
+import { kyberQuote, de1Quote, lifiQuote, uniQuote, fairOut, byOut, runBestPriceSwap, PriceChanged, SourceDropped, SLIPPAGE_BPS, QUOTE_ADDRESS, type KeptRates, type Quote, type Source } from "./bestPriceExec";
 import { priceImpact, IMPACT_WARN, IMPACT_STOP } from "./swapSafety";
 import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 
@@ -57,6 +57,7 @@ export default function BestPriceSwap({ address, provider, onConnect, prefill, o
   const [picked, setPicked] = useState<string | null>(null);
   // What this amount would bring without price impact, asked together with the quotes (null = unknown).
   const [fair, setFair] = useState<bigint | null>(null);
+  const rates = useRef<KeptRates>(new Map());
   const [quoting, setQuoting] = useState(false);
   const [step, setStep] = useState<"idle" | "busy" | "done" | "error">("idle");
   useMoveNews(onMove, step);
@@ -141,7 +142,7 @@ export default function BestPriceSwap({ address, provider, onConnect, prefill, o
     let cancelled = false;
     setQuoting(true);
     const t = setTimeout(async () => {
-      const fairP = fairOut(from, to, amountIn, dexPx[from.address.toLowerCase()]);
+      const fairP = fairOut(from, to, amountIn, dexPx[from.address.toLowerCase()], rates.current);
       const res = await Promise.all([
         off.includes("KyberSwap") ? Promise.resolve(null) : kyberQuote(from, to, amountIn),
         off.includes("De¹") ? Promise.resolve(null) : de1Quote(from, to, amountIn),
@@ -163,7 +164,7 @@ export default function BestPriceSwap({ address, provider, onConnect, prefill, o
       const known: Partial<Record<LegSource, KnownQuote>> = {};
       for (const q of singles) if (q.source === "KyberSwap" || q.source === "De¹" || q.source === "Uniswap") known[q.source] = { out: q.out, raw: q.raw };
       const ff = off.includes("FlowFi") ? null : await Promise.race([
-        flowfiRouteQuote(from, to, amountIn, known).catch(() => null),
+        flowfiRouteQuote(from, to, amountIn, known, () => !cancelled).catch(() => null),
         new Promise<null>((r) => setTimeout(() => r(null), 8000)),
       ]);
       if (cancelled) return;

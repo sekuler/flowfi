@@ -49,6 +49,13 @@ var need = () => {
   if (!env) throw new Error("FlowFi route is not configured.");
   return env;
 };
+var kyber = (path, init = {}) => (need().kyber ?? kyberDirect)(path, init);
+var kyberDirect = (path, { method = "GET", body } = {}) => fetch(KYBER_API + path, {
+  method,
+  body,
+  signal: AbortSignal.timeout(API_TIMEOUT_MS),
+  headers: { ...body ? { "Content-Type": "application/json" } : {}, "x-client-id": "flowfi" }
+});
 var pc = new Proxy({}, { get: (_t, k) => need().client[k] });
 var ROUTER_GAS = 120000n;
 var LEG_GAS_FALLBACK = 300000n;
@@ -65,7 +72,7 @@ function loadRouterState() {
     entry.p = (async () => {
       const lifiDiamond = (await need().lifiDiamond().catch(failed(null)))?.toLowerCase() ?? null;
       const isAllowed = (a) => pc.readContract({ address: FLOWFI_ROUTER, abi: ROUTER_ABI, functionName: "allowed", args: [a, a] }).catch(failed(false));
-      const [paused, kyber, de1, lifi, uni] = await Promise.all([
+      const [paused, kyber2, de1, lifi, uni] = await Promise.all([
         pc.readContract({ address: FLOWFI_ROUTER, abi: ROUTER_ABI, functionName: "paused" }).catch(failed(true)),
         isAllowed(KYBER_ROUTER),
         isAllowed(DE1_ROUTER),
@@ -73,7 +80,7 @@ function loadRouterState() {
         pc.readContract({ address: FLOWFI_ROUTER, abi: ROUTER_ABI, functionName: "transferAllowed", args: [UNI_ROUTER] }).catch(failed(false))
       ]);
       const ready = [];
-      if (kyber) ready.push("KyberSwap");
+      if (kyber2) ready.push("KyberSwap");
       if (de1) ready.push("De\xB9");
       if (lifi) ready.push("LI.FI");
       if (uni) ready.push("Uniswap");
@@ -212,7 +219,7 @@ async function legQuote(src, from, to, amount, known) {
         const rs2 = known.raw;
         return { src, amount, out: known.out, raw: known.raw, gas: toBig(rs2?.gas) };
       }
-      const r2 = await fetch(`${KYBER_API}/routes?tokenIn=${from.address}&tokenOut=${to.address}&amountIn=${amount}&gasInclude=true&excludeRFQSources=true`, { headers: { "x-client-id": "flowfi" }, signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+      const r2 = await kyber(`/routes?tokenIn=${from.address}&tokenOut=${to.address}&amountIn=${amount}&gasInclude=true&excludeRFQSources=true`);
       const d2 = await r2.json();
       const rs = d2?.data?.routeSummary;
       if (!r2.ok || !rs?.amountOut || !same(String(d2.data.routerAddress), KYBER_ROUTER)) return null;
@@ -327,12 +334,12 @@ async function simulateRoute(q, from, to, amountIn) {
     return null;
   }
 }
-async function flowfiRouteQuote(from, to, amountIn, known = {}) {
+async function flowfiRouteQuote(from, to, amountIn, known = {}, wanted = () => true) {
   if (amountIn <= 0n || same(from.address, to.address)) return null;
   const st = await loadRouterState();
   if (st.paused || st.ready.length === 0) return null;
   const singles = (await Promise.all(st.ready.map((s) => legQuote(s, from, to, amountIn, known[s])))).filter((q) => !!q).sort((a2, b) => b.out > a2.out ? 1 : b.out < a2.out ? -1 : 0);
-  if (singles.length === 0) return null;
+  if (singles.length === 0 || !wanted()) return null;
   const a = singles[0];
   let split = null;
   if (singles.length > 1) {
@@ -346,6 +353,7 @@ async function flowfiRouteQuote(from, to, amountIn, known = {}) {
     }));
     for (const t of tries) if (t && (!split || t.out > split.out)) split = t;
   }
+  if (!wanted()) return null;
   const cands = [
     ...split && split.out > a.out + a.out / 10000n ? [split] : [],
     ...singles.map((s) => ({ out: s.out, legs: [s] }))
@@ -372,10 +380,8 @@ async function flowfiRouteQuote(from, to, amountIn, known = {}) {
 }
 async function buildLeg(leg, from, to, lifiDiamond) {
   if (leg.src === "KyberSwap") {
-    const r = await fetch(`${KYBER_API}/route/build`, {
+    const r = await kyber("/route/build", {
       method: "POST",
-      signal: AbortSignal.timeout(API_TIMEOUT_MS),
-      headers: { "Content-Type": "application/json", "x-client-id": "flowfi" },
       body: JSON.stringify({ routeSummary: leg.raw, sender: FLOWFI_ROUTER, recipient: FLOWFI_ROUTER, slippageTolerance: SLIPPAGE_BPS })
     });
     const d = await r.json();

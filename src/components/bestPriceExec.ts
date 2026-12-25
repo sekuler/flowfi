@@ -2,6 +2,7 @@ import { createPublicClient, createWalletClient, custom, http, erc20Abi, formatU
 import { arcMainnet, ARC_MAINNET_CHAIN_ID, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { receiptOrUnknown } from "./UnconfirmedTx";
 import { buildFlowfiTx, FLOWFI_ROUTER, type FlowfiRouteQuote } from "./flowfiRouteCore";
+import { kyberFetch } from "./kyberApi";
 import { kyberMinOut, lifiMinOut, measureSwap, uniswapMinOut } from "./swapSafety";
 
 // Best price swap: asking each source for a quote, and turning the chosen quote into one transaction from the user's
@@ -17,7 +18,6 @@ export type SwapTok = { symbol: string; address: `0x${string}`; decimals: number
 
 // KyberSwap MetaAggregationRouterV2 on Arc, from docs.kyberswap.com (Contracts & Addresses).
 const KYBER_ROUTER = "0x6131b5fae19ea4f9d964eac0408e4408b66337b5";
-const KYBER_API = "https://aggregator-api.kyberswap.com/arc/api/v1";
 // De¹ Exchange router on Arc (returned by its own /quote as "exchange"), from docs.de1.exchange.
 const DE1_ROUTER = "0x6352a56caadc4f1e25cd6c75970fa768a3304e64";
 const DE1_API = "https://open-api.de1.exchange/v4/arc";
@@ -43,7 +43,7 @@ export function setExecClient(c: PublicClient) { pc = c; } // tests
 
 export async function kyberQuote(from: SwapTok, to: SwapTok, amountIn: bigint): Promise<Quote | null> {
   try {
-    const r = await fetch(`${KYBER_API}/routes?tokenIn=${from.address}&tokenOut=${to.address}&amountIn=${amountIn}&gasInclude=true&excludeRFQSources=true`, { headers: { "x-client-id": "flowfi" } });
+    const r = await kyberFetch(`/routes?tokenIn=${from.address}&tokenOut=${to.address}&amountIn=${amountIn}&gasInclude=true&excludeRFQSources=true`);
     const d = await r.json();
     const rs = d?.data?.routeSummary;
     if (!r.ok || !rs?.amountOut) return null;
@@ -112,14 +112,21 @@ export async function uniQuote(from: SwapTok, to: SwapTok, amountIn: bigint, swa
 // What this amount would bring without price impact: the rate of an ordinary swap of about $10. Not smaller: for thin
 // tokens the price of a few cents can be 10% off either way (measured Dec 2026). usdPrice is only needed for tokens
 // without a fixed size here. null when it can't be told; the amount itself is its own yardstick up to that size.
+// `kept` (the screen's own list) holds each pair's rate for 45 seconds, so changing the amount doesn't ask for it again.
+export type KeptRates = Map<string, { at: number; out: bigint }>;
+const RATE_MS = 45_000;
 const ORDINARY: Record<string, bigint> = { USDC: 10_000000n, EURC: 10_000000n, USYC: 10_000000n, cirBTC: 20_000n };
-export async function fairOut(from: SwapTok, to: SwapTok, amountIn: bigint, usdPrice?: number): Promise<{ out: bigint } | "small" | null> {
+export async function fairOut(from: SwapTok, to: SwapTok, amountIn: bigint, usdPrice?: number, kept?: KeptRates): Promise<{ out: bigint } | "small" | null> {
   const size = ORDINARY[from.symbol] ?? (usdPrice && usdPrice > 0 && Number.isFinite(usdPrice) ? parseUnits((10 / usdPrice).toFixed(from.decimals), from.decimals) : 0n);
   if (size <= 0n) return null;
   if (amountIn <= size) return "small";
+  const key = `${from.address}>${to.address}:${size}`, k = kept?.get(key);
+  if (k && Date.now() - k.at < RATE_MS) return { out: (k.out * amountIn) / size };
   // One source being down must not silence the loss warning, so the next one is asked.
   const q = (await kyberQuote(from, to, size)) ?? (await uniQuote(from, to, size, QUOTE_ADDRESS)) ?? (await lifiQuote(from, to, size, QUOTE_ADDRESS));
-  return q && q.out > 0n ? { out: (q.out * amountIn) / size } : null;
+  if (!q || q.out <= 0n) return null;
+  kept?.set(key, { at: Date.now(), out: q.out });
+  return { out: (q.out * amountIn) / size };
 }
 
 // Highest output first; on a tie FlowFi is listed first (same amount for the user).
@@ -165,12 +172,12 @@ async function build({ sel, from, to, amountIn, me, provider, onStatus }: Args):
   }
   if (sel.source === "KyberSwap") {
     onStatus("Preparing the KyberSwap route...");
-    const r = await fetch(`${KYBER_API}/route/build`, {
-      method: "POST", headers: { "Content-Type": "application/json", "x-client-id": "flowfi" },
+    const r = await kyberFetch("/route/build", {
+      method: "POST",
       body: JSON.stringify({ routeSummary: sel.raw, sender: me, recipient: me, slippageTolerance: SLIPPAGE_BPS }),
-    });
-    const d = await r.json();
-    if (!r.ok || !d?.data?.data) throw new Error("KyberSwap couldn't build this route. Please try again.");
+    }).catch(() => null);
+    const d = await r?.json().catch(() => null);
+    if (!r?.ok || !d?.data?.data) throw new Error("KyberSwap couldn't build this route. Please try again.");
     if (String(d.data.routerAddress).toLowerCase() !== KYBER_ROUTER) throw new Error("Unexpected KyberSwap router address. Nothing was sent.");
     // The built route must still be as good as the price we showed (within slippage).
     const out = BigInt(d.data.amountOut ?? 0);
@@ -274,7 +281,8 @@ export async function runBestPriceSwap(args: Args & { onSent?: (hash: `0x${strin
   const { sel, from, amountIn, me, provider, onStatus } = args;
   await switchToArc(provider);
   const wc = createWalletClient({ account: me, chain: arcMainnet, transport: custom(provider) });
-  const tx = await build(args);
+  // A request that got no answer is a TypeError in every browser ("Failed to fetch"). Nothing has been signed or sent here.
+  const tx = await build(args).catch((e) => { throw e instanceof TypeError ? new Error(`${sel.source} didn't answer just now. Nothing was sent. Please try again.`) : e; });
   checkCalldata(tx, args);
   // Measured before the user is asked for anything. Uniswap's dry run needs the approval first.
   if (sel.source !== "Uniswap") await checkOutput(tx, args);

@@ -149,6 +149,13 @@ const RELAY_ALLOWED = [['POST', '/quote/v3'], ['GET', '/chains'], ['GET', '/inte
 const ECO_ORIGIN = 'https://api.eco.com';
 const ECO_ALLOWED = [['POST', '/v1/quotes'], ['GET', '/v1/chains'], ['GET', '/v1/tokens'], ['GET', '/v1/intents/status']];
 
+// KyberSwap Aggregator API (Best price and the FlowFi route). The browser asks KyberSwap itself; this is its second way
+// when KyberSwap's limit per visitor is used up (src/components/kyberApi.ts). vercel.json rewrites /api/kyber/<path> to
+// ?provider=kyber&path=<path>. Public API, no key. Arc only, and only these two endpoints and these query fields.
+const KYBER_ORIGIN = 'https://aggregator-api.kyberswap.com/arc/api/v1';
+const KYBER_ALLOWED = [['GET', '/routes'], ['POST', '/route/build']];
+const KYBER_QUERY = ['tokenIn', 'tokenOut', 'amountIn', 'gasInclude', 'excludeRFQSources'];
+
 async function readBody(req) {
   if (req.body !== undefined && req.body !== null) {
     return typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
@@ -321,6 +328,31 @@ module.exports = async function handler(req, res) {
     } catch (error) {
       if (error?.status === 413) return res.status(413).json({ message: 'Request too large.' });
       console.error('relay-proxy error:', error?.message);
+      return res.status(502).json({ message: 'Quote service unavailable. Please try again.' });
+    }
+  }
+
+  if (req.query.provider === 'kyber') {
+    if (!KYBER_ALLOWED.some(([m, p]) => m === method && p === path)) return res.status(400).json({ message: 'Unsupported KyberSwap endpoint.' });
+    try {
+      const body = method === 'POST' ? await readBody(req) : undefined;
+      if (body && Buffer.byteLength(body) > MAX_BODY_BYTES) return res.status(413).json({ message: 'Request too large.' });
+      const asked = new URL(req.url || '/', 'https://flowfi.invalid').searchParams;
+      const q = new URLSearchParams(KYBER_QUERY.filter((k) => asked.has(k)).map((k) => [k, asked.get(k)]));
+      const upstream = await fetch(`${KYBER_ORIGIN}${path}${method === 'GET' ? `?${q}` : ''}`, {
+        method,
+        headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), Accept: 'application/json', 'x-client-id': 'flowfi' },
+        body,
+        signal: AbortSignal.timeout(8000),
+      });
+      const text = await upstream.text();
+      res.status(upstream.status);
+      res.setHeader('Content-Type', 'application/json'); // never a page, whatever the other side answers
+      res.setHeader('Cache-Control', 'no-store');
+      return res.send(text);
+    } catch (error) {
+      if (error?.status === 413) return res.status(413).json({ message: 'Request too large.' });
+      console.error('kyber-proxy error:', error?.message);
       return res.status(502).json({ message: 'Quote service unavailable. Please try again.' });
     }
   }

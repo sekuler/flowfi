@@ -138,6 +138,12 @@ export default defineConfig(({ mode }) => {
         rewrite: (p) => p.replace(/^\/api\/eco/, ""),
         headers: env.ECO_API_KEY ? { "x-api-key": env.ECO_API_KEY } : {},
       },
+      // Local only: KyberSwap's second way, like api/lifi-proxy.js (?provider=kyber) in production. No key.
+      "/api/kyber": {
+        target: "https://aggregator-api.kyberswap.com",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/api\/kyber/, "/arc/api/v1"),
+      },
       // Local only: CoinGecko prices (ticker, Home values). Production uses api/coingecko-proxy.js.
       "/api/coingecko-proxy": {
         target: "https://api.coingecko.com",

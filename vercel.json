@@ -45,6 +45,10 @@
       "destination": "/api/lifi-proxy?provider=zerion"
     },
     {
+      "source": "/api/kyber/:path*",
+      "destination": "/api/lifi-proxy?provider=kyber&path=:path*"
+    },
+    {
       "source": "/api/uniswap/:path*",
       "destination": "/api/lifi-proxy?provider=uniswap&path=:path*"
     },

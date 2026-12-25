@@ -331,6 +331,22 @@ afterEach(() => {
 
 // ---------------------------------------------------------------- router ABI
 
+describe("when the user has moved on", () => {
+  const fetches = () => vi.mocked(fetch).mock.calls.length;
+  it.each([
+    ["before the split is priced", 0, 2],
+    ["before anything is run onchain", 1, 8],
+  ])("stops asking %s", async (_when, keepFor, requests) => {
+    world.quote = { KyberSwap: (a) => (a * 93n) / 100n, "De¹": (a) => (a * 92n) / 100n };
+    let asked = 0;
+    expect(await flowfiRouteQuote(USDC, EURC, 1_000_000000n, {}, () => asked++ < keepFor)).toBeNull();
+    expect(fetches()).toBe(requests);
+    expect(world.simCalls).toBe(0);
+    expect(await flowfiRouteQuote(USDC, EURC, 1_000_000000n)).not.toBeNull();
+    expect(world.simCalls).toBeGreaterThan(0);
+  });
+});
+
 describe("router ABI", () => {
   it("encodes swap() with the selector of the deployed FlowFiSplitRouter", async () => {
     world.quote.KyberSwap = (a) => a;

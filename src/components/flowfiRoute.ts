@@ -1,6 +1,7 @@
 import { createPublicClient, createWalletClient, custom, http, erc20Abi, parseEventLogs, type EIP1193Provider } from "viem";
 import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { loadLifiDiamond } from "./txUtils";
+import { kyberFetch } from "./kyberApi";
 import { setFlowfiEnv, buildFlowfiTx, FLOWFI_ROUTER, type FlowfiRouteQuote, type FTok } from "./flowfiRouteCore";
 
 // FlowFi route in the app (Best price and the FlowFi Swap tab). The logic is in flowfiRouteCore.ts; this file gives it
@@ -13,6 +14,7 @@ const pc = createPublicClient({ chain: arcMainnet, transport: http() });
 const asJson = async (r: Response) => ({ ok: r.ok, json: await r.json().catch(() => null) });
 setFlowfiEnv({
   client: pc,
+  kyber: kyberFetch,
   uniswapQuote: (body) => fetch("/api/uniswap/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(asJson),
   lifiQuote: (params) => fetch(`/api/lifi-proxy/quote?${params}`, { headers: { "x-lifi-integrator": "flowfi" } }).then(asJson),
   lifiDiamond: loadLifiDiamond,
