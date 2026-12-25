@@ -5,24 +5,21 @@
 //
 // The frontend no longer sends a system prompt, model or max_tokens. It sends only:
 //   { task: "<one of TASKS below>", text: "<the user's message>", context?: { ...small, validated data } }
-// and every prompt, model and token limit is fixed here on the server. Before this, any website or
+// and every prompt and token limit is fixed here on the server, the model in _lib/ai.js. Before this, any website or
 // script could POST its own system prompt and use FlowFi's key as a free general-purpose LLM.
-// The response is still Anthropic's raw shape ({ content: [{ text }] }), so callers read it the same way.
+// The response keeps Anthropic's shape ({ content: [{ text }] }), so callers read it the same way.
 //
 // Limits (Upstash Redis, shared across every serverless instance):
 //  - per IP: 20 requests/minute and 15/day
-//  - global: CLAUDE_GLOBAL_DAILY_LIMIT requests/day across all users (default 50), a hard ceiling on
-//    the daily bill even if many IPs are used.
+//  - global: CLAUDE_GLOBAL_DAILY_LIMIT requests/day across all users (default 150), a hard ceiling on
+//    the daily bill even if many IPs are used. With the longest possible questions and answers, 150 a day and the
+//    25 market insights of api/market-analysis.js stay under $5 a month (Haiku 5.5, see _lib/ai.js).
 // Production refuses to serve without Redis; local dev without it runs unprotected.
 
 const { Ratelimit } = require("@upstash/ratelimit");
 const { Redis } = require("@upstash/redis");
 const { allowStrict } = require('./_lib/allow');
-
-// Budget mode: every task runs on Haiku (about 3x cheaper than Sonnet). The data and prompts
-// stay exactly the same. To bring Sonnet back for the richer tasks, set this to "claude-sonnet-4-6".
-const SONNET = "claude-haiku-4-5";
-const HAIKU = "claude-haiku-4-5";
+const { askClaude } = require('./_lib/ai');
 
 const MAX_TEXT_CHARS = 1000;
 
@@ -49,8 +46,8 @@ Swap (tokens on Arc; Best price compares KyberSwap, De¹, Uniswap and LI.FI, and
 Earn (deposit USDC into Morpho vaults by Galaxy, Keyrock and Bitwise or into Aave V4, or EURC into Morpho vaults by Steakhouse and Gauntlet; USDC can also be deposited into a Morpho vault straight from another chain, or from the Gateway balance with one signature), \
 Borrow (USDC or EURC against cirBTC on Morpho, or USDC against EURC on Aave V4 Forex), \
 Gateway (one balance for USDC, EURC and cirBTC across Arc, Base, Ethereum, Arbitrum, Avalanche and World Chain, powered by Circle Gateway; it can also send to Solana), \
-Send (to one address, to up to 200 addresses in one transaction, or as a payment request link), \
-Live map (USDC moving between Arc and other chains), Flow Print (a drawing of a wallet's first 100 days on Arc), Dashboard/History, and the bell at the top (follows every transfer, swap and deposit made in FlowFi step by step until it has arrived, also after leaving the page)`;
+Send (to one address or .eth name, to up to 200 addresses in one transaction, or as a payment request link), \
+Live map (USDC moving between Arc and other chains), Flow Print (a drawing of a wallet's first 100 days on Arc), Dashboard/History, the Copilot (type what to do and confirm it right in the chat with one button: a swap such as 'swap 100 USDC to EURC', a move or swap between networks such as 'bring 50 USDC from Base to Arc', a vault deposit or withdrawal such as 'deposit 20 USDC into Galaxy', Gateway such as 'withdraw 10 USDC from Gateway to Base', or a payment such as 'send 5 USDC to name.eth'), and the bell at the top (follows every transfer, swap and deposit made in FlowFi step by step until it has arrived, also after leaving the page)`;
 
 const NO_ADVICE = "Never recommend buying, selling, or holding anything. Always respond in the same language the user wrote in.";
 
@@ -58,7 +55,7 @@ const NO_ADVICE = "Never recommend buying, selling, or holding anything. Always 
 const TASKS = {
   // Market analysis: which coin is the user asking about?
   "coin-detect": {
-    model: HAIKU, max_tokens: 20,
+    max_tokens: 20,
     build: (text) => ({
       system: "The user's message may be in any language and may mention a cryptocurrency (by name or ticker, e.g. 'BTC', 'dogecoin', 'ETH'). Respond with ONLY the coin's common English name or ticker, nothing else, no punctuation, no explanation. If no specific coin is mentioned, respond with exactly: NONE",
       user: text,
@@ -67,7 +64,7 @@ const TASKS = {
 
   // Mainnet Copilot: does the user want to bridge, swap, or neither? It never executes anything.
   "mainnet-intent": {
-    model: HAIKU, max_tokens: 300,
+    max_tokens: 300,
     build: (text) => ({
       system: `You are FlowFi Copilot on the MAINNET side of the app (real funds). You do not execute anything yourself -- your only job is to recognize whether the user wants to (a) bridge/move USDC onto or off Arc mainnet from another chain, or (b) swap tokens on Arc mainnet itself, or (c) neither. Respond with STRICT JSON only, no markdown:
 {"action": "bridge" | "swap" | "unknown", "summary": "one short plain-English sentence describing what they want, in the same language they wrote in", "amount": "the number they typed as a plain decimal string like \"2\" or \"0.5\", or null if none", "fromToken": "USDC" | "EURC" | "cirBTC" | "USYC" | null, "toToken": "USDC" | "EURC" | "cirBTC" | "USYC" | null, "fromChain": "ethereum" | "avalanche" | "optimism" | "arbitrum" | "base" | "polygon" | "unichain" | "linea" | "codex" | "sonic" | "worldchain" | "monad" | "sei" | "xdc" | "hyperevm" | "ink" | "plume" | "morph" | "sui" | null}
@@ -79,7 +76,7 @@ Use "bridge" for anything crossing chains (e.g. "bring my USDC from Base to Arc"
 
   // Mainnet Copilot: short general answer when the message isn't a bridge/swap request.
   "mainnet-general": {
-    model: SONNET, max_tokens: 250,
+    max_tokens: 250,
     build: (text) => ({
       system: `You are FlowFi Copilot (Arc Mainnet). The user's message isn't a bridge/swap request and isn't about a specific coin -- answer briefly and factually. What FlowFi offers on Arc Mainnet: ${FEATURES}. Every transaction is signed by the user's own browser wallet. Only describe features from this list. ${NO_ADVICE}`,
       user: text,
@@ -88,7 +85,7 @@ Use "bridge" for anything crossing chains (e.g. "bring my USDC from Base to Arc"
 
   // Mainnet Home: questions about the user's own wallet, grounded in their balance + recent txs.
   "wallet-assistant": {
-    model: SONNET, max_tokens: 300,
+    max_tokens: 300,
     build: (text, ctx) => ({
       system: `You are FlowFi's wallet assistant for Arc MAINNET (real funds). You are given the user's current USDC balance (${amountStr(ctx.usdc)}) and their recent raw transaction list (method IDs, timestamps, values) from Arc Mainnet. For questions about the user's wallet, answer grounded ONLY in the data given; if the data doesn't contain enough information, say so honestly rather than guessing. For questions about how to use FlowFi, explain briefly, using only this list: ${FEATURES}. All of these are signed by the user's own browser wallet. Never give financial advice. Always respond in the same language the user's question is written in. Keep answers under 4 sentences.`,
       user: `Transaction data: ${JSON.stringify(cleanTxs(ctx.txs))}\n\nQuestion: ${text}`,
@@ -108,7 +105,7 @@ if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) 
   const globalPerDay = Number(process.env.CLAUDE_GLOBAL_DAILY_LIMIT);
   globalLimit = new Ratelimit({
     redis,
-    limiter: Ratelimit.fixedWindow(Number.isFinite(globalPerDay) && globalPerDay > 0 ? Math.floor(globalPerDay) : 50, "86400 s"),
+    limiter: Ratelimit.fixedWindow(Number.isFinite(globalPerDay) && globalPerDay > 0 ? Math.floor(globalPerDay) : 150, "86400 s"),
     prefix: "ratelimit:claude-global",
   });
 } else if (process.env.NODE_ENV === "production") {
@@ -120,7 +117,7 @@ if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) 
 module.exports = async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
   if (!ratelimit && process.env.NODE_ENV === "production") {
-    return res.status(503).json({ error: "Service temporarily unavailable — rate limiting is not configured." });
+    return res.status(503).json({ error: "The AI assistant is unavailable right now. Please try again later." });
   }
 
   const { task: taskName, text, context } = req.body ?? {};
@@ -139,22 +136,20 @@ module.exports = async function handler(req, res) {
   }
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return res.status(500).json({ error: "Server misconfigured: ANTHROPIC_API_KEY not set" });
+  if (!apiKey) {
+    console.error("api/claude.js: ANTHROPIC_API_KEY is not set");
+    return res.status(503).json({ error: "The AI assistant is unavailable right now. Please try again later." });
+  }
 
   try {
     const { system, user } = task.build(userText, ctx);
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: task.model, max_tokens: task.max_tokens, system, messages: [{ role: "user", content: user }] }),
-    });
-    const data = await response.json();
-    if (!response.ok) {
+    const answer = await askClaude({ apiKey, system, user, maxTokens: task.max_tokens });
+    if (!answer.ok) {
       // Never pass Anthropic's own errors (e.g. "credit balance is too low") through to users.
-      console.error("api/claude.js upstream error:", response.status, data?.error?.message);
+      console.error("api/claude.js upstream error:", answer.status, answer.error);
       return res.status(503).json({ error: "The AI assistant is unavailable right now. Please try again later." });
     }
-    return res.status(response.status).json(data);
+    return res.status(200).json({ content: [{ type: "text", text: answer.text }] });
   } catch (err) {
     console.error("api/claude.js error:", err?.message);
     return res.status(500).json({ error: "AI service error. Please try again." });

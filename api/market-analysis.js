@@ -21,6 +21,7 @@ const { Ratelimit } = require("@upstash/ratelimit");
 const { allow, allowStrict } = require('./_lib/allow');
 const { Redis } = require("@upstash/redis");
 const { acquireLock, releaseLock, waitForValue } = require("./_lib/singleFlight");
+const { askClaude } = require("./_lib/ai");
 
 const CACHE_TTL_SECONDS = 90;
 
@@ -302,14 +303,8 @@ async function generateChainInsight(data) {
   if (!apiKey) return "";
   try {
     const system = `You write a MAXIMUM 3-sentence, maximum 400-character reading of a blockchain's DeFi data for an analytics card. Use ONLY the numbers in the data; never invent figures, protocols or reasons. Do not repeat every number (they are shown above the note); focus on what stands out: the trend direction, where the TVL is concentrated (which protocols or categories), and the stablecoin mix. Never recommend buying, selling or using any protocol, and never predict what will happen next. Output ONLY the sentences, no headers, no markdown.\n\nData:\n${JSON.stringify(data)}`;
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: "claude-haiku-4-5", max_tokens: 180, system, messages: [{ role: "user", content: `Summarize ${data.chain}'s DeFi data.` }] }),
-    });
-    if (!response.ok) return "";
-    const json = await response.json();
-    return (json.content?.[0]?.text ?? "").trim().slice(0, 450);
+    const { ok, text } = await askClaude({ apiKey, system, user: `Summarize ${data.chain}'s DeFi data.`, maxTokens: 180 });
+    return ok ? text.slice(0, 450) : "";
   } catch {
     return "";
   }
@@ -403,7 +398,7 @@ module.exports = async function handler(req, res) {
   if (req.query.topic === "arc-tvl") {
     const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || "unknown";
     if (!(await allow(ratelimit, ip))) return res.status(429).json({ error: "Too many analysis requests. Please wait a moment." });
-    if (!redis && process.env.NODE_ENV === "production") return res.status(503).json({ error: "Service temporarily unavailable — rate limiting is not configured." });
+    if (!redis && process.env.NODE_ENV === "production") return res.status(503).json({ error: "Service temporarily unavailable." });
     return handleArcChain(req, res, ip);
   }
   const coinId = typeof req.query.coinId === "string" ? req.query.coinId.trim().toLowerCase() : "";
@@ -416,7 +411,7 @@ module.exports = async function handler(req, res) {
   }
 
   if (!redis && process.env.NODE_ENV === "production") {
-    return res.status(503).json({ error: "Service temporarily unavailable — rate limiting is not configured." });
+    return res.status(503).json({ error: "Service temporarily unavailable." });
   }
 
   const makeCoinInsight = ({ needsInsight: _n, cached: _c, insight: _i, ...d }) => generateInsight(d);
@@ -546,18 +541,7 @@ async function generateInsight(data) {
       ? `You write ONLY a MAXIMUM 300-character, maximum-2-sentence note about a stablecoin-like asset's price stability. This is NOT a volatile crypto asset — do not use bullish/bearish trading language, do not discuss support/resistance breakouts, do not discuss "momentum" the way you would for BTC. Preserve timeframe labels EXACTLY as given (1H, 4H, 1D, 1W) — never translate them. Base everything strictly on the supplied data — if all timeframes show similar stability, say so plainly. Do not claim to know yield/APY, redemption mechanism, or backing assets — you don't have that data. Never recommend buying, selling, or holding. Output ONLY the sentence(s), no headers, no markdown.\n\nData:\n${JSON.stringify(data)}`
       : `You write ONLY a "multi-timeframe insight" for a crypto analysis card.\n\nTHREE NON-NEGOTIABLE RULES: (1) Never contradict a given trend/structure value — if it says "uptrend", don't call it weak. (2) Never conflate RSI level with trend/structure — independent numbers. (3) Only use a technical term when its exact numeric condition is genuinely met.\n\nHard limits: maximum 300 characters, maximum 2 sentences. Never end mid-sentence. Do NOT restate price, percentage changes, or specific EMA/MACD values (shown elsewhere). Preserve timeframe labels EXACTLY (1H, 4H, 1D, 1W, 1M) — never translate. If ALL timeframes share the same structure, say so explicitly rather than inventing contrast. Never infer weakness from neutral RSI (40-60). Do NOT use "divergence"/"uyumsuzluk" unless literally describing an RSI-vs-price divergence pattern. Never recommend buying, selling, or holding, never predict what will happen next. Output ONLY the sentence(s), no headers, no markdown.\n\nData:\n${JSON.stringify(data)}`;
 
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({
-        model: "claude-haiku-4-5",
-        max_tokens: 150,
-        system,
-        messages: [{ role: "user", content: `Analyze ${data.name}` }],
-      }),
-    });
-    const json = await response.json();
-    const raw = json.content?.[0]?.text?.trim() ?? "";
+    const { text: raw } = await askClaude({ apiKey, system, user: `Analyze ${data.name}`, maxTokens: 150 });
     if (raw.length <= 320) return raw;
     const truncated = raw.slice(0, 320);
     const cut = Math.max(truncated.lastIndexOf(". "), truncated.lastIndexOf(".\n"));

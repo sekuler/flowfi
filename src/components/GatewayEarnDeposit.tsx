@@ -3,6 +3,7 @@ import { createPublicClient, createWalletClient, custom, formatUnits, http, isAd
 import { ExternalLink } from "lucide-react";
 import { arcMainnet } from "../chains";
 import { ChainLogo, type ChainKey } from "./AssetLogos";
+import { linksOf, type Chat } from "./copilotDeal";
 import { friendlyTxError, isUserRejection } from "./UnconfirmedTx";
 import { arriveActivity, dropActivity, moveActivity, noteActivity, shortAmount, useArrived } from "../activity";
 import { arcAccepts, intoVault, sameOnArc } from "../crossChainEarn";
@@ -39,13 +40,15 @@ const floor2 = (v: bigint) => (v < 10_000n ? "" : formatUnits(v - (v % 10_000n),
 /** The fee moved so much that the user should look at it again before signing. */
 const muchMore = (now: bigint, shown: bigint) => now > shown + (shown / 10n > 10_000n ? shown / 10n : 10_000n);
 
-export default function GatewayEarnDeposit({ owner, provider, vault, vaultName, onDone, onOpenGateway }: {
+export default function GatewayEarnDeposit({ owner, provider, vault, vaultName, onDone, onOpenGateway, before = (go) => go(), prefill, chat: Card }: {
   owner: `0x${string}`; provider: EIP1193Provider; vault: `0x${string}`; vaultName: string; onDone: () => void; onOpenGateway?: () => void;
+  /** Morpho's notice, shown once before the first deposit. */
+  before?: (go: () => void) => void; prefill?: { chain: string; amount: string }; chat?: Chat;
 }) {
   const [bal, setBal] = useState<Record<string, bigint> | null>(null);
   const [balErr, setBalErr] = useState(false);
-  const [srcKey, setSrcKey] = useState<string | null>(null);
-  const [amount, setAmount] = useState("");
+  const [srcKey, setSrcKey] = useState<string | null>(prefill?.chain ?? null);
+  const [amount, setAmount] = useState(prefill?.amount ?? "");
   const [quote, setQuote] = useState<GatewayQuote | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [quoteErr, setQuoteErr] = useState<string | null>(null);
@@ -99,7 +102,7 @@ export default function GatewayEarnDeposit({ owner, provider, vault, vaultName, 
   }, [amount, src.key, vault, pending?.hash, again]);
 
   // MAX asks for a quote on the whole balance, then leaves room for the fee.
-  const [max, setMax] = useState<string | null>(null);
+  const [max, setMax] = useState<string | null>(prefill?.amount ?? null);
   useEffect(() => {
     if (!quote || max === null || amount !== max) return;
     setMax(null);
@@ -206,6 +209,14 @@ export default function GatewayEarnDeposit({ owner, provider, vault, vaultName, 
   );
   const primary = (on: boolean) => ({ width: "100%", height: 48, borderRadius: 12, border: "none", background: on ? BLUE : "#EEEDF5", color: on ? "#FFFFFF" : "#8A8798", fontSize: 15, fontWeight: 600, cursor: on ? "pointer" : "not-allowed" });
 
+  if (Card) return <Card deal={{
+    stage: step === "done" ? "done" : step === "working" ? "wallet" : step === "delivering" ? "sent" : step === "failed" ? "failed" : canGo ? "ready" : quoteErr || short || (balErr && !bal) ? "no" : "reading",
+    pay: done?.amount ?? amount, get: done?.amount ?? amount, facts: quote ? [`Circle's fee ${feeText(quote.fee)} USDC, on top`, "Under a minute", "No network fee"] : [],
+    say: quoteErr ?? (balErr && !bal ? "Couldn't read your Gateway balance. Try again in a moment." : short && quote ? `Not enough on ${src.name}. Leave up to ${feeText(quote.maxFee)} USDC for Circle's fee.` : null),
+    note: step === "idle" || step === "done" ? null : msg, links: linksOf(["View transaction", done?.tx && `https://arc.etherscan.io/tx/${done.tx}`]),
+    go: step === "failed" ? (pending ? () => void track(pending, false) : () => { setStep("idle"); setMsg(null); }) : () => void go(), label: step === "failed" ? (pending ? "Check again" : "Try again") : undefined,
+  }} />;
+
   if (step === "done" && done) return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ padding: "12px 14px", borderRadius: 12, fontSize: 13.5, lineHeight: 1.5, background: "#E8F7EF", color: "#0B7A53" }}>
@@ -265,7 +276,7 @@ export default function GatewayEarnDeposit({ owner, provider, vault, vaultName, 
 
       {step === "failed" && pending
         ? <button type="button" onClick={() => void track(pending, false)} style={primary(true)}>Check again</button>
-        : <button type="button" onClick={go} disabled={!canGo} style={primary(canGo)}>{step === "delivering" ? "On its way..." : step === "working" ? "Waiting for your signature..." : !amount ? "Enter an amount" : `Deposit ${amount} USDC from Gateway`}</button>}
+        : <button type="button" onClick={() => before(go)} disabled={!canGo} style={primary(canGo)}>{step === "delivering" ? "On its way..." : step === "working" ? "Waiting for your signature..." : !amount ? "Enter an amount" : `Deposit ${amount} USDC from Gateway`}</button>}
       {quote && !pending && <p style={{ margin: 0, fontSize: 12, color: MUTED, lineHeight: 1.5 }}>What you sign limits Circle's fee to {feeText(quote.maxFee)} USDC at most.</p>}
     </div>
   );

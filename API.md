@@ -76,9 +76,9 @@ Proxy for all Claude API calls. The Anthropic key lives only here (`ANTHROPIC_AP
 
 **Body:** `{ task, text, context? }`. `task` is one of `coin-detect`, `mainnet-intent`, `mainnet-general`, `wallet-assistant`; `text` is the user's message (up to 1,000 characters); `context` carries the wallet assistant's USDC balance and up to 30 recent transactions, each field validated and shortened. The system prompt, the model and the token limit of every task are fixed on the server, so the endpoint can't be used as a general-purpose model.
 
-**Rate limit:** 20 requests/minute and 15 requests/day per IP, and a daily ceiling for the whole site (`CLAUDE_GLOBAL_DAILY_LIMIT`, default 50), via Upstash Redis. If the limits can't be checked, the request is refused. Production doesn't serve without Redis.
+**Rate limit:** 20 requests/minute and 15 requests/day per IP, and a daily ceiling for the whole site (`CLAUDE_GLOBAL_DAILY_LIMIT`, default 150), via Upstash Redis. If the limits can't be checked, the request is refused. Production doesn't serve without Redis.
 
-**Response:** Anthropic's raw response, passed through unmodified.
+**Response:** `{ content: [{ type: "text", text }] }`, the answer's text only. The model is set in `api/_lib/ai.js`.
 
 ---
 

@@ -29,16 +29,16 @@ export const GATEWAY_FROM: GatewayFrom[] = [
   }),
 ];
 
-/** What can be spent on each chain now, in USDC units. Throws when Circle doesn't answer. */
-export async function gatewayBalances(owner: string): Promise<Record<string, bigint>> {
+/** What can be spent on each chain now, in the token's own units. Throws when Circle doesn't answer. */
+export async function gatewayBalances(owner: string, token = "USDC", on: { key: string; domain: number }[] = GATEWAY_FROM, decimals = 6): Promise<Record<string, bigint>> {
   const r = await fetch(`${GATEWAY_API}/v1/balances`, {
     method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", signal: AbortSignal.timeout(12_000),
-    body: JSON.stringify({ token: "USDC", sources: GATEWAY_FROM.map((c) => ({ domain: c.domain, depositor: owner })) }),
+    body: JSON.stringify({ token, sources: on.map((c) => ({ domain: c.domain, depositor: owner })) }),
   });
   const d = await r.json().catch(() => null);
   if (!r.ok || !Array.isArray(d?.balances)) throw new Error("Couldn't read your Gateway balance. Please try again.");
-  const units = (v: unknown) => { try { return parseUnits(String(v ?? "0"), 6); } catch { return 0n; } };
-  return Object.fromEntries(GATEWAY_FROM.map((c) => {
+  const units = (v: unknown) => { try { return parseUnits(String(v ?? "0"), decimals); } catch { return 0n; } };
+  return Object.fromEntries(on.map((c) => {
     const e = (d.balances as { domain: number; balance?: string; pendingBatch?: string }[]).find((b) => Number(b.domain) === c.domain);
     const free = units(e?.balance) - units(e?.pendingBatch);
     return [c.key, free > 0n ? free : 0n];

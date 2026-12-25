@@ -246,7 +246,8 @@ module.exports = async function handler(req, res) {
     let targetUrl;
     if (isMainnet) {
       if (!process.env.ETHERSCAN_API_KEY) {
-        return res.status(500).json({ error: 'Server misconfigured: ETHERSCAN_API_KEY is not set.' });
+        console.error('api/arcscan-proxy.js: ETHERSCAN_API_KEY is not set');
+        return res.status(503).json({ error: 'Explorer unavailable. Please try again.' });
       }
       params.set('chainid', String(ARC_MAINNET_CHAIN_ID));
       params.set('apikey', process.env.ETHERSCAN_API_KEY);

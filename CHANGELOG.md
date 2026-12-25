@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Copilot: a swap on Arc is done in the chat. "swap 100 USDC to EURC", "half my usdc into cirbtc" or "100 USDC'yi EURC yap" shows a card with what is paid, what arrives and the least that can arrive, and one button. Prices, checks and sending are the ones of the Best price screen. The sentence is read in the browser, without the AI: what could mean something else ("1.000 USDC", "buy 100 EURC with USDC") is asked about, and advice, orders for later, other chains and other people's addresses are never turned into a swap.
+
+- Copilot: bridging, swaps across networks, vaults on Earn and the Gateway balance are done in the chat too. "Bring 50 USDC from Base to Arc", "Base'deki 0.01 ETH'yi Arc'ta USDC yap", "Deposit 20 USDC into Galaxy" or "Withdraw 10 USDC from Gateway to Base" shows a card with both amounts, the fee and one button. What is missing (network, vault, amount) is asked, with what the user has on each. The work is done by the screens of those pages, which can now feed a card instead of drawing themselves, so quotes, checks and sending exist once. The sentence is read in the browser from a fixed list of words: one unknown word, and nothing is offered. An unfinished vault deposit comes before a new one, and an amount that would lose 10% or more to fees isn't offered with one tap.
+
+- Send and Copilot: a wallet name such as ali.eth works in place of an address. Two independent Ethereum nodes have to give the same address, the one the name holds for the network in use comes first, and a smart contract wallet without one is refused. The full address is shown before anything is signed. "Send 5 USDC to ali.eth" or "0x… adresine Base'den 5 USDC gönder" is done in the chat, from the wallet or from the Gateway balance.
+
+### Changed
+
+- Swap: MAX leaves 0.05 USDC for the network fee when USDC is sold, and fills in a short amount.
+- Copilot: new window, with examples to start from. A swap under way keeps its card when the window is closed.
+- AI answers use Claude Haiku 5.5, which costs a tenth of the earlier model per token. The model is set in one place (`api/_lib/ai.js`), and the default ceiling for the whole site is 150 answers a day instead of 50.
+
+### Fixed
+
+- Earn: Morpho's notice, shown once before the first action, now also comes before a deposit from another network or from Gateway.
+- Gateway: after signing a transfer, the page says that Circle is delivering it, instead of still asking for the signature.
+- Home: changing the wallet starts the Copilot card afresh.
+- Copilot: when a question can't be answered, it shows sentences that work instead of the server's error text. No API answer names a server setting any more.
+- Bell: a vault deposit on Arc no longer ends with the message "arrived in undefined".
+
 ## [1.4.0] - 2026-12-25
 
 ### Added

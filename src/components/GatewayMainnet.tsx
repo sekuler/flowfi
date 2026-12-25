@@ -2,10 +2,12 @@ import { useState, useEffect, useRef } from "react";
 import { useTxFeature } from "../txTracking";
 import { createPublicClient, createWalletClient, custom, http, erc20Abi, parseUnits, pad, isAddress } from "viem";
 import type { Chain, EIP1193Provider } from "viem";
-import { mainnet, base, arbitrum, avalanche, worldchain } from "viem/chains";
 import { RefreshCw, Layers } from "lucide-react";
 import { arcMainnet } from "../chains";
 import { ChainLogo, TokenLogo, type ChainKey } from "./AssetLogos";
+import type { Chat } from "./copilotDeal";
+import { watchSends } from "./flowmap/watchSends";
+import { CHAINS, DECIMALS, TOKEN_LIST, chainsFor, type GToken } from "./gatewayChains";
 import { useIsMobile } from "../useIsMobile";
 import { UnifiedBalanceKit } from "@circle-fin/unified-balance-kit";
 import { createKitAdapter } from "../kitAdapter";
@@ -37,30 +39,10 @@ const GATEWAY_MINTER = "0x2222222d7164433c4C09B0b0D809a9b52C04C205" as const;
 const USE_KIT = true;
 const KIT_CHAIN: Record<string, "Arc" | "Base" | "Ethereum" | "Arbitrum" | "Avalanche" | "World_Chain" | "Solana"> = { arc: "Arc", base: "Base", ethereum: "Ethereum", arbitrum: "Arbitrum", avalanche: "Avalanche", worldchain: "World_Chain", solana: "Solana" };
 
-type GToken = "USDC" | "EURC" | "cirBTC";
-const TOKEN_LIST: GToken[] = ["USDC", "EURC", "cirBTC"];
-const DECIMALS: Record<GToken, number> = { USDC: 6, EURC: 6, cirBTC: 8 };
-
-interface GChain { key: string; name: string; domain: number; chain: Chain; tokens: Partial<Record<GToken, `0x${string}`>>; explorer: string; slow: boolean; gas: string }
-const CHAINS: GChain[] = [
-  { key: "arc", name: "Arc", domain: 26, chain: arcMainnet, explorer: "https://arc.etherscan.io", slow: false, gas: "USDC",
-    tokens: { USDC: "0x3600000000000000000000000000000000000000", EURC: "0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1", cirBTC: "0x171A4217b86A807A64eB94757Db6849fb4bDbAA0" } },
-  { key: "base", name: "Base", domain: 6, chain: base, explorer: "https://basescan.org", slow: true, gas: "ETH",
-    tokens: { USDC: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", EURC: "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42" } },
-  { key: "ethereum", name: "Ethereum", domain: 0, chain: mainnet, explorer: "https://etherscan.io", slow: true, gas: "ETH",
-    tokens: { USDC: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", EURC: "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c", cirBTC: "0x72DFB2E44f59C5AD2bAFE84314E5b99a7cd5075E" } },
-  { key: "arbitrum", name: "Arbitrum", domain: 3, chain: arbitrum, explorer: "https://arbiscan.io", slow: true, gas: "ETH",
-    tokens: { USDC: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" } },
-  { key: "avalanche", name: "Avalanche", domain: 1, chain: avalanche, explorer: "https://snowtrace.io", slow: false, gas: "AVAX",
-    tokens: { USDC: "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E", EURC: "0xC891EB4cbdEFf6e073e859e987815Ed1505c2ACD" } },
-  { key: "worldchain", name: "World Chain", domain: 14, chain: worldchain, explorer: "https://worldscan.org", slow: true, gas: "ETH",
-    tokens: { USDC: "0x79A02482A880bCE3F13e09Da970dC34db4CD24d1", EURC: "0x1C60ba0A0eD1019e8Eb035E6daF4155A5cE2380B" } },
-];
 // Send-only destination (no EVM wallet there). USDC and EURC only.
 const SOLANA_DEST = { key: "solana", name: "Solana" } as const;
 const SOLANA_TOKENS: GToken[] = ["USDC", "EURC"];
 const isSolanaAddress = (a: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a);
-const chainsFor = (t: GToken) => CHAINS.filter((c) => !!c.tokens[t]);
 
 const EIP712_DOMAIN = { name: "GatewayWallet", version: "1" } as const;
 const EIP712_TYPES = {
@@ -127,18 +109,21 @@ async function switchTo(provider: EIP1193Provider, chain: Chain) {
   }
 }
 
-export default function GatewayMainnet({ browserAddress, provider, onOpenNativeBridge, onConnect }: { browserAddress?: string; provider?: EIP1193Provider; onOpenNativeBridge?: () => void; onConnect?: () => void }) {
-  useTxFeature("gateway");
+/** For the Copilot (copilotDeal.ts): what to do, already chosen there. Money stays on the chain it is deposited from. */
+export interface GatewayStart { action: "deposit" | "withdraw" | "send"; token: GToken; /** Deposit: the wallet's chain. Withdraw and send: the chain the balance is on. */ chain: string; to: string; /** Send: who gets it. */ recipient?: string; amount: string }
+
+export default function GatewayMainnet({ browserAddress, provider, onOpenNativeBridge, onConnect, start, chat: Card }: { browserAddress?: string; provider?: EIP1193Provider; onOpenNativeBridge?: () => void; onConnect?: () => void; start?: GatewayStart; chat?: Chat }) {
+  useTxFeature(Card ? null : "gateway");
   const hasBrowser = !!browserAddress && !!provider;
 
   const owner = browserAddress;
-  const [token, setTokenSel] = useState<GToken>("USDC");
+  const [token, setTokenSel] = useState<GToken>(start?.token ?? "USDC");
   const tChains = chainsFor(token);
   const dec = DECIMALS[token];
   const fmt = (n: number) => token === "cirBTC" ? (n === 0 ? "0" : n < 0.000001 ? "<0.000001" : n.toFixed(6).replace(/\.?0+$/, "")) : n.toFixed(2);
   const isMobile = useIsMobile();
   // Deposit into Gateway, Send to any address, or Withdraw = send to your own address on another chain.
-  const [tab, setTab] = useState<"deposit" | "send" | "withdraw">("deposit");
+  const [tab, setTab] = useState<"deposit" | "send" | "withdraw">(start?.action ?? "deposit");
 
   const [bal, setBal] = useState<Record<string, { available: number; pending: number }> | null>(null);
   // USDC sitting in the wallet itself (not yet deposited into Gateway), per chain.
@@ -148,30 +133,33 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
   const [now, setNow] = useState(() => Date.now());
   const arrivingKey = owner ? `flowfi-gw-arriving-${owner.toLowerCase()}` : null;
   useEffect(() => {
-    if (!arrivingKey) { setArriving(null); return; }
+    if (!arrivingKey || Card) { setArriving(null); return; } // a card in the chat only follows its own deposit
     try { const p = JSON.parse(localStorage.getItem(arrivingKey) ?? "null"); setArriving(p && p.eta + 15 * 60000 > Date.now() ? p : null); } catch { setArriving(null); }
-  }, [arrivingKey]);
+  }, [arrivingKey, Card]);
   function saveArriving(v: typeof arriving) {
     setArriving(v);
     try { if (arrivingKey) { if (v) localStorage.setItem(arrivingKey, JSON.stringify(v)); else localStorage.removeItem(arrivingKey); } } catch { /* ignore */ }
   }
   const [loadingBal, setLoadingBal] = useState(false);
 
-  const [depChain, setDepChain] = useState("arc");
+  const [depChain, setDepChain] = useState(start?.action === "deposit" ? start.chain : "arc");
   const [intoArc, setIntoArc] = useState(false); // the balance goes to Arc only when the user picks that
   // A fast deposit from an earlier visit that hasn't arrived: open where it is shown.
-  useEffect(() => { const p = owner && readSent(FAST_STORE, owner); if (p) { setTokenSel("USDC"); setDepChain(p.src); setIntoArc(true); } }, [owner]);
+  useEffect(() => { const p = owner && !Card && readSent(FAST_STORE, owner); if (p) { setTokenSel("USDC"); setDepChain(p.src); setIntoArc(true); } }, [owner, Card]);
   const [fastState, setFastState] = useState({ working: false, arriving: 0 });
-  const [depAmount, setDepAmount] = useState("");
+  const [depAmount, setDepAmount] = useState(start?.action === "deposit" ? start.amount : "");
   const [dStep, setDStep] = useState<"idle" | "busy" | "pending" | "done" | "error">("idle");
   const [dMsg, setDMsg] = useState<string | null>(null);
 
-  const [fromChain, setFromChain] = useState("arc");
-  const [toChain, setToChain] = useState("base");
-  const [tAmount, setTAmount] = useState("");
-  const [recipient, setRecipient] = useState("");
+  const [fromChain, setFromChain] = useState(start && start.action !== "deposit" ? start.chain : "arc");
+  const [toChain, setToChain] = useState(start?.to ?? "base");
+  const [tAmount, setTAmount] = useState(start && start.action !== "deposit" ? start.amount : "");
+  const [recipient, setRecipient] = useState(start?.recipient ?? "");
   const [tStep, setTStep] = useState<"idle" | "busy" | "pending" | "done" | "error">("idle");
   const [tMsg, setTMsg] = useState<string | null>(null);
+  const [taken, setTaken] = useState(false); // Circle has the transfer
+  const [credited, setCredited] = useState(false); // Gateway has the deposit
+  const [fee, setFee] = useState<number | null>(null); // only asked for in the chat
 
   const dep = CHAINS.find((c) => c.key === depChain)!;
   const canChoose = token === "USDC" && FAST_FROM.includes(depChain);
@@ -185,7 +173,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
   const solanaOk = tab === "send" && SOLANA_TOKENS.includes(token);
   const toList: { key: string; name: string }[] = solanaOk ? [...tChains, SOLANA_DEST] : tChains;
 
-  useEffect(() => { if (owner) setRecipient(owner); }, [owner]);
+  useEffect(() => { if (owner && !start?.recipient) setRecipient(owner); }, [owner, start?.recipient]);
   // Keep the picked chains valid for the selected token / tab.
   useEffect(() => {
     const ks = chainsFor(token).map((c) => c.key);
@@ -195,7 +183,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
     const toValid = ks.includes(toChain) || (toChain === "solana" && solanaOk);
     if (!toValid) setToChain(ks.find((k) => k !== f) ?? "arc");
   }, [token, tab]);
-  useEffect(() => { setDStep("idle"); setDMsg(null); setTStep("idle"); setTMsg(null); setDepAmount(""); setTAmount(""); }, [token]);
+  useEffect(() => { if (Card) return; setDStep("idle"); setDMsg(null); setTStep("idle"); setTMsg(null); setDepAmount(""); setTAmount(""); }, [token, Card]);
   // Solana needs a Solana address; EVM chains default back to your own address.
   useEffect(() => {
     if (toSolana && isAddress(recipient.trim())) setRecipient("");
@@ -257,6 +245,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
       if (got >= arriving.baseline + arriving.amount * 0.99) {
         if (owner && arriving.id) arriveActivity(owner, arriving.id);
         saveArriving(null);
+        setCredited(true);
         setDStep("done");
         setDMsg(`${arriving.amount} ${arriving.token ?? "USDC"} is now in your Gateway balance.`);
       } else if (Date.now() > arriving.eta + 15 * 60000) {
@@ -319,13 +308,14 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
 
   async function transfer() {
     if (!owner) return;
-    setTStep("busy"); setTMsg("Getting Circle's fee quote...");
+    setTStep("busy"); setTaken(false); setTMsg("Getting Circle's fee quote...");
     let submitting = false; // from here on, an error doesn't prove that nothing was sent
     try {
      let transferId: string;
      if (USE_KIT) {
       const kit = new UnifiedBalanceKit();
-      const adapter = await createKitAdapter(provider!);
+      // The kit only answers once Circle has delivered, so the text changes as soon as the wallet has signed.
+      const adapter = await createKitAdapter(watchSends(provider!, () => {}, () => { setTaken(true); setTMsg(`Signed. Circle is delivering your ${token} on ${to.name}...`); }));
       const amt = tAmount.trim();
       setTMsg("Sign the transfer in your wallet...");
       const doSpend = () => kit.spend({
@@ -343,7 +333,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
         // Nothing was spent in that case, so ask for a fresh quote once. Only this error, only one retry.
         const m = String((e as { message?: string })?.message ?? "");
         if (!/insufficient total maxfee/i.test(m)) throw e;
-        setTMsg("Circle updated its fee. Sign once more in your wallet...");
+        setTaken(false); setTMsg("Circle updated its fee. Sign once more in your wallet...");
         res = await doSpend();
       }
       if (!res.transferId) throw new Error("Circle did not return a transfer ID.");
@@ -399,6 +389,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
         id: transferId, kind: "gateway", title: `${shortAmount(tAmount)} ${token}`, symbol: token, from: "Gateway", to: to.name, via: "Circle Gateway", about: "under a minute",
         follow: { by: "gateway", id: transferId }, open: { tab: "gatewaymainnet" },
       });
+      setTaken(true);
       setTMsg(`Circle is delivering your ${token} on ${to.name}...`);
       const start = Date.now();
       while (Date.now() - start < 300000) {
@@ -423,6 +414,29 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
       setTStep("error"); setTMsg(friendlyTxError(e, "Transfer failed."));
     }
   }
+
+  const fromAvail = bal?.[fromChain]?.available ?? 0;
+  const tAmt = Number(tAmount);
+  // Gateway's fee comes on top of a transfer, in the token being moved.
+  const floorDec = (n: number) => { const m = 10 ** (token === "cirBTC" ? 8 : 2); return (Math.floor(n * m) / m).toFixed(token === "cirBTC" ? 8 : 2).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""); };
+  /** Circle's fee for a transfer to `dest`, in the token itself. */
+  async function feeFor(amount: string, dest: string) {
+    const est = await new UnifiedBalanceKit().estimateSpend({ amount, token, from: { adapter: await createKitAdapter(provider!), allocations: { amount, chain: KIT_CHAIN[from.key] } }, to: { chain: KIT_CHAIN[to.key], recipientAddress: dest, useForwarder: true } });
+    return est.fees.filter((f) => f.token.toLowerCase() === token.toLowerCase()).reduce((sum, f) => sum + Number(f.amount), 0);
+  }
+  // The chat shows Circle's fee before the button works, and lowers "all of it" by the fee once.
+  const asksFee = !!Card && tab !== "deposit" && tStep === "idle" && fromAvail > 0 && tAmt > 0;
+  useEffect(() => {
+    if (!asksFee) return;
+    let on = true;
+    feeFor(tAmount, start?.recipient ?? owner!).then((f) => {
+      if (!on) return;
+      setFee(f);
+      const room = Number(floorDec(fromAvail - f * 1.05));
+      if (tAmt <= fromAvail && tAmt > room && room > 0) setTAmount(floorDec(room));
+    }, () => { if (on) setFee(-1); });
+    return () => { on = false; };
+  }, [asksFee, tAmount, fromAvail]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const card = { background: "rgba(255,255,255,0.6)", backdropFilter: "blur(20px) saturate(160%)", WebkitBackdropFilter: "blur(20px) saturate(160%)", color: INK, border: "1px solid rgba(255,255,255,0.8)", borderRadius: 24, padding: "1.25rem", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.9)", display: "flex", flexDirection: "column" as const, gap: 12 };
   const input = { width: "100%", boxSizing: "border-box" as const, height: 46, padding: "0 14px", borderRadius: 12, border: `1px solid ${LINE}`, fontSize: 14, color: INK, background: "rgba(255,255,255,0.85)" };
@@ -465,8 +479,6 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
 
   const depAmt = Number(depAmount);
   const canDeposit = Number.isFinite(depAmt) && depAmt > 0 && dStep !== "busy" && dStep !== "pending";
-  const fromAvail = bal?.[fromChain]?.available ?? 0;
-  const tAmt = Number(tAmount);
   const validRecipient = toSolana ? isSolanaAddress(recipient.trim()) : isAddress(recipient.trim());
 
   const isWithdraw = tab === "withdraw";
@@ -476,26 +488,18 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
     : isWithdraw ? `Withdraw ${tAmount} ${token} to ${to.name}` : `Send ${tAmount} ${token} to ${to.name}`;
   // Gas on Arc is paid in USDC, so deposit MAX leaves a little USDC behind there.
   const depMax = Math.max(0, (walletBal[depChain] ?? 0) - (depChain === "arc" && token === "USDC" ? 0.05 : 0));
-  // Gateway's fee comes on top of a transfer, in the token being moved.
-  const floorDec = (n: number) => { const m = 10 ** (token === "cirBTC" ? 8 : 2); return (Math.floor(n * m) / m).toFixed(token === "cirBTC" ? 8 : 2).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""); };
   async function sendMax() {
     const fallback = Math.max(0, fromAvail - (token === "cirBTC" ? 0 : fromChain === "ethereum" ? 1.2 : 0.1));
     if (!USE_KIT || fromAvail <= 0) { setTAmount(fallback > 0 ? floorDec(fallback) : ""); return; }
     try {
-      const kit = new UnifiedBalanceKit();
-      const adapter = await createKitAdapter(provider!);
-      const amt = floorDec(fromAvail);
       const dest = toSolana ? (isSolanaAddress(recipient.trim()) ? recipient.trim() : "") : (isWithdraw ? owner! : recipient.trim() || owner!);
       if (!dest) throw new Error("no recipient");
-      const est = await kit.estimateSpend({ amount: amt, token, from: { adapter, allocations: { amount: amt, chain: KIT_CHAIN[from.key] } }, to: { chain: KIT_CHAIN[to.key], recipientAddress: dest, useForwarder: true } });
-      const fee = est.fees.filter((f) => f.token.toLowerCase() === token.toLowerCase()).reduce((sum, f) => sum + Number(f.amount), 0);
-      const max = fromAvail - fee * 1.05;
+      const max = fromAvail - (await feeFor(floorDec(fromAvail), dest)) * 1.05;
       setTAmount(max > 0 ? floorDec(max) : "");
     } catch {
       setTAmount(fallback > 0 ? floorDec(fallback) : "");
     }
   }
-
   const bigAmount = (id: string, value: string, set: (v: string) => void, disabled: boolean, onMax: () => void) => (
     <div style={{ position: "relative" }}>
       <input id={id} aria-label={`Amount in ${token}`} inputMode="decimal" value={value} placeholder={token === "cirBTC" ? "0.0000" : "0.00"} disabled={disabled}
@@ -610,6 +614,24 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
       <p style={{ margin: 0, fontSize: 12, color: MUTED, lineHeight: 1.5 }}>Circle delivers on {to.name}, so you need no gas there. Circle's fee comes from your Gateway balance on top of the amount.</p>
     </>
   );
+
+  if (Card) {
+    const wayIn = tab === "deposit", have = walletBal[depChain], lost = wayIn && dStep === "error" && !depAmount; // the wallet didn't say whether it was sent
+    const minutes = arrivingHere && arrivingHere.eta > now ? Math.max(1, Math.round((arrivingHere.eta - now) / 60000)) : 0;
+    return <Card deal={wayIn ? {
+      stage: dStep === "busy" ? "wallet" : credited ? "done" : arrivingHere ? "sent" : dStep === "done" || lost ? "unsure" : dStep === "error" ? "failed" : have === undefined ? "reading" : canDeposit && depAmt <= have ? "ready" : "no",
+      pay: depAmount, get: depAmount, facts: [dep.slow ? "In your balance after about 20 minutes" : "In your balance within a minute", `Stays on ${dep.name}`],
+      say: have !== undefined && depAmt > have ? `You have ${fmt(have)} ${token} on ${dep.name}.` : null,
+      note: credited ? null : arrivingHere ? (minutes ? `Sent. In your Gateway balance in about ${minutes} min.` : "Sent. Almost there...") : dStep === "done" ? "It was sent, but Gateway hasn't credited it yet. It shows on the Gateway page when it does." : dStep === "idle" ? null : dMsg,
+      go: dStep === "error" ? () => { setDStep("idle"); setDMsg(null); } : () => void deposit(), label: dStep === "error" ? "Try again" : undefined,
+    } : {
+      stage: tStep === "busy" ? (taken ? "sent" : "wallet") : tStep === "done" ? "done" : tStep === "pending" ? "unsure" : tStep === "error" ? "failed" : !bal || (asksFee && fee === null) ? "reading" : canSend && fee !== null && fee >= 0 && tAmt + fee <= fromAvail ? "ready" : "no",
+      pay: tAmount, get: tAmount, facts: fee !== null && fee >= 0 ? [`Circle's fee ${fmt(token === "cirBTC" ? fee : Math.ceil(fee * 100) / 100)} ${token}, on top`, "Under a minute", "No network fee"] : [],
+      say: bal && fromAvail <= 0 ? `You have no ${token} in Gateway on ${from.name}.` : fee === -1 ? "Couldn't get Circle's fee right now. Try again in a moment." : fee !== null && fee >= 0 && tAmt + fee > fromAvail ? `You have ${fmt(fromAvail)} ${token} in Gateway on ${from.name}, and Circle's fee comes on top.` : null,
+      note: tStep === "idle" || tStep === "done" ? null : tMsg, stay: true,
+      go: tStep === "error" ? () => { setTStep("idle"); setTMsg(null); } : () => void transfer(), label: tStep === "error" ? "Try again" : undefined,
+    }} />;
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 1040, margin: "0 auto" }}>

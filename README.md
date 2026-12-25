@@ -35,7 +35,7 @@ No wallet is needed to look around.
 | **2. Swap** | See quotes from FlowFi's own router, KyberSwap, De¹, Uniswap and LI.FI side by side. The output is checked onchain before you sign |
 | **3. Earn & borrow** | Use Morpho vaults and Aave V4 on Arc. You can deposit straight from another chain and sign only there |
 
-The app also has sending and batch payments, a portfolio across chains, history, an AI Copilot that fills in the form for you, a [live map](https://flowfi.finance/live) of USDC moving to Arc, and [Flow Print](https://flowfi.finance/print), which draws any wallet's days on Arc from its real transactions.
+The app also has sending and batch payments, a portfolio across chains, history, an AI Copilot that swaps, bridges, and uses vaults and Gateway from a sentence you type, a [live map](https://flowfi.finance/live) of USDC moving to Arc, and [Flow Print](https://flowfi.finance/print), which draws any wallet's days on Arc from its real transactions.
 
 **For AI agents:** the [Agent API](https://agent.flowfi.finance) and its [MCP server](https://docs.flowfi.finance/developers/mcp) prepare the same swaps, transfers and deposits for an agent's own wallet, for 0.01 USDC per request.
 

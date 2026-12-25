@@ -71,7 +71,7 @@ describe("what a wallet has on FlowFi", () => {
     expect(p.gateway).toEqual({ USDC: 16.5, EURC: 4, cirBTC: 0.01 });
 
     // Same chains as the screen itself: a chain added there without adding it here would go missing from the total.
-    const screen = readFileSync("src/components/GatewayMainnet.tsx", "utf8") as string;
+    const screen = readFileSync("src/components/gatewayChains.ts", "utf8") as string;
     const onScreen: Record<string, number[]> = { USDC: [], EURC: [], cirBTC: [] };
     for (const m of screen.matchAll(/domain: (\d+), chain: [^\n]*\n\s*tokens: \{([^}]*)\}/g)) for (const t of Object.keys(onScreen)) if (m[2].includes(`${t}:`)) onScreen[t].push(Number(m[1]));
     for (const t of ["USDC", "EURC", "cirBTC"] as const) expect([...GATEWAY_SOURCES[t]].sort()).toEqual(onScreen[t].sort());
@@ -87,7 +87,7 @@ describe("what a wallet has on FlowFi", () => {
     expect(v.unknown).toEqual(["the AF price"]);
 
     // The same tokens as the Swap page, so nothing bought there goes missing from the total.
-    const swap = readFileSync("src/components/BestPriceSwap.tsx", "utf8") as string;
+    const swap = readFileSync("src/components/swapTokens.ts", "utf8") as string;
     const onSwap = [...swap.matchAll(/symbol: "([^"]+)", address: "(0x[0-9a-fA-F]{40})", decimals: 18/g)].map((m) => `${m[1]} ${m[2]}`);
     expect(MORE_TOKENS.filter((t) => t.symbol !== "WETH").map((t) => `${t.symbol} ${t.address}`)).toEqual(onSwap);
   });

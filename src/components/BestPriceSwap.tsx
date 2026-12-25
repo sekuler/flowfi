@@ -10,8 +10,10 @@ import { TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice, friendlyTxErro
 import { arcMainnet } from "../chains";
 import { TokenIcon } from "./TokenIcon";
 import { useIsMobile } from "../useIsMobile";
-import { flowfiRouteQuote, type FlowfiRouteQuote, type KnownQuote, type LegSource } from "./flowfiRoute";
-import { kyberQuote, de1Quote, lifiQuote, uniQuote, fairOut, byOut, runBestPriceSwap, PriceChanged, SourceDropped, SLIPPAGE_BPS, QUOTE_ADDRESS, type KeptRates, type Quote, type Source } from "./bestPriceExec";
+import type { FlowfiRouteQuote } from "./flowfiRoute";
+import { askQuotes } from "./bestPriceQuotes";
+import { partOf, TOKENS, type Tok } from "./swapTokens";
+import { fairOut, runBestPriceSwap, PriceChanged, SourceDropped, SLIPPAGE_BPS, type KeptRates, type Quote, type Source } from "./bestPriceExec";
 import { priceImpact, IMPACT_WARN, IMPACT_STOP } from "./swapSafety";
 import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 
@@ -20,20 +22,6 @@ import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 // shown and used. FlowFi (the source) is FlowFi's own onchain router: it can split one swap across several
 // sources in a single transaction. The swap is signed by the user's own connected wallet; FlowFi holds nothing.
 // Quotes, safety checks and sending are in bestPriceExec.ts and swapSafety.ts; this file is the screen.
-
-const TOKENS = [
-  { symbol: "USDC", address: "0x3600000000000000000000000000000000000000", decimals: 6 },
-  { symbol: "EURC", address: "0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1", decimals: 6 },
-  { symbol: "cirBTC", address: "0x171A4217b86A807A64eB94757Db6849fb4bDbAA0", decimals: 8 },
-  { symbol: "USYC", address: "0x8a5D989Bbb96929F689B0200f435f53dA42bF490", decimals: 6 },
-  // Trending on Arc tokens (Home card). Addresses verified against Arc Portal + explorer.arc.io, all 18 decimals.
-  { symbol: "ARGUS", address: "0xeCe5cA8bf9220718E5727754026757512212cb3c", decimals: 18 },
-  { symbol: "AF", address: "0x75d658f8101fBE6DC217FBba7E20a0312af5Fa2E", decimals: 18 },
-  { symbol: "COOL", address: "0xEb64987643db71c76b2a2BE7E723DECC995E5b37", decimals: 18 },
-  { symbol: "ASTOCK", address: "0x4C9b47Dbd5933aa4574B2c27F82419E4DBBD0222", decimals: 18 },
-  { symbol: "TOLLY", address: "0xBc43CE8DEc648EA298C4275559b81D6261c90b67", decimals: 18 },
-] as const;
-type Tok = (typeof TOKENS)[number];
 
 const BLUE = "#3D5AF1";
 const INK = "#16151C";
@@ -145,45 +133,16 @@ export default function BestPriceSwap({ address, provider, onConnect, prefill, o
     setQuoting(true);
     const t = setTimeout(async () => {
       const fairP = fairOut(from, to, amountIn, dexPx[from.address.toLowerCase()], rates.current);
-      const res = await Promise.all([
-        off.includes("KyberSwap") ? Promise.resolve(null) : kyberQuote(from, to, amountIn),
-        off.includes("De¹") ? Promise.resolve(null) : de1Quote(from, to, amountIn),
-        off.includes("Uniswap") ? Promise.resolve(null) : uniQuote(from, to, amountIn, address ?? QUOTE_ADDRESS),
-        off.includes("LI.FI") ? Promise.resolve(null) : lifiQuote(from, to, amountIn, address ?? QUOTE_ADDRESS),
-      ]);
+      const res = await askQuotes({ from, to, amountIn, who: address, off, wanted: () => !cancelled, onDe1: (raw) => {
+        const d1 = raw as { inToken?: { address?: string; usd?: string }; outToken?: { address?: string; usd?: string } };
+        if (!cancelled) setPx((m) => {
+          const n = { ...m };
+          for (const t of [d1.inToken, d1.outToken]) if (t?.address && Number(t.usd) > 0) n[t.address.toLowerCase()] = Number(t.usd);
+          return n;
+        });
+      } });
       if (cancelled) return;
-      const singles = res.filter((q): q is Quote => !!q).sort(byOut);
-      const d1 = res[1]?.raw as { inToken?: { address?: string; usd?: string }; outToken?: { address?: string; usd?: string } } | undefined;
-      if (d1) setPx((m) => {
-        const n = { ...m };
-        for (const t of [d1.inToken, d1.outToken]) if (t?.address && Number(t.usd) > 0) n[t.address.toLowerCase()] = Number(t.usd);
-        return n;
-      });
-      // FlowFi builds on the single-source quotes. The list is shown once, with FlowFi already in it,
-      // so it doesn't jump. FlowFi runs its route onchain before showing it (see flowfiRoute.ts), which takes a few seconds;
-      // if it takes longer than 8s the list is shown without it.
-      // Full-amount quotes already in hand are reused by the FlowFi route instead of asking those sources again.
-      const known: Partial<Record<LegSource, KnownQuote>> = {};
-      for (const q of singles) if (q.source === "KyberSwap" || q.source === "De¹" || q.source === "Uniswap") known[q.source] = { out: q.out, raw: q.raw };
-      const ff = off.includes("FlowFi") ? null : await Promise.race([
-        flowfiRouteQuote(from, to, amountIn, known, () => !cancelled).catch(() => null),
-        new Promise<null>((r) => setTimeout(() => r(null), 8000)),
-      ]);
-      if (cancelled) return;
-      if (ff) {
-        // A source whose quote is higher than what it really paid onchain (e.g. a token with a transfer tax) is shown
-        // at the real amount, so no row promises more than arrives.
-        for (const q of singles) {
-          const real = ff.verified?.[q.source as LegSource];
-          if (real !== undefined && real < q.out) q.out = real;
-        }
-        singles.sort(byOut);
-        // When FlowFi runs on a single source, that source's own row would show the same route twice, so it is left out.
-        const rest = ff.legs.length === 1 ? singles.filter((q) => q.source !== ff.legs[0].src) : singles;
-        setQuotes([...rest, { source: "FlowFi" as const, out: ff.out, raw: ff }].sort(byOut));
-      } else {
-        setQuotes(singles);
-      }
+      setQuotes(res);
       const f = await fairP;
       if (cancelled) return;
       setFair(f && f !== "small" ? f.out : null);
@@ -279,7 +238,7 @@ export default function BestPriceSwap({ address, provider, onConnect, prefill, o
               {side === "from" && bal > 0n && <>
                 <button type="button" onClick={() => setAmount(formatUnits(bal / 4n, t.decimals))} style={chip}>25%</button>
                 <button type="button" onClick={() => setAmount(formatUnits(bal / 2n, t.decimals))} style={chip}>50%</button>
-                <button type="button" onClick={() => setAmount(formatUnits(bal, t.decimals))} style={chip}>MAX</button>
+                <button type="button" onClick={() => setAmount(formatUnits(partOf(bal, 1, t.symbol, t.decimals), t.decimals))} style={chip}>MAX</button>
               </>}
             </span>
           )}

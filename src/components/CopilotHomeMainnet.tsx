@@ -17,7 +17,13 @@ import { otherChainName, type OtherChain } from "./otherChains";
 import { USDC_LOGO, EURC_LOGO } from "./tokenLogos";
 import { loadLifiDiamond, describeTx, metaFor, counterpartOf, fetchAllActivity, txLink, type Tx } from "./txUtils";
 import { T, glass } from "./mainnetTheme";
-import { setCopilotPrefill } from "../copilotPrefill";
+import { clearCopilotPrefill, sendOpened, sendWanted, setCopilotPrefill } from "../copilotPrefill";
+import { askAi, lost } from "../copilotAi";
+import { act, newestCard, replyTo, type Reply } from "../copilotChat";
+import type { Read } from "../copilotMoves";
+import type { CopilotPrefill } from "../copilotPrefill";
+import { COPILOT_CSS, CopilotCard, CopilotNext, type CopilotTab } from "./CopilotCards";
+import { useAtEnd } from "./useAtEnd";
 
 // Mainnet counterpart to CopilotHome.tsx (which stays as-is, Arc Testnet
 // only). Two states:
@@ -34,7 +40,7 @@ interface Props {
   balances: MainnetBalances;
   /** Reads the wallet balances again. */
   onRetry: () => void;
-  onNavigate: (tab: "mainnetbridge" | "mainnetswap" | "mainnethistory" | "dashboardmainnet" | "print") => void;
+  onNavigate: (tab: CopilotTab | "mainnethistory" | "dashboardmainnet" | "print") => void;
   provider?: EIP1193Provider;
 }
 
@@ -71,10 +77,7 @@ const chainsLine = (chains: OtherChain[]) => {
 // Colors of the parts of the total (partsOf in usePortfolio.ts).
 const PART_COLORS: Record<Part["key"], string> = { wallet: "#7CC0FF", earn: "#7CF2B4", collateral: "#FFB98A", gateway: "#C4B5FD", other: "#FFE08A", debt: "#FFB4B4" };
 
-interface ChatMessage {
-  role: "user" | "assistant";
-  content: string;
-}
+interface ChatMessage extends Reply { role: "user" | "assistant" }
 
 const ANALYSIS_SECTION_HEADERS = new Set([
   "TIMEFRAME", "KEY LEVELS", "MULTI-TIMEFRAME INSIGHT", "WHAT TO WATCH",
@@ -119,9 +122,9 @@ const QUESTIONS_NEW = [
 ];
 
 const QUESTIONS_FUNDED = [
+  "Bring 50 USDC from Base to Arc",
+  "Swap 10 USDC to EURC",
   "How much USDC do I have?",
-  "Find my last transaction",
-  "How much have I sent in total?",
 ];
 
 export default function CopilotHomeMainnet({ address, balances, onRetry, onNavigate, provider }: Props) {
@@ -138,7 +141,8 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
   const [expanded, setExpanded] = useState(false);
   // A payment request link (?pay=…) opens Send with the form filled in.
   const [payLink] = useState<PayLink | null>(() => takePayLink());
-  const [sendOpen, setSendOpen] = useState(!!payLink);
+  const [sendOpen, setSendOpen] = useState(() => !!payLink || sendWanted());
+  useEffect(sendOpened, []);
   const [sendMode, setSendMode] = useState<"single" | "batch" | "request">("single");
   const [trending, setTrending] = useState<TrendingToken[] | null>(null);
   const [trendingFailed, setTrendingFailed] = useState(false);
@@ -164,10 +168,25 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
     return () => window.removeEventListener("keydown", onKey);
   }, [expanded]);
 
+  const { list: chatList, inner: chatInner, onScroll: onChatScroll } = useAtEnd(messages.length > 0 && messages);
+  const newest = newestCard(messages);
+  function next(at: number, read: Read, said: string | null) {
+    if (!read) return;
+    const reply: ChatMessage = { role: "assistant", ...replyTo(read) };
+    setMessages((prev) => (said === null ? prev.map((m, i) => (i === at ? reply : m)) : [...prev, { role: "user", content: said }, reply]));
+  }
+  function openPage(tab: CopilotTab, prefill: CopilotPrefill | null) {
+    if (tab === "home") return setSendOpen(true);
+    if (prefill) setCopilotPrefill(prefill); else clearCopilotPrefill();
+    onNavigate(tab);
+  }
   async function ask(question: string) {
     if (!question.trim() || asking) return;
     setMessages((prev) => [...prev, { role: "user", content: question }]);
     setInput("");
+    // Swaps, moves between networks, vaults and Gateway are done right here, without the AI.
+    const reply = act(question, messages[messages.length - 1]);
+    if (reply) return setMessages((prev) => [...prev, { role: "assistant", ...reply }]);
     setAsking(true);
     try {
       const marketAnswer = await getFormattedMarketAnalysis(question);
@@ -183,16 +202,10 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
         timestamp: tx.timeStamp,
         value: tx.value,
       }));
-      const response = await fetch("/api/claude", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ task: "wallet-assistant", text: question, context: { usdc: balances.usdc, txs } }),
-      });
-      const dataRes = await response.json();
-      const answer = dataRes.content?.[0]?.text ?? dataRes.error ?? "Could not generate a response.";
+      const answer = await askAi("wallet-assistant", question, { usdc: balances.usdc, txs });
       setMessages((prev) => [...prev, { role: "assistant", content: answer }]);
-    } catch {
-      setMessages((prev) => [...prev, { role: "assistant", content: "Something went wrong. Try again." }]);
+    } catch (e) {
+      setMessages((prev) => [...prev, { role: "assistant", ...lost(question, e) }]);
     } finally {
       setAsking(false);
     }
@@ -475,7 +488,7 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
         </span>
         <div style={{ display: "flex", flexDirection: "column" }}>
           <label htmlFor="ffh-ask" className="ffh-display" style={{ fontSize: 22, fontWeight: 600, color: INK }}>FlowFi Copilot</label>
-          <span style={{ fontSize: 13, color: MUTED }}>{isNew ? "New to DeFi? Just ask." : "Ask anything about your wallet."}</span>
+          <span style={{ fontSize: 13, color: MUTED }}>{isNew ? "New to DeFi? Just ask." : "Tell it what to do, or ask about your wallet."}</span>
         </div>
         <button onClick={() => setExpanded((v) => !v)} aria-label={expanded ? "Shrink" : "Expand"} title={expanded ? "Shrink" : "Expand"}
           style={{ marginLeft: "auto", width: 36, height: 36, borderRadius: 10, border: "1px solid rgba(255,255,255,0.95)", background: "rgba(255,255,255,0.85)", color: INK, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}>
@@ -484,9 +497,12 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
       </div>
 
       {messages.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: expanded ? "none" : 240, flex: expanded ? 1 : undefined, minHeight: 0, overflowY: "auto" }}>
-          {messages.map((m, i) => (
-            <div key={i} style={{
+        <div ref={chatList} onScroll={onChatScroll} style={{ maxHeight: expanded ? "none" : newest >= 0 ? 520 : 240, flex: expanded ? 1 : undefined, minHeight: 0, overflowY: "auto" }}>
+          <style>{COPILOT_CSS}</style>
+          <div ref={chatInner} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {messages.map((m, i) => (m.card
+            ? <CopilotCard key={i} reply={m} address={address} provider={provider} live={i === newest} onOpen={openPage} onNext={(r, said) => next(i, r, said)} />
+            : <div key={i} style={{
               alignSelf: m.role === "user" ? "flex-end" : "flex-start",
               maxWidth: m.role === "user" ? "92%" : "100%",
               background: m.role === "user" ? INK : SOFT_BG,
@@ -496,9 +512,11 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
               whiteSpace: "pre-wrap", overflowWrap: "break-word",
             }}>
               {m.role === "assistant" && isAnalysisMessage(m.content) ? renderAnalysis(m.content) : <span style={{ fontSize: 13, lineHeight: 1.5 }}>{m.content}</span>}
+              <CopilotNext reply={m} onSay={(t) => void ask(t)} onOpen={openPage} />
             </div>
           ))}
           {asking && <div style={{ fontSize: 12, color: MUTED }}>Thinking…</div>}
+          </div>
         </div>
       )}
 
@@ -514,7 +532,7 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
       )}
 
       <div className="ffh-ask-wrap" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: "auto", padding: "6px 6px 6px 14px", borderRadius: 14, border: "1px solid rgba(255,255,255,0.95)", background: "rgba(255,255,255,0.85)", boxShadow: "0 3px 10px -6px rgba(36,58,150,0.3)" }}>
-        <input id="ffh-ask" type="text" placeholder="Ask anything…" value={input}
+        <input id="ffh-ask" type="text" placeholder="Bring 50 USDC from Base" value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") ask(input); }}
           disabled={asking}

@@ -1,27 +1,30 @@
 import type { JSX } from 'react';
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { EIP1193Provider } from "viem";
+import { ArrowUp, Maximize2, Minimize2, X } from "lucide-react";
 import { getFormattedMarketAnalysis } from "../marketData";
-import { setCopilotPrefill, clearCopilotPrefill, type CopilotPrefill } from "../copilotPrefill";
+import { setCopilotPrefill, clearCopilotPrefill, wantSend, type CopilotPrefill } from "../copilotPrefill";
+import { askAi, lost } from "../copilotAi";
+import { act, newestCard, replyTo, type Reply } from "../copilotChat";
+import { fromAi } from "../copilotCommand";
+import type { Read } from "../copilotMoves";
+import { COPILOT_CSS, CopilotCard, CopilotNext, type CopilotTab } from "./CopilotCards";
+import FlowFiMark from "./FlowFiMark";
+import { T } from "./mainnetTheme";
+import { useAtEnd } from "./useAtEnd";
 
-// Mainnet counterpart to AiCopilot.tsx. Deliberately much thinner:
-// testnet's Copilot directly EXECUTES swap/strategy/cross-chain-send by
-// signing writeContract calls against FlowFi's own testnet pool
-// (POOL_ADDRESS/SWAP_ABI) and CCTP TokenMessenger -- none of which exist
-// on mainnet (Pools was never ported; mainnet Bridge/Swap go through
-// LI.FI's aggregated routing instead of a fixed contract call this
-// component could safely construct on its own). So this version never
-// signs anything itself -- for any bridge/swap intent, it just routes the
-// user to the matching mainnet tab (mainnetbridge / mainnetswap), same
-// "I can't do this myself, here's the page" pattern the testnet Copilot
-// already uses for its own "bridge" action. Everything else (general
-// questions, market analysis) reuses the exact same approach as
-// AiCopilot/AiNarrator: getFormattedMarketAnalysis first, /api/claude
-// fallback, no financial advice.
+// The Copilot in the corner of every screen except Home (which has it as a card).
+// It does things right here: swaps, moves between networks, vaults on Earn and the Gateway balance. copilotChat.ts reads the
+// sentence without the AI and answers with a card that shows both amounts and one button, or asks for what is missing.
+// Everything else is answered: market data first (getFormattedMarketAnalysis), then /api/claude. No financial advice, and
+// nothing is sent without the user's own wallet.
 const ANALYSIS_SECTION_HEADERS = new Set([
   "TIMEFRAME", "KEY LEVELS", "MULTI-TIMEFRAME INSIGHT", "WHAT TO WATCH",
   "Tokenomics", "Token Vesting & Unlocks", "PRICE STABILITY", "STABILITY NOTE", "Supply",
   "TOP PROTOCOLS", "STABLECOINS", "ECOSYSTEM INSIGHT",
 ]);
+
+const isAnalysis = (text: string) => text.split("\n").some((l) => ANALYSIS_SECTION_HEADERS.has(l.trim()));
 
 function renderMessageContent(content: string | undefined, expanded: boolean) {
   const lines = (content ?? "").split("\n");
@@ -39,7 +42,7 @@ function renderMessageContent(content: string | undefined, expanded: boolean) {
     const line = lines[i];
     const trimmed = line.trim();
     if (ANALYSIS_SECTION_HEADERS.has(trimmed)) {
-      nodes.push(<div key={i} style={{ marginTop: 10, marginBottom: 2, paddingTop: 8, borderTop: "1px solid #FDE68A", fontSize: expanded ? 12 : 11, fontWeight: 800, letterSpacing: 0.6, color: "#3D5AF1", textTransform: "uppercase" }}>{trimmed}</div>);
+      nodes.push(<div key={i} style={{ marginTop: 10, marginBottom: 2, paddingTop: 8, borderTop: "1px solid #D5DEFF", fontSize: expanded ? 12 : 11, fontWeight: 800, letterSpacing: 0.6, color: "#3D5AF1", textTransform: "uppercase" }}>{trimmed}</div>);
     } else if (trimmed.startsWith("⚠️")) {
       nodes.push(<div key={i} style={{ marginTop: 10, fontSize: expanded ? 12 : 10, color: "#9CA3AF", lineHeight: 1.4 }}>{line}</div>);
     } else if (trimmed.length > 0) {
@@ -51,10 +54,10 @@ function renderMessageContent(content: string | undefined, expanded: boolean) {
   return <>{nodes}</>;
 }
 
-type MainnetTab = "mainnetbridge" | "mainnetswap";
-
 interface Props {
-  onNavigate: (tab: MainnetTab) => void;
+  address: string;
+  provider?: EIP1193Provider;
+  onNavigate: (tab: CopilotTab) => void;
 }
 
 interface ParsedIntent {
@@ -91,166 +94,151 @@ function prefillFor(intent: ParsedIntent): CopilotPrefill | null {
   return null;
 }
 
-interface Message {
+interface Message extends Reply {
   role: "user" | "assistant";
-  content: string;
   intent?: ParsedIntent;
   confirmed?: boolean;
 }
 
-async function parseIntent(text: string): Promise<ParsedIntent> {
-  const response = await fetch("/api/claude", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ task: "mainnet-intent", text }),
-  });
-  const data = await response.json();
-  if (!data.content) throw new Error(data?.error?.message ?? data?.error ?? "The AI service did not answer. Please try again.");
-  const raw = data.content?.[0]?.text ?? "{}";
-  return JSON.parse(raw.replace(/```json|```/g, "").trim());
-}
+const parseIntent = async (text: string): Promise<ParsedIntent> => JSON.parse((await askAi("mainnet-intent", text)).replace(/```json|```/g, "").trim());
+const answerGeneralQuestion = async (text: string): Promise<string> => (await getFormattedMarketAnalysis(text)) || askAi("mainnet-general", text);
 
-async function answerGeneralQuestion(text: string): Promise<string> {
-  const marketAnswer = await getFormattedMarketAnalysis(text);
-  if (marketAnswer) return marketAnswer;
-  const response = await fetch("/api/claude", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ task: "mainnet-general", text }),
-  });
-  const data = await response.json();
-  if (!data.content) return data?.error?.message ?? data?.error ?? "The AI service did not answer. Please try again.";
-  return data.content?.[0]?.text ?? "I couldn't find an answer to that.";
-}
+const TRY = ["Bring 50 USDC from Base to Arc", "Swap 10 USDC to EURC", "Deposit 20 USDC into Galaxy", "Withdraw 10 USDC from Gateway"];
 
-export default function AiCopilotMainnet({ onNavigate }: Props) {
+export default function AiCopilotMainnet({ address, provider, onNavigate }: Props) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
+  const box = useRef<HTMLInputElement>(null);
+  const { list, inner, onScroll } = useAtEnd(useMemo(() => ({ messages, loading }), [messages, loading]));
+  useEffect(() => { if (open) box.current?.focus(); }, [open]);
+  const newest = newestCard(messages);
 
-  async function handleSend() {
-    if (!input.trim() || loading) return;
-    const text = input.trim();
+  async function handleSend(said: string) {
+    const text = said.trim();
+    if (!text || loading) return;
+    const say = (m: Omit<Message, "role">) => setMessages((prev) => [...prev, { role: "assistant", ...m }]);
     setMessages((prev) => [...prev, { role: "user", content: text }]);
     setInput("");
+    const reply = act(text, messages[messages.length - 1]);
+    if (reply) return say(reply);
     setLoading(true);
     try {
       const intent = await parseIntent(text);
-      if (intent.action === "unknown") {
-        const answer = await answerGeneralQuestion(text);
-        setMessages((prev) => [...prev, { role: "assistant", content: answer }]);
-      } else {
-        setMessages((prev) => [...prev, { role: "assistant", content: intent.summary, intent }]);
-      }
+      const swap = fromAi(text, intent);
+      if (swap) say({ content: "", card: { swap } });
+      else if (intent.action === "unknown") say({ content: await answerGeneralQuestion(text) });
+      else say({ content: intent.summary, intent });
     } catch (err) {
-      const detail = err instanceof Error ? err.message : JSON.stringify(err);
-      setMessages((prev) => [...prev, { role: "assistant", content: `I couldn't complete that: ${detail}` }]);
+      say(lost(text, err));
     } finally {
       setLoading(false);
     }
   }
 
+  /** An answer on a card: the next question or card, under what was tapped or in place of a question that answered itself. */
+  function next(at: number, read: Read, said: string | null) {
+    if (!read) return;
+    const reply: Message = { role: "assistant", ...replyTo(read) };
+    setMessages((prev) => (said === null ? prev.map((m, i) => (i === at ? reply : m)) : [...prev, { role: "user", content: said }, reply]));
+  }
+
   function goToPage(intent: ParsedIntent, msgIndex: number) {
-    const targetTab: MainnetTab = intent.action === "bridge" ? "mainnetbridge" : "mainnetswap";
+    const targetTab: CopilotTab = intent.action === "bridge" ? "mainnetbridge" : "mainnetswap";
     const prefill = prefillFor(intent);
     // USDC from Sui has its own tab on the Bridge page (it needs a Sui wallet).
     if (intent.action === "bridge" && (intent.fromChain ?? "").toLowerCase() === "sui") { try { sessionStorage.setItem("flowfi-bridge-mode", "sui"); } catch { /* the page opens on its first tab */ } }
-    if (prefill) setCopilotPrefill(prefill); else clearCopilotPrefill();
-    onNavigate(targetTab);
+    openPage(targetTab, prefill);
     const pageLabel = intent.action === "bridge" ? "Bridge" : "Swap";
     const reply = prefill
       ? `I've filled in the ${pageLabel} form for you. Review it and confirm with your own wallet when you're ready.`
       : `I've taken you to the ${pageLabel} page. Enter the details there and confirm with your own wallet.`;
-    setMessages((prev) => [
-      ...prev.map((m, i) => (i === msgIndex ? { ...m, confirmed: true } : m)),
-      { role: "assistant", content: reply },
-    ]);
-    setOpen(true);
+    setMessages((prev) => [...prev.map((m, i) => (i === msgIndex ? { ...m, confirmed: true } : m)), { role: "assistant", content: reply }]);
+  }
+  function openPage(tab: CopilotTab, prefill: CopilotPrefill | null) {
+    if (prefill) setCopilotPrefill(prefill); else clearCopilotPrefill();
+    if (tab === "home") wantSend();
+    onNavigate(tab);
   }
 
   return (
     <>
-      {expanded && open && (
-        <div onClick={() => setExpanded(false)} style={{ position: "fixed", inset: 0, background: "rgba(17,24,39,0.35)", zIndex: 998 }} />
-      )}
-      <div style={expanded
-        ? { position: "fixed", top: 16, right: 16, bottom: 16, zIndex: 999 }
-        : { position: "fixed", bottom: 24, right: 24, zIndex: 999 }}>
-      {open && (
-        <div style={expanded
-          ? { width: "min(560px, calc(100vw - 32px))", height: "100%", background: "#ffffff", border: "1px solid #D4C9FA", borderRadius: 20, boxShadow: "-16px 0 48px rgba(61,90,241,0.16)", display: "flex", flexDirection: "column", overflow: "hidden" }
-          : { width: 360, maxHeight: 480, background: "#ffffff", border: "1px solid #D4C9FA", borderRadius: 20, boxShadow: "0 16px 48px rgba(217,119,6,0.2)", display: "flex", flexDirection: "column", marginBottom: 12, overflow: "hidden" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: expanded ? "1.1rem 1.4rem" : "0.9rem 1.1rem", background: "linear-gradient(135deg, #E3E8FD, #FDE68A)" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <div style={{ width: expanded ? 30 : 24, height: expanded ? 30 : 24, borderRadius: 8, background: "#3D5AF1", display: "flex", alignItems: "center", justifyContent: "center", fontSize: expanded ? 15 : 12, color: "#fff" }}>⚡</div>
-              <span style={{ fontSize: expanded ? 16 : 13, fontWeight: 800, color: "#111827" }}>FlowFi Copilot — Mainnet</span>
+      <style>{CSS}{COPILOT_CSS}</style>
+      {expanded && open && <div className="ffcp-veil" onClick={() => setExpanded(false)} />}
+      {/* Hidden, not removed, while closed: something that is under way keeps its card. */}
+      <section className={`ffcp${expanded ? " wide" : ""}`} aria-label="FlowFi Copilot" hidden={!open}>
+        <header>
+          <FlowFiMark size={34} />
+          <div><strong>FlowFi Copilot</strong><span>Tell it what to do</span></div>
+          <button type="button" onClick={() => setExpanded(!expanded)} aria-label={expanded ? "Shrink" : "Expand"}>{expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>
+          <button type="button" onClick={() => { setOpen(false); setExpanded(false); }} aria-label="Close"><X size={19} /></button>
+        </header>
+        <div className="ffcp-list" ref={list} onScroll={onScroll}>
+          <div className="ffcp-in" ref={inner}>
+          {messages.length === 0 && (
+            <div className="ffcp-try">
+              <p>Write it like you would say it. You see both amounts first, then confirm in your own wallet.</p>
+              {TRY.map((t) => <button key={t} type="button" onClick={() => void handleSend(t)}>{t}</button>)}
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <button onClick={() => setExpanded(!expanded)} title={expanded ? "Shrink" : "Expand"}
-                style={{ background: "rgba(61,90,241,0.1)", border: "none", borderRadius: 8, color: "#3D5AF1", cursor: "pointer", fontSize: 13, width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                {expanded ? "⤡" : "⤢"}
-              </button>
-              <button onClick={() => { setOpen(false); setExpanded(false); }} style={{ background: "none", border: "none", color: "#6B7280", cursor: "pointer", fontSize: 16 }}>✕</button>
-            </div>
-          </div>
-
-          <div style={{ flex: 1, overflowY: "auto", padding: expanded ? "1.4rem" : "1rem", display: "flex", flexDirection: "column", gap: expanded ? 14 : 10, minHeight: expanded ? undefined : 200, maxHeight: expanded ? undefined : 320 }}>
-            {messages.length === 0 && (
-              <div style={{ fontSize: 12, color: "#6B7280", lineHeight: 1.6 }}>
-                Try: "Bring my USDC from Base to Arc" or "Swap USDC for ETH on Arc". Real funds — I'll take you to the right page to confirm with your own wallet.
+          )}
+          {messages.map((m, i) => (
+            m.card ? <CopilotCard key={i} reply={m} address={address} provider={provider} live={i === newest} onOpen={openPage} onNext={(r, said) => next(i, r, said)} />
+            : <div key={i} className={m.role === "user" ? "ffcp-me" : "ffcp-it"}>
+                {m.role === "assistant" && isAnalysis(m.content) ? renderMessageContent(m.content, expanded) : m.content}
+                {m.intent && !m.confirmed && <button type="button" className="ffcp-take" onClick={() => goToPage(m.intent!, i)}>{m.intent.action === "bridge" ? "Open Bridge" : "Open Swap"}</button>}
+                <CopilotNext reply={m} onSay={(t) => void handleSend(t)} onOpen={openPage} />
               </div>
-            )}
-            {messages.map((m, i) => (
-              <div key={i} style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: m.role === "user" ? "90%" : "100%" }}>
-                <div style={{
-                  background: m.role === "user" ? "#3D5AF1" : "#EEF2FF",
-                  borderRadius: 12, padding: expanded ? "0.9rem 1.1rem" : "0.6rem 0.8rem", color: m.role === "user" ? "#ffffff" : "#374151",
-                }}>
-                  {m.role === "assistant" ? renderMessageContent(m.content, expanded) : <span style={{ fontSize: expanded ? 15 : 13 }}>{m.content}</span>}
-                </div>
-                {m.intent && m.intent.action !== "unknown" && !m.confirmed && (
-                  <div style={{ marginTop: 6, background: "#EEF2FF", borderRadius: 12, padding: "0.7rem 0.8rem" }}>
-                    <button onClick={() => goToPage(m.intent!, i)}
-                      style={{ width: "100%", padding: "0.55rem", borderRadius: 10, border: "none", background: "#3D5AF1", color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
-                      Take me there
-                    </button>
-                  </div>
-                )}
-                {m.confirmed && (
-                  <div style={{ marginTop: 6, fontSize: 11, color: "#16A34A", fontWeight: 700 }}>✓ Redirected</div>
-                )}
-              </div>
-            ))}
-            {loading && <div style={{ fontSize: 12, color: "#6B7280" }}>Thinking...</div>}
-          </div>
-
-          <div style={{ display: "flex", gap: 8, padding: expanded ? "1.2rem 1.4rem" : "0.9rem", borderTop: "1px solid #D4C9FA" }}>
-            <input type="text" placeholder="Tell me what to do..." value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") handleSend(); }}
-              disabled={loading}
-              style={{ flex: 1, background: "#EEF2FF", border: "none", borderRadius: 12, padding: expanded ? "0.9rem 1.1rem" : "0.6rem 0.8rem", fontSize: expanded ? 15 : 13, color: "#111827", outline: "none" }} />
-            <button onClick={handleSend} disabled={loading || !input.trim()}
-              style={{ padding: expanded ? "0.9rem 1.4rem" : "0.6rem 1rem", borderRadius: 12, border: "none", background: "#3D5AF1", color: "#fff", fontSize: expanded ? 15 : 13, fontWeight: 700, cursor: loading || !input.trim() ? "not-allowed" : "pointer", opacity: loading || !input.trim() ? 0.6 : 1 }}>
-              Send
-            </button>
+          ))}
+          {loading && <div className="ffcp-it ffcp-dots" role="status" aria-label="Thinking"><i /><i /><i /></div>}
           </div>
         </div>
-      )}
-
+        <form onSubmit={(e) => { e.preventDefault(); void handleSend(input); }}>
+          <input ref={box} type="text" placeholder="Bring 50 USDC from Base" aria-label="Message to the Copilot" value={input} onChange={(e) => setInput(e.target.value)} maxLength={1000} />
+          <button type="submit" disabled={loading || !input.trim()} aria-label="Send"><ArrowUp size={20} strokeWidth={2.6} /></button>
+        </form>
+      </section>
       {!expanded && (
-        <button onClick={() => setOpen(!open)}
-          style={{
-            width: 58, height: 58, borderRadius: "50%", border: "none",
-            background: "#3D5AF1", color: "#fff", fontSize: 22, cursor: "pointer",
-            boxShadow: "0 8px 24px rgba(61,90,241,0.45)", display: "flex", alignItems: "center", justifyContent: "center",
-          }}>
-          {open ? "✕" : "⚡"}
+        <button type="button" className="ffcp-open" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? "Close the Copilot" : "Open the Copilot"}>
+          {open ? <X size={22} /> : <><FlowFiMark size={34} /><span>Copilot</span></>}
         </button>
       )}
-      </div>
     </>
   );
 }
+
+const CSS = `
+.ffcp { position: fixed; right: 24px; bottom: 96px; z-index: 999; box-sizing: border-box; width: min(410px, calc(100vw - 24px)); max-height: min(660px, calc(100vh - 120px)); display: flex; flex-direction: column; border-radius: 26px; overflow: hidden; background: #FAFBFF; border: 1px solid #DDE4FF; box-shadow: 0 40px 90px -40px rgba(20,36,110,0.65); color: ${T.ink}; }
+.ffcp[hidden] { display: none; }
+.ffcp.wide { top: 16px; right: 16px; bottom: 16px; width: min(560px, calc(100vw - 32px)); max-height: none; }
+.ffcp-veil { position: fixed; inset: 0; z-index: 998; background: rgba(15,27,61,0.38); }
+.ffcp header { display: flex; align-items: center; gap: 11px; padding: 15px 14px 13px 17px; border-bottom: 1px solid #E7EBFB; }
+.ffcp header div { display: flex; flex-direction: column; margin-right: auto; line-height: 1.25; }
+.ffcp header strong { font-size: 16px; font-weight: 700; }
+.ffcp header span { font-size: 12.5px; color: ${T.muted}; }
+.ffcp header button { width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 11px; background: transparent; color: ${T.muted}; cursor: pointer; }
+.ffcp header button:hover { background: #EDF1FF; color: ${T.blue}; }
+.ffcp-list { flex: 1; min-height: 0; overflow-y: auto; }
+.ffcp-in { display: flex; flex-direction: column; gap: 11px; padding: 16px; }
+.ffcp-try { display: flex; flex-direction: column; gap: 8px; }
+.ffcp-try p { margin: 0 0 4px; font-size: 14px; line-height: 1.5; color: ${T.muted}; }
+.ffcp-try button { min-height: 46px; padding: 10px 15px; text-align: left; border-radius: 14px; border: 1px solid #DDE4FF; background: #FFFFFF; color: ${T.ink}; font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+.ffcp-try button:hover { border-color: ${T.blue}; color: ${T.blueDeep}; }
+.ffcp-me { align-self: flex-end; max-width: 86%; padding: 10px 15px; border-radius: 18px 18px 5px 18px; background: ${T.blue}; color: #FFFFFF; font-size: 14.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.ffcp-it { align-self: flex-start; max-width: 94%; padding: 11px 15px; border-radius: 18px 18px 18px 5px; background: #EEF2FF; font-size: 14.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ffcp-take { display: block; width: 100%; min-height: 42px; margin-top: 10px; border: 0; border-radius: 12px; background: ${T.blue}; color: #FFFFFF; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.ffcp-dots { display: flex; gap: 5px; padding: 15px; }
+.ffcp-dots i { width: 7px; height: 7px; border-radius: 50%; background: ${T.blue}; animation: ffcp-dot 1s ease-in-out infinite; }
+.ffcp-dots i:nth-child(2) { animation-delay: 0.15s; } .ffcp-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes ffcp-dot { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+.ffcp form { display: flex; gap: 8px; margin: 0 14px 14px; padding: 6px 6px 6px 16px; border-radius: 17px; border: 1px solid #C9D3FB; background: #FFFFFF; }
+.ffcp form:focus-within { border-color: ${T.blue}; box-shadow: 0 0 0 3px rgba(61,90,241,0.14); }
+.ffcp form input { flex: 1; min-width: 0; border: 0; outline: none; box-shadow: none; background: transparent; font: inherit; font-size: 16px; color: ${T.ink}; }
+.ffcp form button { width: 42px; height: 42px; flex-shrink: 0; display: grid; place-items: center; border: 0; border-radius: 12px; background: ${T.blue}; color: #FFFFFF; cursor: pointer; }
+.ffcp form button:disabled { background: #E1E6F8; color: #7C87A6; cursor: default; }
+.ffcp-open { position: fixed; right: 24px; bottom: 24px; z-index: 999; min-width: 56px; height: 56px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 0 20px 0 11px; border: 1px solid #DDE4FF; border-radius: 19px; background: #FFFFFF; color: ${T.ink}; font: inherit; font-size: 15.5px; font-weight: 700; cursor: pointer; box-shadow: 0 18px 40px -18px rgba(31,64,210,0.7); }
+.ffcp-open[aria-expanded="true"] { padding: 0; color: ${T.muted}; }
+@media (max-width: 600px) { .ffcp { right: 12px; bottom: 84px; max-height: calc(100dvh - 100px); } .ffcp.wide { inset: 0; width: auto; border-radius: 0; } .ffcp-open { right: 14px; bottom: 16px; height: 52px; } }
+@media (prefers-reduced-motion: reduce) { .ffcp-dots i { animation: none; } }
+`;

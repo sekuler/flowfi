@@ -31,3 +31,9 @@ export function takeCopilotPrefill<K extends CopilotPrefill["kind"]>(kind: K): E
 export function clearCopilotPrefill() {
   try { sessionStorage.removeItem(KEY); } catch { /* ignore */ }
 }
+
+// "Open Send" from the Copilot: Send is a window on Home, so Home opens it when it appears.
+const SEND_KEY = "flowfi-open-send";
+export const wantSend = () => { try { sessionStorage.setItem(SEND_KEY, "1"); } catch { /* Home opens without it */ } };
+export const sendWanted = () => { try { return sessionStorage.getItem(SEND_KEY) === "1"; } catch { return false; } };
+export const sendOpened = () => { try { sessionStorage.removeItem(SEND_KEY); } catch { /* ignore */ } };

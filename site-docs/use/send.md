@@ -7,10 +7,10 @@ Open **Send** on Home, above the map. It has three options.
 Send any token on Arc to another address.
 
 1. Pick the token. USDC, EURC and cirBTC are listed first; you can search by name or paste any token address on Arc.
-2. Enter the recipient's address and the amount.
+2. Enter the recipient's address or .eth name and the amount. For a name, Send shows the address it stands for.
 3. Confirm in your wallet.
 
-FlowFi stops common mistakes before you sign: an invalid address, your own address, or a token contract address entered as the recipient (tokens sent to a token contract are lost).
+FlowFi stops common mistakes before you sign: an invalid address, a name with nothing behind it, your own address, or a token contract address entered as the recipient (tokens sent to a token contract are lost).
 
 ## Request a payment
 

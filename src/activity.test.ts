@@ -16,6 +16,17 @@ afterEach(() => { stop(); vi.useRealTimers(); });
 const bridge = (id = H, more: object = {}) => noteActivity(A, { id, kind: "transfer", title: "10 USDC", symbol: "USDC", from: "Base", to: "Arc", via: "Circle CCTP", src: `https://basescan.org/tx/${id}`, follow: { by: "circle", domain: 6, tx: id }, ...more });
 const one = (id = H): Activity => readActivities(A).find((a) => a.id === id)!;
 
+describe("a vault deposit", () => {
+  it("is news only when it came from another network, and always says where it went", () => {
+    noteArcTx(A, H, { kind: "earn", title: "Deposit 20 USDC into Galaxy USDC", symbol: "USDC" });
+    arriveActivity(A, H);
+    expect(said).toEqual([]);
+    noteActivity(A, { id: H2, kind: "earn", title: "20 USDC", symbol: "USDC", from: "Base", to: "Galaxy USDC" });
+    arriveActivity(A, H2);
+    expect(said).toEqual(["20 USDC arrived in Galaxy USDC"]);
+  });
+});
+
 describe("a transfer", () => {
   it("goes from sent to arrived, is announced once, and doesn't go back", () => {
     bridge();

@@ -11,7 +11,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 // counter keeps its data in memory until the dev server stops. Production uses the real
 // serverless functions; `vite build` ignores this plugin.
 const requireCjs = createRequire(import.meta.url);
-const LOCAL_API: Record<string, string> = { "/api/stats": "./api/stats.js", "/api/market-analysis": "./api/market-analysis.js", "/api/zerion": "./api/lifi-proxy.js", "/api/flows": "./api/lifi-proxy.js", "/api/print": "./api/print.js" };
+const LOCAL_API: Record<string, string> = { "/api/stats": "./api/stats.js", "/api/market-analysis": "./api/market-analysis.js", "/api/zerion": "./api/lifi-proxy.js", "/api/flows": "./api/lifi-proxy.js", "/api/print": "./api/print.js", "/api/claude": "./api/claude.js" };
 // Solana is served by the real function, with the same list of calls as in production. Arc goes through the proxy below.
 const localApi = (url: URL) => (url.pathname === "/api/rpc-proxy" && url.searchParams.get("network") === "solana" ? "./api/rpc-proxy.js" : LOCAL_API[url.pathname]);
 function localStatsApi(): Plugin {
@@ -105,6 +105,8 @@ export default defineConfig(({ mode }) => {
   if (env.ZERION_API_KEY) process.env.ZERION_API_KEY = env.ZERION_API_KEY;
   // Same for /api/print. Without a key it says so, and the Flow Print page still shows its example.
   if (env.ALCHEMY_API_KEY) process.env.ALCHEMY_API_KEY = env.ALCHEMY_API_KEY;
+  // Same for the AI answers of the Copilot. Its swaps work without a key.
+  if (env.ANTHROPIC_API_KEY) process.env.ANTHROPIC_API_KEY = env.ANTHROPIC_API_KEY;
   return {
   plugins: [react(), localStatsApi(), pagePerRoute()],
   // Local development: proxy RPC calls to Arc mainnet so the app runs with `npm run dev` alone.

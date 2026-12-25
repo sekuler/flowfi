@@ -16,6 +16,9 @@ import {
 } from "./morpho";
 import AaveForexBorrow, { fetchForexSummary } from "./AaveForexBorrow";
 import CrossChainEarnDeposit from "./CrossChainEarnDeposit";
+import MorphoAck from "./MorphoAck";
+import { loadMorphoBadge, readAck, saveAck } from "./morphoNotice";
+import { linksOf, type Chat } from "./copilotDeal";
 import GatewayEarnDeposit, { readGatewayEarn } from "./GatewayEarnDeposit";
 import { crossChainEarnReady } from "../crossChainEarn";
 import { useMoveNews, type OnMove } from "./flowmap/watchSends";
@@ -31,25 +34,6 @@ const LINE = "#DCE2F7";
 const GAS_BUFFER = 50_000n; // 0.05 USDC left for gas on MAX (gas on Arc is paid in USDC)
 
 const pc = createPublicClient({ chain: arcMainnet, transport: http() });
-
-// Morpho's integrator requirements (docs.morpho.org/developers/earn/vault-ux/ux-requirement):
-// a "Powered by Morpho" badge on the screens where users interact with Morpho, and an explicit
-// acknowledgment of the Terms of Use + Morpho Disclaimer before the first interaction.
-const TERMS_URL = "https://github.com/sekuler/flowfi/blob/main/TERMS.md";
-const MORPHO_DISCLAIMER_URL = "https://morpho.org/disclaimers/";
-const MORPHO_BADGE_SRC = "https://morpho.org/snippet.v1.js";
-const MORPHO_BADGE_SRI = "sha384-o5vctdoI4K119T6AU2kFx3S1utrEqZdzkZwcW39c6p97FLU1fqqG0heM5xLbiYip";
-const ackKey = (a: string) => `flowfi-morpho-ack-v1-${a.toLowerCase()}`;
-function readAck(a: string) { try { return localStorage.getItem(ackKey(a)) === "1"; } catch { return false; } }
-function loadMorphoBadge() {
-  if (document.querySelector(`script[src="${MORPHO_BADGE_SRC}"]`)) return;
-  const el = document.createElement("script");
-  el.src = MORPHO_BADGE_SRC;
-  el.integrity = MORPHO_BADGE_SRI;
-  el.crossOrigin = "anonymous";
-  el.async = true;
-  document.head.appendChild(el);
-}
 
 // APY chart ranges. Morpho takes a day count; Aave takes one of its TimeWindow values.
 type ChartRange = "1D" | "1W" | "1M" | "3M";
@@ -95,8 +79,8 @@ async function switchToArc(provider: EIP1193Provider) {
 /** Opened from the map on Home: only Earn, for one asset, with the amount and the network it comes from (null = Arc) filled in, on the page of the vault the user chose there. */
 export interface EarnStart { action: "deposit" | "withdraw"; asset: "USDC" | "EURC"; chain: string | null; amount: string; vault: string }
 
-export default function MorphoMainnet({ browserAddress, provider, onConnect, start: opened, onMove, onOpenGateway }: { browserAddress?: string; provider?: EIP1193Provider; onConnect?: () => void; start?: EarnStart; onMove?: OnMove; onOpenGateway?: () => void }) {
-  useTxFeature("earn-borrow");
+export default function MorphoMainnet({ browserAddress, provider, onConnect, start: opened, onMove, onOpenGateway, chat: Card }: { browserAddress?: string; provider?: EIP1193Provider; onConnect?: () => void; start?: EarnStart; onMove?: OnMove; onOpenGateway?: () => void; chat?: Chat }) {
+  useTxFeature(Card ? null : "earn-borrow");
   const owner = browserAddress && provider ? (browserAddress as `0x${string}`) : undefined;
 
   const [mode, setMode] = useState<"earn" | "borrow">("earn");
@@ -130,7 +114,6 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
   const [acked, setAcked] = useState(false);
   const [showAck, setShowAck] = useState(false);
   const unconfirmed = useUnconfirmedTx(owner ? `earn-${owner}` : null);
-  const [ackChecked, setAckChecked] = useState(false);
   // Earn: the vault list is the page; tapping a vault opens its own page (details + deposit box).
   const [panelOpen, setPanelOpen] = useState(!!opened);
   const [details, setDetails] = useState<Record<string, VaultDetails>>({});
@@ -399,14 +382,18 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
   function start() {
     // The Morpho acknowledgment is only for Morpho actions (its vaults and the Borrow side).
     if (acked || (isEarn && vault.kind === "aave")) { run(); return; }
-    setAckChecked(false); setShowAck(true);
+    setShowAck(true);
   }
+  const waiting = useRef<(() => void) | null>(null);
+  const ackFirst = (go: () => void) => { if (acked) { go(); return; } waiting.current = go; setShowAck(true); };
   function acceptAck() {
     if (!owner) return;
     // The amount field stays reachable behind this window, so the limits are checked again here.
-    if (!can) { setShowAck(false); return; }
-    try { localStorage.setItem(ackKey(owner), "1"); } catch { /* ask again next time */ }
-    setAcked(true); setShowAck(false); run();
+    const other = waiting.current; // a deposit from another chain or from Gateway, which has its own checks
+    waiting.current = null;
+    if (!other && !can) { setShowAck(false); return; }
+    saveAck(owner);
+    setAcked(true); setShowAck(false); (other ?? run)();
   }
 
   function reset() { setAmount(""); setStep("idle"); setMsg(null); setHash(null); }
@@ -988,9 +975,9 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
           {withdrawLimited && earnAction === "withdraw" && <p style={{ margin: 0, fontSize: 12, color: "#B45309" }}>The vault's funds are mostly lent out right now, so only part of your deposit can be withdrawn at once.</p>}
           {xChain && segmented([{ k: "arc", t: "From Arc" }, { k: "chain", t: "From another chain" }, ...(opened ? [] : [{ k: "gateway" as const, t: "From Gateway" }])], depositFrom, setDepositFrom, "Deposit from")}
           {xChain && depositFrom === "gateway" ? (
-            <GatewayEarnDeposit key={`${owner}-${vault.address}`} owner={owner} provider={provider!} vault={vault.address as `0x${string}`} vaultName={vault.name} onDone={() => setTick((t) => t + 1)} onOpenGateway={onOpenGateway} />
+            <GatewayEarnDeposit key={`${owner}-${vault.address}`} owner={owner} provider={provider!} vault={vault.address as `0x${string}`} vaultName={vault.name} onDone={() => setTick((t) => t + 1)} before={ackFirst} onOpenGateway={onOpenGateway} />
           ) : xChain && depositFrom === "chain" ? (
-            <CrossChainEarnDeposit key={`${owner}-${vault.address}`} owner={owner} provider={provider!} vault={vault.address as `0x${string}`} vaultName={vault.name} onDone={() => setTick((t) => t + 1)} prefill={opened?.chain ? { chain: opened.chain, amount: opened.amount } : undefined} onMove={onMove} />
+            <CrossChainEarnDeposit key={`${owner}-${vault.address}`} owner={owner} provider={provider!} vault={vault.address as `0x${string}`} vaultName={vault.name} onDone={() => setTick((t) => t + 1)} before={ackFirst} prefill={opened?.chain ? { chain: opened.chain, amount: opened.amount } : undefined} onMove={onMove} />
           ) : (<>
           {amountBox()}
           {earnAction === "deposit" && (
@@ -1384,6 +1371,23 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
     );
   };
 
+  const mine = !!unconfirmed.hash && unconfirmed.hash === hash; // or it is from an earlier visit
+  const unsure = unconfirmed.hash && <UnconfirmedTxNotice client={pc} hash={unconfirmed.hash} explorer="https://arc.etherscan.io" onDismiss={() => unconfirmed.set(null)}
+    onResolved={(status) => {
+      unconfirmed.set(null); setTick((t) => t + 1);
+      if (Card && !mine) return; // the card in the chat is about something else
+      setStep(status === "reverted" ? "error" : "done"); setMsg(status === "reverted" ? "The transaction reverted. Nothing changed." : "Your transaction went through."); if (status !== "reverted") setAmount("");
+    }} />;
+
+  if (Card) return <Card deal={{
+    stage: step === "sending" ? "wallet" : step === "done" ? "done" : unconfirmed.hash ? (mine ? "unsure" : "no") : step === "error" ? "failed" : loadErr ? "no" : !mkt || !vaults[vaultKey] ? "reading" : can ? "ready" : "no",
+    pay: amount, get: amount, facts: earnAction === "deposit" && typeof apy[vaultKey] === "number" ? [`APY now ${pct(apy[vaultKey])}, it changes`] : [],
+    say: loadErr ?? (vaultBlocked ? "This vault didn't pass FlowFi's safety check, so deposits are paused." : amt === 0n ? "There's nothing here to move." : amt > max ? `At most ${shortAmount(formatUnits(max, tokenDecimals))} ${tokenSymbol} right now.`
+      : withdrawLimited && earnAction === "withdraw" ? "The vault's funds are mostly lent out right now, so only part of your deposit can come out at once." : null),
+    note: step === "idle" || step === "done" ? null : msg, extra: unsure, links: linksOf(["View transaction", hash && !unconfirmed.hash && `https://arc.etherscan.io/tx/${hash}`]),
+    go: step === "error" ? () => { setStep("idle"); setMsg(null); setHash(null); setTick((t) => t + 1); } : () => void run(), label: step === "error" ? "Try again" : undefined,
+  }} />;
+
   return (
     // Earn: one wide column (the vault list). Borrow: form (up to 520px) and "Your loans" card (340px) side by side,
     // the card wrapping below when the page is too narrow for both.
@@ -1404,28 +1408,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
         </p>
       )}
 
-      {showAck && (
-        <div role="dialog" aria-modal="true" aria-labelledby="morpho-ack-title" onClick={() => setShowAck(false)}
-          style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(22,21,28,0.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ ...card, background: "#FFFFFF", maxWidth: 440, width: "100%", gap: 14 }}>
-            <span id="morpho-ack-title" style={{ fontSize: 17, fontWeight: 700, color: INK }}>Before you use Morpho</span>
-            <p style={{ margin: 0, fontSize: 13.5, color: INK, lineHeight: 1.55 }}>
-              Accessing the Morpho Protocol through this app is governed by FlowFi's{" "}
-              <a href={TERMS_URL} target="_blank" rel="noopener noreferrer" style={{ color: BLUE, fontWeight: 600 }}>Terms of Use</a> and{" "}
-              <a href={MORPHO_DISCLAIMER_URL} target="_blank" rel="noopener noreferrer" style={{ color: BLUE, fontWeight: 600 }}>Morpho's Disclaimer</a>.
-              By using it, you acknowledge that you have read and understood these terms and the risks involved.
-            </p>
-            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 13, color: INK, cursor: "pointer" }}>
-              <input type="checkbox" checked={ackChecked} onChange={(e) => setAckChecked(e.target.checked)} style={{ marginTop: 2, width: 16, height: 16, accentColor: BLUE }} />
-              I have read and understood these terms and the risks involved.
-            </label>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" onClick={() => setShowAck(false)} style={{ flex: 1, height: 44, borderRadius: 12, border: `1px solid ${LINE}`, background: "#FFFFFF", color: INK, fontSize: 14, fontWeight: 600, cursor: "pointer" }}>Cancel</button>
-              <button type="button" onClick={acceptAck} disabled={!ackChecked} style={{ ...primary(ackChecked), flex: 1, height: 44 }}>Accept and continue</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {showAck && <MorphoAck onCancel={() => { waiting.current = null; setShowAck(false); }} onAccept={acceptAck} />}
     </div>
     </div>
   );
@@ -1449,8 +1432,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
           {hash && <a href={`https://arc.etherscan.io/tx/${hash}`} target="_blank" rel="noopener noreferrer" style={{ color: BLUE, fontWeight: 600 }}>View tx ↗</a>}
         </div>
       )}
-      {unconfirmed.hash && <UnconfirmedTxNotice client={pc} hash={unconfirmed.hash} explorer="https://arc.etherscan.io" onDismiss={() => unconfirmed.set(null)}
-        onResolved={(status) => { unconfirmed.set(null); setStep(status === "reverted" ? "error" : "done"); setMsg(status === "reverted" ? "The transaction reverted. Nothing changed." : "Your transaction went through."); if (status !== "reverted") setAmount(""); setTick((t) => t + 1); }} />}
+      {unsure}
       <button type="button" onClick={start} disabled={!can} style={primary(can)}>{btn}</button>
     </>);
   }

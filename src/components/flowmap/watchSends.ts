@@ -15,7 +15,8 @@ export function movesSomething(a: Req): boolean {
   return !(typeof data === "string" && PERMISSION.test(data));
 }
 
-export function watchSends(provider: EIP1193Provider, onSent: () => void): EIP1193Provider {
+/** `onSigned`: a typed message was signed, which is all a transfer out of Gateway needs. */
+export function watchSends(provider: EIP1193Provider, onSent: () => void, onSigned?: () => void): EIP1193Provider {
   const target = provider as unknown as Record<string | symbol, unknown> & { request: (a: Req) => Promise<unknown> };
   // A frozen `request` can't be wrapped by a Proxy; the map then simply shows no light.
   const own = Object.getOwnPropertyDescriptor(target, "request");
@@ -23,6 +24,7 @@ export function watchSends(provider: EIP1193Provider, onSent: () => void): EIP11
   const request = async (args: Req) => {
     const result = await target.request(args);
     if (typeof result === "string" && movesSomething(args)) { try { onSent(); } catch { /* only a picture */ } }
+    if (onSigned && typeof result === "string" && /^eth_signTypedData/.test(args.method)) { try { onSigned(); } catch { /* only a text */ } }
     return result;
   };
   return new Proxy(target, {

@@ -15,6 +15,8 @@ import { BITCOIN, SOLANA, type RelayDeposit } from "./relaySafety";
 import { trackRelay } from "../txTracking";
 import { arriveActivity, dropActivity, moveActivity, noteActivity, shortAmount } from "../activity";
 import { flowfiRouteQuote, runFlowfiRoute, type FlowfiRouteQuote } from "./flowfiRoute";
+import { gasReserve } from "./gasReserve";
+import { linksOf, type Chat } from "./copilotDeal";
 import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 
 // FlowFi's own "Any token" bridge screen (Bridge page, "Any token" tab).
@@ -37,18 +39,6 @@ export type BChain = ChainMeta & { logoURI?: string; nativeToken?: { address?: s
 // so nobody sends real funds toward a testnet by mistake.
 const isTestnet = (c: BChain) => c.mainnet === false || /testnet|sepolia|goerli|holesky|devnet/i.test(c.name);
 
-// Gas kept back when sending a chain's own coin (ETH, SOL, BTC...) with MAX/%: LI.FI's own recommendation
-// for that chain, exactly what the LI.FI widget reserves. Cached for a minute.
-const gasCache = new Map<number, { at: number; amount: bigint }>();
-async function gasReserve(chainId: number): Promise<bigint> {
-  const hit = gasCache.get(chainId);
-  if (hit && Date.now() - hit.at < 60_000) return hit.amount;
-  const d = await fetch(`/api/lifi-proxy/gas/suggestion/${chainId}`).then((r) => r.json()).catch(() => null);
-  const raw = d?.recommended?.amount;
-  const amount = typeof raw === "string" && /^\d+$/.test(raw) ? BigInt(raw) : 0n;
-  gasCache.set(chainId, { at: Date.now(), amount });
-  return amount;
-}
 type VmType = "EVM" | "SVM" | "UTXO";
 const VM_NAME: Record<VmType, string> = { EVM: "EVM", SVM: "Solana", UTXO: "Bitcoin" };
 export type BToken = { address: string; symbol: string; name?: string; decimals: number; logoURI?: string; priceUSD?: string; volumeUSD24H?: number | null; verificationStatus?: string; chainId: number };
@@ -300,7 +290,7 @@ const BRIDGE_DEFAULTS: PairDefaults = { fromChainId: 8453, fromToken: "0x833589f
 
 // `onMove` and `onNoToken` (a token of the prefill isn't in the lists) are for the map on Home, see NativeCctpBridge.tsx.
 // `title` names the screen and its verbs ("Bridge" or "Swap"); `defaults` is the starting pair.
-export default function AnyRouteBridge({ address, provider, prefill, toPick, onConnect, title = "Bridge", defaults = BRIDGE_DEFAULTS, onMove, onNoToken }: { address?: string; provider?: EIP1193Provider; prefill?: BridgePrefill | null; toPick?: BridgeToPick | null; onConnect?: () => void; title?: "Bridge" | "Swap"; defaults?: PairDefaults; onMove?: OnMove; onNoToken?: () => void }) {
+export default function AnyRouteBridge({ address, provider, prefill, toPick, onConnect, title = "Bridge", defaults = BRIDGE_DEFAULTS, onMove, onNoToken, chat: Card }: { address?: string; provider?: EIP1193Provider; prefill?: BridgePrefill | null; toPick?: BridgeToPick | null; onConnect?: () => void; title?: "Bridge" | "Swap"; defaults?: PairDefaults; onMove?: OnMove; onNoToken?: () => void; chat?: Chat }) {
   const verbing = title === "Swap" ? "Swapping" : "Bridging";
   const [chains, setChains] = useState<BChain[]>([]);
   const [fromChain, setFromChain] = useState(defaults.fromChainId);
@@ -519,7 +509,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
     const what = `${shortAmount(formatUnits(amountIn, fromToken.decimals))} ${fromToken.symbol}`;
     const oneChain = fromToken.chainId === toToken.chainId;
     const follow = (u: ExecUpdate) => {
-      if (u.sent && u.hash && relayId && u.follow?.by === "relay") trackRelay(u.hash, fromToken.chainId, fromAddr, relayId);
+      if (u.sent && u.hash && relayId && u.follow?.by === "relay") trackRelay(u.hash, fromToken.chainId, fromAddr, relayId, Card && "any-bridge");
       if (!u.sent || !u.hash || !address) return;
       line ??= u.hash; followed ||= !!u.follow; sends.add(u.hash);
       noteActivity(address, {
@@ -569,7 +559,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
         else arrived = await runRelay(q, ask, provider!, address!, chains, push);
         setResult({ token: tok, chain: dstChain, amount: out, final: arrived, srcLink, to });
       } else {
-        const done = await runLifi(sel.raw as Route, provider && address ? { provider, address } : null, chains, push);
+        const done = await runLifi(sel.raw as Route, provider && address ? { provider, address } : null, chains, push, Card && "any-bridge");
         // What LI.FI reports as actually received, and the source / destination transaction links.
         let src: string | undefined, dst: string | undefined, got: bigint | undefined;
         for (const st of done.steps) {
@@ -828,6 +818,24 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
       {routes.length > 1 && <p style={{ margin: "0 4px", fontSize: 12, color: MUTED }}>{sortBy === "price" ? "Sorted by what you receive. Routes over 5 minutes are listed last." : "Sorted by arrival time."} Prices refresh every 30 seconds.</p>}
     </div>
   );
+
+  if (Card) {
+    const went = log.some((u) => u.sent), out = step === "idle" ? sel?.out : result?.amount, cost = sel?.gasUsd !== undefined ? sel.gasUsd + (sel.feesUsd ?? 0) : null;
+    // The same coin on both sides needs no price: 5 USDC in, 4.98 out.
+    const loss = sameAsset && rate !== null ? (1 - rate) * 100 : usdDiff === null ? null : -usdDiff;
+    return <Card deal={{
+      stage: step === "busy" ? (went ? "sent" : "wallet") : step === "done" ? "done"
+        : step === "error" ? (went && !/nothing was sent|revert/i.test(status?.text ?? "") ? "unsure" : "failed")
+        : canSend ? "ready" : reqKey && !loadingRoutes && routeNote && !routes.length ? "no" : tooMuch ? "no" : "reading",
+      pay: amount, get: out !== undefined && toToken ? formatUnits(out, toToken.decimals) : null,
+      least: step === "idle" && sel?.minOut && toToken ? formatUnits(sel.minOut, toToken.decimals) : undefined, loss,
+      facts: sel ? [cost === null ? "" : cost < 0.01 ? "Fees under $0.01" : `Fees about ${usd(cost)}`, sel.secs === undefined ? "" : sel.secs < 1 ? "Instant" : `About ${fmtTime(sel.secs)}`, `Via ${sel.name}`].filter(Boolean) : [],
+      say: tooMuch ? `You have ${balance !== null && fromToken ? fmt(balance, fromToken.decimals) : "0"} ${fromToken?.symbol ?? ""} there.` : routeNote && !routes.length ? "There's no route for this amount right now." : null,
+      note: step === "idle" || (step === "done" && result?.final) ? null : status?.text,
+      links: linksOf(["View transaction", result?.srcLink ?? [...log].reverse().find((u) => u.explorer)?.explorer], ["Arrival", result?.dstLink]),
+      go: step === "error" ? () => { backToForm(); setRefreshN((n) => n + 1); } : () => void send(), label: step === "error" ? "Try again" : undefined,
+    }} />;
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "center" : "flex-start", justifyContent: "center", gap: 16, margin: "18px auto 0", width: "100%", fontVariantNumeric: "tabular-nums" }}>

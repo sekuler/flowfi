@@ -130,7 +130,8 @@ module.exports = async function handler(req, res) {
 
   const apiKey = process.env.DROPSTAB_API_KEY;
   if (!apiKey) {
-    return res.status(500).json({ error: "Server misconfigured: DROPSTAB_API_KEY not set" });
+    console.error("api/dropstab.js: DROPSTAB_API_KEY is not set");
+    return res.status(503).json({ error: "Token unlock data is unavailable right now." });
   }
 
   const coinSlug = typeof req.query.coinSlug === "string" ? req.query.coinSlug.trim().toLowerCase() : "";

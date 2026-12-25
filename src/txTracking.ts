@@ -15,11 +15,29 @@ type Source = "wallet" | "lifi" | "relay";
 // It only labels the tx in the private stats (volume per feature); the amount is still verified
 // by the server, never taken from here.
 let currentFeature = "other";
-export function useTxFeature(feature: string) {
+/** null: the screen isn't on a page of its own (it runs behind a card of the Copilot), so the page keeps its label. */
+export function useTxFeature(feature: string | null) {
   useEffect(() => {
+    if (!feature) return;
     currentFeature = feature;
     return () => { currentFeature = "other"; };
   }, [feature]);
+}
+
+const labels = new WeakMap<object, string>(); // a request of the Copilot's cards and its label
+/** The wallet for something signed outside its own page, such as a swap from the Copilot while Gateway is open. */
+export function withFeature(provider: EIP1193Provider, feature: string): EIP1193Provider {
+  const target = provider as unknown as Record<string | symbol, unknown> & { request: (a: Req) => Promise<unknown> };
+  const own = Object.getOwnPropertyDescriptor(target, "request");
+  if (own && !own.configurable && !own.writable) return provider;
+  const request = (args: Req) => { labels.set(args, feature); return target.request(args); };
+  return new Proxy(target, {
+    get(t, prop) {
+      if (prop === "request") return request;
+      const v = Reflect.get(t, prop, t);
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+    },
+  }) as unknown as EIP1193Provider;
 }
 
 const post = (body: object) => fetch("/api/stats", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: true });
@@ -30,7 +48,7 @@ export function txFingerprint(t: { chainId: number; from: string; to?: string | 
 }
 
 /** A direct Relay transfer from any chain. The server knows the quote it belongs to and asks Relay how it ended. */
-export const trackRelay = (hash: string, chainId: number, from: string, requestId: string) => trackTx(hash, chainId, from, "relay", currentFeature, requestId);
+export const trackRelay = (hash: string, chainId: number, from: string, requestId: string, feature = currentFeature) => trackTx(hash, chainId, from, "relay", feature, requestId);
 
 export function trackTx(hash: string, chainId: number, from: string, source: Source = "wallet", feature: string = currentFeature, requestId?: string) {
   // LI.FI and Relay routes can start on Solana, Sui or Bitcoin, whose hashes aren't 0x + 64 hex.
@@ -77,7 +95,7 @@ export function withTxTracking(provider: EIP1193Provider): EIP1193Provider {
     if (args?.method === "eth_sendTransaction") void announce(args);
     const result = await target.request(args);
     if (args?.method === "eth_sendTransaction" && typeof result === "string") {
-      const feature = currentFeature; // the screen it was signed from, before the user moves on
+      const feature = labels.get(args) ?? currentFeature; // the screen it was signed from, before the user moves on
       // Detached so the caller gets the hash back immediately.
       void (async () => {
         try {
@@ -105,13 +123,13 @@ export function withTxTracking(provider: EIP1193Provider): EIP1193Provider {
 // from the widget's "route completed" event instead. The server also pulls FlowFi's transfers
 // straight from LI.FI, so a route still counts if the tab is closed before it completes.
 type LifiRoute = { fromAddress?: string; steps?: { execution?: { actions?: { type?: string; txHash?: string; chainId?: number }[] } }[] };
-export function trackLifiRoute(data: unknown) {
+export function trackLifiRoute(data: unknown, feature = currentFeature) {
   const route = data as LifiRoute;
   const from = route?.fromAddress;
   if (!from) return; // any chain: the server checks the route against LI.FI's own records
   for (const step of route.steps ?? []) {
     for (const a of step.execution?.actions ?? []) {
-      if ((a.type === "SWAP" || a.type === "CROSS_CHAIN") && a.txHash && a.chainId) trackTx(a.txHash, a.chainId, from, "lifi");
+      if ((a.type === "SWAP" || a.type === "CROSS_CHAIN") && a.txHash && a.chainId) trackTx(a.txHash, a.chainId, from, "lifi", feature);
     }
   }
 }

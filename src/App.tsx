@@ -852,7 +852,7 @@ function AppInner() {
             </div>}
 <DocsHint tab={tab} />
 <Suspense fallback={<div role="status" aria-label="Loading" style={{ padding: "3rem 0", display: "flex", justifyContent: "center" }}><FlowFiMark size={44} loading /></div>}>
-{tab === "home" && wallet && <CopilotHomeMainnet address={wallet.address} balances={mainnetBalances} onRetry={() => loadMainnetBalances(wallet.address)} onNavigate={(t) => (t === "print" ? goToTab(t) : setTab(t))} provider={wallet.provider} />}
+{tab === "home" && wallet && <CopilotHomeMainnet key={wallet.address} address={wallet.address} balances={mainnetBalances} onRetry={() => loadMainnetBalances(wallet.address)} onNavigate={(t) => (t === "print" ? goToTab(t) : setTab(t))} provider={wallet.provider} />}
 
             {tab === "mainnetbridge" && <MainnetBridge address={wallet?.address} provider={wallet?.provider} onConnect={() => askToConnect()} />}
             {tab === "mainnetswap" && <MainnetSwap address={wallet?.address} provider={wallet?.provider} onConnect={() => askToConnect()} />}
@@ -878,7 +878,7 @@ function AppInner() {
       </main>
 
       <Suspense fallback={null}>
-      {wallet && tab !== "home" && <AiCopilotMainnet onNavigate={(t) => setTab(t)} />}
+      {wallet && tab !== "home" && <AiCopilotMainnet key={wallet.address} address={wallet.address} provider={wallet.provider} onNavigate={(t) => setTab(t)} />}
       </Suspense>
       {showOnboarding && <OnboardingModal onClose={() => setShowOnboarding(false)} />}
       {showConnectModal && <ConnectModal onClose={closeConnect} onConnected={handleConnected} />}

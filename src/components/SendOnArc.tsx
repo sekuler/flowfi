@@ -8,6 +8,8 @@ import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { TokenIcon } from "./TokenIcon";
 import type { PayLink } from "../payLink";
 import { noteActivity, shortAddress, shortAmount } from "../activity";
+import { isWalletName, useWalletName } from "../walletName";
+import { linksOf, type Chat } from "./copilotDeal";
 import { receiptOrUnknown, TxOutcomeUnknown, useUnconfirmedTx, UnconfirmedTxNotice, friendlyTxError } from "./UnconfirmedTx";
 
 // Direct transfer of any ERC-20, or the network's own coin (ETH, AVAX) outside Arc, to another address on the same network. Signed by the user's own
@@ -28,7 +30,7 @@ const USDC_GAS_BUFFER = 0.01; // USDC is also Arc's gas token
 const NATIVE_GAS_BUFFER: Record<string, number> = { ETH: 0.0003, AVAX: 0.01 };
 const isNativeTok = (t: { address: string } | null | undefined) => !!t && t.address.toLowerCase() === ZERO;
 
-type Tok = { address: `0x${string}`; symbol: string; decimals: number; logoURI?: string };
+export type Tok = { address: `0x${string}`; symbol: string; decimals: number; logoURI?: string };
 
 // usdc: the official USDC on that network (lowercase), listed first. gas: the coin that pays its fees.
 type Net = { key: string; name: string; chain: Chain; usdc: string; gas: string };
@@ -115,9 +117,12 @@ function Logo({ t, size }: { t: Tok; size: number }) {
 
 type Step = "idle" | "confirm" | "sending" | "done" | "error";
 
-export default function SendOnArc({ address, provider, prefill }: { address: string; provider?: EIP1193Provider; prefill?: PayLink | null }) {
-  useTxFeature("send");
-  const [netKey, setNetKey] = useState(prefill?.chain ?? "arc");
+/** For the Copilot (copilotDeal.ts): everything is chosen there. `name`: what the user calls the address, for the bell. */
+export interface SendStart { chain: string; token: Tok; /** Its balance, as the card read it. */ have: bigint; to: string; name?: string; amount: string }
+
+export default function SendOnArc({ address, provider, prefill, start, chat: Card }: { address: string; provider?: EIP1193Provider; prefill?: PayLink | null; start?: SendStart; chat?: Chat }) {
+  useTxFeature(Card ? null : "send");
+  const [netKey, setNetKey] = useState(start?.chain ?? prefill?.chain ?? "arc");
   // Payment request link: token to select once the list is loaded (read onchain if it isn't listed).
   const [wantToken, setWantToken] = useState<string | null>(prefill?.token ?? null);
   const [reqProblem, setReqProblem] = useState<string | null>(null);
@@ -127,14 +132,14 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
   const explorerName = net.chain.blockExplorers?.default?.name ?? "explorer";
   const [nativeBal, setNativeBal] = useState<bigint | null>(null);
   const [list, setList] = useState<Tok[]>([]);
-  const [balances, setBalances] = useState<Record<string, bigint>>({});
+  const [balances, setBalances] = useState<Record<string, bigint>>(start ? { [start.token.address.toLowerCase()]: start.have } : {});
   const [custom_, setCustom] = useState<Tok | null>(null);
-  const [token, setToken] = useState<Tok | null>(null);
+  const [token, setToken] = useState<Tok | null>(start?.token ?? null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [lookup, setLookup] = useState<"idle" | "loading" | "fail">("idle");
-  const [to, setTo] = useState(prefill?.to ?? "");
-  const [amount, setAmount] = useState(prefill?.amount ?? "");
+  const [to, setTo] = useState(start?.to ?? prefill?.to ?? "");
+  const [amount, setAmount] = useState(start?.amount ?? prefill?.amount ?? "");
   const [step, setStep] = useState<Step>("idle");
   const [error, setError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
@@ -143,6 +148,7 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
 
   // Token list + balances (one batched request), tokens the wallet holds first.
   useEffect(() => {
+    if (Card) return; // the token is already chosen
     let cancelled = false;
     (async () => {
       const l = await loadList(net);
@@ -157,7 +163,7 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
       setBalances((prev) => ({ ...prev, ...b }));
     })();
     return () => { cancelled = true; };
-  }, [address, refresh, net, pc]);
+  }, [address, refresh, net, pc, Card]);
 
   useEffect(() => {
     if (!wantToken || list.length === 0) return;
@@ -243,7 +249,10 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
 
   let amtRaw: bigint | null = null;
   try { amtRaw = token && amount.trim() ? parseUnits(amount.trim(), token.decimals) : null; } catch { amtRaw = null; }
-  const toTrim = to.trim();
+  // A name such as ali.eth becomes the address behind it. That address is shown, and it is the one that is sent to.
+  const typed = to.trim(), byName = isWalletName(typed), found = useWalletName(typed, net.chain);
+  const toTrim = byName ? found?.address ?? "" : typed;
+  const whom = byName ? typed : start?.name ?? shortAddress(toTrim);
   const toValid = isAddress(toTrim);
   const isSelf = toValid && toTrim.toLowerCase() === address.toLowerCase();
   const isNative = isNativeTok(token);
@@ -256,7 +265,8 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
   const gasLow = isUsdc && amtRaw !== null && balRaw !== undefined && !tooMuch && Number(formatUnits(balRaw - amtRaw, token!.decimals)) < USDC_GAS_BUFFER;
 
   let problem: string | null = null;
-  if (toTrim && !toValid) problem = "This isn't a valid address.";
+  if (found?.state === "failed") problem = found.problem ?? "This name wasn't found.";
+  else if (toTrim && !toValid) problem = "This isn't a valid address.";
   else if (isZeroTo) problem = "This address can't receive funds.";
   else if (isSelf) problem = "This is your own address.";
   else if (isTokenContract) problem = "This is the token's contract address, not a wallet. Tokens sent there are lost.";
@@ -275,7 +285,7 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
         : await wc.sendTransaction({ to: token.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [getAddress(toTrim), amtRaw] }) });
       setTxHash(h);
       noteActivity(address, {
-        id: h, kind: "send", title: `Send ${shortAmount(amount)} ${token.symbol} to ${shortAddress(toTrim)}`, symbol: token.symbol, from: net.name,
+        id: h, kind: "send", title: `Send ${shortAmount(amount)} ${token.symbol} to ${whom}`, symbol: token.symbol, from: net.name,
         src: `${explorer}/tx/${h}`, follow: { by: "chain", chainId: net.chain.id, tx: h }, open: { tab: "home" },
       });
       const r = await receiptOrUnknown(pc, h);
@@ -289,15 +299,26 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
     }
   }
 
+  const mine = !!unconfirmed.hash && unconfirmed.hash === txHash; // or it is from an earlier visit
   function onUnconfirmedResolved(status: string) {
     unconfirmed.set(null);
     setRefresh((n) => n + 1);
+    if (Card && !mine) return; // the card in the chat is about something else
     if (status === "reverted") { setError("The transfer reverted onchain. Nothing was sent."); setStep("error"); }
     else if (token && amount.trim() && to.trim()) setStep("done");
     else reset();
   }
 
   function reset() { setStep("idle"); setAmount(""); setTo(""); setTxHash(null); setError(null); }
+
+  if (Card) return <Card deal={{
+    stage: step === "sending" ? (txHash ? "sent" : "wallet") : step === "done" ? "done" : unconfirmed.hash ? (mine ? "unsure" : "no") : step === "error" ? "failed" : balRaw === undefined ? "reading" : ready && !nativeGasLow && !gasLow && !noGas ? "ready" : "no",
+    pay: amount, get: amount, facts: ["Only the network fee"],
+    say: problem ?? (gasLow || nativeGasLow ? `A little ${net.gas} has to stay for the network fee.` : noGas ? `You need a little ${net.gas} on ${net.name} for the network fee.` : null),
+    note: step === "error" ? error : null, links: linksOf([`View on ${explorerName}`, txHash && !unconfirmed.hash && `${explorer}/tx/${txHash}`]),
+    extra: unconfirmed.hash && <UnconfirmedTxNotice client={pc} hash={unconfirmed.hash} explorer={explorer} onResolved={onUnconfirmedResolved} onDismiss={() => unconfirmed.set(null)} />,
+    go: step === "error" ? () => { setStep("idle"); setError(null); setTxHash(null); setRefresh((n) => n + 1); } : () => void send(), label: step === "error" ? "Try again" : undefined,
+  }} />;
 
   const card: React.CSSProperties = { maxWidth: 480, margin: "0 auto", background: "#fff", border: `1px solid ${LINE}`, borderRadius: 28, padding: "1.25rem", boxShadow: "0 24px 60px -16px rgba(61,90,241,0.18)" };
   const box: React.CSSProperties = { background: "#F7F8FF", border: `1px solid ${LINE}`, borderRadius: 18, padding: "0.85rem 1rem" };
@@ -308,7 +329,7 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
       <div style={{ ...card, textAlign: "center", padding: "2rem 1.25rem" }}>
         <div style={{ width: 52, height: 52, borderRadius: "50%", background: "#DCFCE7", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 12px" }}><Check size={26} color="#16A34A" /></div>
         <div style={{ fontSize: 18, fontWeight: 800, color: INK }}>Sent</div>
-        <div style={{ fontSize: 13.5, color: MUTED, margin: "6px 0 16px" }}>{amtShown} {token.symbol} to {short(toTrim)} on {net.name}</div>
+        <div style={{ fontSize: 13.5, color: MUTED, margin: "6px 0 16px" }}>{amtShown} {token.symbol} to {byName ? typed : short(toTrim)} on {net.name}</div>
         {txHash && explorer && <a href={`${explorer}/tx/${txHash}`} target="_blank" rel="noreferrer" style={{ fontSize: 13, color: BLUE, fontWeight: 700 }}>View on {explorerName} ↗</a>}
         <button onClick={reset} style={{ display: "block", width: "100%", marginTop: 18, padding: "0.85rem", borderRadius: 16, border: "none", background: BLUE, color: "#fff", fontWeight: 800, fontSize: 14, cursor: "pointer" }}>Send again</button>
       </div>
@@ -369,8 +390,9 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
       {/* Recipient */}
       <div style={{ ...box, marginBottom: 10 }}>
         <div style={{ fontSize: 11.5, color: MUTED, fontWeight: 700, marginBottom: 6 }}>To</div>
-        <input className="ff-send-in" value={to} onChange={(e) => { setTo(e.target.value); if (step === "confirm") setStep("idle"); }} placeholder="0x… recipient address" spellCheck={false} disabled={step === "sending"}
+        <input className="ff-send-in" value={to} onChange={(e) => { setTo(e.target.value); if (step === "confirm") setStep("idle"); }} placeholder="name.eth or 0x… address" spellCheck={false} disabled={step === "sending"}
           style={{ width: "100%", fontSize: 14, color: INK, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }} />
+        {found && found.state !== "failed" && <div role="status" style={{ marginTop: 6, fontSize: 12.5, lineHeight: 1.5, color: MUTED, wordBreak: "break-all" }}>{found.state === "looking" ? `Looking up ${typed}…` : <>is <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", color: INK }}>{found.address}</span> on {net.name}</>}</div>}
       </div>
 
       {/* Amount */}
@@ -390,7 +412,7 @@ export default function SendOnArc({ address, provider, prefill }: { address: str
 
       {step === "confirm" && token && (
         <div style={{ border: `1px solid ${BLUE}`, background: "#EEF1FE", borderRadius: 16, padding: "0.85rem 1rem", marginBottom: 12, fontSize: 13.5, color: INK, lineHeight: 1.5 }}>
-          <b>{amtShown} {token.symbol}</b> on <b>{net.name}</b> will be sent to<br />
+          <b>{amtShown} {token.symbol}</b> on <b>{net.name}</b> will be sent to {byName && <b>{typed}</b>}<br />
           <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12.5, wordBreak: "break-all" }}>{getAddress(toTrim)}</span>
           <div style={{ fontSize: 12, color: MUTED, marginTop: 6 }}>Transfers can't be reversed. Check the address, and that the recipient accepts {token.symbol} on {net.name}, before you confirm.</div>
         </div>

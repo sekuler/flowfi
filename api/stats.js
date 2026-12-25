@@ -54,7 +54,7 @@ function keyMatches(given, key) {
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-  if (!store.available()) return res.status(503).json({ error: 'Stats storage is not configured.' });
+  if (!store.available()) return res.status(503).json({ error: 'Stats temporarily unavailable.' });
 
   if (req.method === 'POST') {
     if (!(await allow(trackLimit, clientIp(req)))) return res.status(429).json({ error: 'Too many requests.' });

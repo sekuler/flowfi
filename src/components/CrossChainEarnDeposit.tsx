@@ -3,6 +3,7 @@ import { formatUnits, type EIP1193Provider } from "viem";
 import { ExternalLink } from "lucide-react";
 import { SOURCE_CHAINS } from "./cctpSourceChains";
 import { shortAmount } from "../activity";
+import { linksOf, type Chat } from "./copilotDeal";
 import { useMoveNews, type OnMove } from "./flowmap/watchSends";
 import { intoVault } from "../crossChainEarn";
 import { feeText, trimAmount as trim, usdc6 as fmt6, usePostMint, type Sent } from "./usePostMint";
@@ -16,8 +17,10 @@ const LINE = "#DCE2F7";
 type Pending = Sent & { vault: string; vaultName: string };
 
 // `prefill` and `onMove`: see NativeCctpBridge.tsx.
-export default function CrossChainEarnDeposit({ owner, provider, vault, vaultName, onDone, prefill, onMove }: {
+export default function CrossChainEarnDeposit({ owner, provider, vault, vaultName, onDone, prefill, onMove, before = (go) => go(), chat: Card }: {
   owner: `0x${string}`; provider: EIP1193Provider; vault: `0x${string}`; vaultName: string; onDone: () => void; prefill?: { chain: string; amount: string }; onMove?: OnMove;
+  /** Morpho's notice, shown once before the first deposit. */
+  before?: (go: () => void) => void; chat?: Chat;
 }) {
   const [srcKey, setSrcKey] = useState(prefill?.chain ?? "base");
   const [amount, setAmount] = useState(prefill?.amount ?? "");
@@ -53,6 +56,19 @@ export default function CrossChainEarnDeposit({ owner, provider, vault, vaultNam
   const input = { width: "100%", boxSizing: "border-box" as const, height: 46, padding: "0 14px", borderRadius: 12, border: `1px solid ${LINE}`, fontSize: 14, color: INK, background: "rgba(255,255,255,0.85)" };
   const primary = (on: boolean) => ({ width: "100%", height: 48, borderRadius: 12, border: "none", background: on ? BLUE : "#EEEDF5", color: on ? "#FFFFFF" : "#8A8798", fontSize: 15, fontWeight: 600, cursor: on ? "pointer" : "not-allowed" });
   const srcExplorer = src.chain.blockExplorers?.default.url;
+
+  if (Card) {
+    const lost = step === "failed" && !pending && !relay && !amount; // the wallet didn't say whether it was sent
+    return <Card deal={{
+      stage: step === "done" ? "done" : step === "working" ? "wallet" : step === "delivering" ? "sent" : lost ? "unsure" : step === "failed" ? "failed" : canGo ? "ready" : quoteErr || short || (quote && balance === null) ? "no" : "reading",
+      pay: amount, get: amount, facts: quote ? [`Circle's fee ${feeText(quote.fee)} USDC, on top`, src.fastTransfer ? "Under a minute" : "About 15–20 minutes"] : [],
+      say: quoteErr ?? (short ? `You need a little more USDC on ${src.name}: Circle's fee comes on top.` : quote && balance === null ? `Couldn't read your balance on ${src.name}. Try again in a moment.` : null),
+      note: step === "idle" || step === "done" ? null : msg,
+      links: linksOf([`View on ${src.name}`, burnTx && srcExplorer && `${srcExplorer}/tx/${burnTx}`], ["Arrival on Arc", arcTx && `https://arc.etherscan.io/tx/${arcTx}`]),
+      go: step === "failed" ? (relay ? () => void finishOnArc() : pending ? () => void track(pending) : () => { setStep("idle"); setMsg(null); }) : () => void go(),
+      label: step === "failed" ? (relay ? "Finish on Arc" : pending ? "Check again" : "Try again") : undefined,
+    }} />;
+  }
 
   if (step === "done") {
     return (
@@ -101,7 +117,7 @@ export default function CrossChainEarnDeposit({ owner, provider, vault, vaultNam
       ) : step === "failed" && pending ? (
         <button type="button" onClick={() => track(pending)} style={primary(true)}>Check again</button>
       ) : (
-        <button type="button" disabled={!canGo} onClick={go} style={primary(canGo)}>
+        <button type="button" disabled={!canGo} onClick={() => before(go)} style={primary(canGo)}>
           {busy ? "Working..." : `Deposit from ${src.name}`}
         </button>
       )}

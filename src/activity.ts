@@ -133,7 +133,7 @@ export function renameActivity(owner: string, id: string, to: string) {
 }
 
 /** Goes from one place to another, so its arrival is news (a swap or a payment on Arc is over within a second). */
-export const travels = (a: Activity) => a.kind === "transfer" || a.kind === "gateway" || a.kind === "gateway-in" || (a.kind === "earn" && !!a.from);
+export const travels = (a: Activity) => a.kind === "transfer" || a.kind === "gateway" || a.kind === "gateway-in" || (a.kind === "earn" && !!a.to); // on Arc itself a deposit has no way to go
 
 export function useActivities(owner?: string): Activity[] {
   const [list, setList] = useState<Activity[]>(() => (owner ? readActivities(owner) : []));

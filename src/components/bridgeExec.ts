@@ -108,7 +108,7 @@ export function lifiRpcUrls(): Record<number, string[]> {
 }
 
 // EVM wallet: the app's connected wallet. Solana/Bitcoin: the wallets connected in the bridge form (multiWallets.ts).
-export async function runLifi(route: Route, evm: { provider: EIP1193Provider; address: string } | null, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void): Promise<RouteExtended> {
+export async function runLifi(route: Route, evm: { provider: EIP1193Provider; address: string } | null, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void, feature?: string): Promise<RouteExtended> {
   const byId = new Map(chains.map((c) => [c.id, c]));
   const evmSource = (byId.get(route.fromChainId)?.chainType ?? "EVM") === "EVM";
   // The contract check covers every EVM transaction and approval. Solana and Bitcoin transactions are
@@ -171,7 +171,7 @@ export async function runLifi(route: Route, evm: { provider: EIP1193Provider; ad
     },
   });
   // FlowFi's own volume counter (EVM txs are also seen by the wallet wrapper; the server counts each hash once).
-  trackLifiRoute(done);
+  trackLifiRoute(done, feature);
   return done;
 }
 

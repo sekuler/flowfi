@@ -237,7 +237,7 @@ module.exports = async function handler(req, res) {
   }
 
   if (!ratelimit && process.env.NODE_ENV === 'production') {
-    return res.status(503).json({ error: 'Service temporarily unavailable — rate limiting is not configured.' });
+    return res.status(503).json({ error: 'Service temporarily unavailable.' });
   }
 
   if (req.query?.network === 'solana') return solana(req, res);
