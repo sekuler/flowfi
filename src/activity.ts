@@ -212,6 +212,11 @@ export function shortAmount(v: string | number): string {
   const p = n >= 1 ? 100 : 1e6;
   return (Math.floor(n * p + 1e-6) / p).toLocaleString("en-US", { maximumFractionDigits: 6 });
 }
+/** On a swap: 0.9356 EURC. Two decimals would hide the price of one dollar or euro, six are more than anybody reads. */
+export function swapAmount(v: string, symbol: string): string {
+  const n = Number(v);
+  return /USD|EUR/.test(symbol) && n >= 0.01 && n < 1 ? String(Math.floor(n * 1e4 + 1e-6) / 1e4) : shortAmount(v);
+}
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 export const shortAddress = (a: string) => (/^0x[0-9a-fA-F]{40}$/.test(a) ? short(a) : a.length > 14 ? short(a) : a);
 

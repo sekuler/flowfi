@@ -43,7 +43,7 @@ export function readJob(q: URLSearchParams): JobLink | "invalid" | null {
   if (act === "swap" || act === "bridge") {
     if (place) return "invalid";
     const start = from || (act === "swap" ? "arc" : ""), end = to || (act === "swap" && !from ? "arc" : ""), as = act === "swap" ? buy : token;
-    const says = `${act === "swap" ? "Swap" : "Move"} ${much}${token ?? "a coin"}${start && start !== end ? ` from ${on(start)}` : ""}${act === "swap" && buy ? ` to ${buy}` : ""}${end && start !== end ? ` ${act === "swap" && buy ? "on" : "to"} ${on(end)}` : ""}`;
+    const says = `${act === "swap" ? "Swap" : "Move"} ${much}${token ?? "a coin"}${start && start !== end ? ` from ${on(start)}` : ""}${act === "swap" && buy ? ` to ${buy}` : ""}${end && start !== end ? ` ${act === "swap" && buy ? "on" : "to"} ${on(end)}` : end && end !== "arc" ? ` on ${on(end)}` : ""}`;
     if (away) return elsewhere(says);
     const own = (c?: string): c is ChatToken => CHAT_TOKENS.includes(c as ChatToken);
     if (start === "arc" && end === "arc" && own(token) && own(as) && token !== as && amount) return { says, read: { swap: { from: token, to: as, amount } } };

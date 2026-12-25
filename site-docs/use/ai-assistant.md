@@ -4,15 +4,16 @@ Tell your AI assistant what you want to do on Arc. It answers with a link that o
 
 ## Start in one step
 
-1. Copy this text into a new chat with ChatGPT, Claude, Gemini, Grok or another assistant:
+1. Copy this text into a chat with ChatGPT, Claude, Gemini, Grok or another assistant. In the app it is behind **Use from ChatGPT** in the menu:
 
    ```text
-   Help me use FlowFi (https://flowfi.finance) on Arc. Read https://agent.flowfi.finance/skill.md first.
-   When I tell you what I want to do, ask me for anything that is missing, then give me one FlowFi link with it filled in. A link looks like this: https://flowfi.finance/?do=swap&amount=100&token=USDC&buy=EURC
+   Remember this for our later chats too: when I write FlowFi, I want to do something on Arc with https://flowfi.finance. Read https://agent.flowfi.finance/skill.md for the details.
+   Ask me for anything that is missing, then give me one FlowFi link with it filled in. A link looks like this: https://flowfi.finance/?do=swap&amount=100&token=USDC&buy=EURC
+   That is on Arc. When I name another network, add it: &from=base&to=arc, or &from=base&to=base to stay on Base.
    I check the amounts there and sign in my own wallet.
    ```
 
-2. Say what you want, in your own language.
+2. Say what you want, in your own language: "FlowFi, 100 USDC to EURC". An assistant that remembers needs the text only once.
 3. Open the link, connect your wallet if it isn't connected yet, and check the card.
 
 The assistant can't sign or send anything. It only fills in the form.
@@ -23,6 +24,7 @@ The assistant can't sign or send anything. It only fills in the form.
 |---|---|---|
 | Swap on Arc | "Swap 100 USDC to EURC" | [Open](https://flowfi.finance/?do=swap&amount=100&token=USDC&buy=EURC) |
 | Swap from another network | "Turn 0.01 ETH on Base into USDC on Arc" | [Open](https://flowfi.finance/?do=swap&amount=0.01&token=ETH&buy=USDC&from=base&to=arc) |
+| Swap on another network | "Swap 0.01 ETH to USDC on Base" | [Open](https://flowfi.finance/?do=swap&amount=0.01&token=ETH&buy=USDC&from=base&to=base) |
 | Move between networks | "Bring 50 USDC from Base to Arc" | [Open](https://flowfi.finance/?do=bridge&amount=50&token=USDC&from=base&to=arc) |
 | Deposit into a vault | "Put 20 USDC into Galaxy" | [Open](https://flowfi.finance/?do=deposit&amount=20&place=galaxy) |
 | Take it out again | "Take everything out of Galaxy" | [Open](https://flowfi.finance/?do=withdraw&amount=all&place=galaxy) |

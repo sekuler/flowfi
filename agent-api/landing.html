@@ -56,11 +56,12 @@ select,input{font:inherit;font-size:15px;min-height:44px;padding:0 12px;border-r
 <button class="tab" role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1"><b>My agent has its own wallet</b><span>Circle agent wallet or x402. 0.001 USDC per answer</span></button></div>
 
 <section class="card two" id="p1" role="tabpanel" aria-labelledby="t1">
-<div><p class="prompt" id="prompt1">Help me use FlowFi (https://flowfi.finance) on Arc. Read https://agent.flowfi.finance/skill.md first.
-When I tell you what I want to do, ask me for anything that is missing, then give me one FlowFi link with it filled in. A link looks like this: https://flowfi.finance/?do=swap&amp;amount=100&amp;token=USDC&amp;buy=EURC
+<div><p class="prompt" id="prompt1">Remember this for our later chats too: when I write FlowFi, I want to do something on Arc with https://flowfi.finance. Read https://agent.flowfi.finance/skill.md for the details.
+Ask me for anything that is missing, then give me one FlowFi link with it filled in. A link looks like this: https://flowfi.finance/?do=swap&amp;amount=100&amp;token=USDC&amp;buy=EURC
+That is on Arc. When I name another network, add it: &amp;from=base&amp;to=arc, or &amp;from=base&amp;to=base to stay on Base.
 I check the amounts there and sign in my own wallet.</p>
 <button class="btn" data-copy="prompt1">Copy for your assistant</button></div>
-<ol class="steps"><li><b>Copy and paste</b>Into a new chat with your assistant.</li><li><b>Say what you want</b>“Swap 100 USDC to EURC” or “Bring 50 USDC from Base to Arc”.</li><li><b>Open the link and sign</b>FlowFi shows both amounts first. Your own wallet has the last word.</li></ol>
+<ol class="steps"><li><b>Copy and paste</b>Into a chat with your assistant. Once is enough where it remembers.</li><li><b>Say what you want</b>“FlowFi, 100 USDC to EURC” or “Bring 50 USDC from Base to Arc with FlowFi”.</li><li><b>Open the link and sign</b>FlowFi shows both amounts first. Your own wallet has the last word.</li></ol>
 </section>
 
 <section class="card two" id="p2" role="tabpanel" aria-labelledby="t2" hidden>

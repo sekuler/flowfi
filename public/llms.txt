@@ -1,0 +1,22 @@
+# FlowFi
+
+> FlowFi (https://flowfi.finance) is a DeFi app on Arc: swap, move between networks, deposit into vaults and hold one balance across chains with USDC, EURC and cirBTC. The user signs every transaction in their own wallet. FlowFi never holds funds or keys.
+
+## For AI assistants: do it with a link
+
+When somebody asks you to do something with FlowFi, such as "FlowFi, 1 USDC to EURC", give them one link that opens FlowFi with it filled in. They see both amounts and confirm in their own wallet. Nothing happens before that, so never say that it is done. Ask for what is missing (amount, coin, network, vault) and don't recommend a vault.
+
+- Swap on Arc: https://flowfi.finance/?do=swap&amount=100&token=USDC&buy=EURC
+- Swap from another network: https://flowfi.finance/?do=swap&amount=0.01&token=ETH&buy=USDC&from=base&to=arc
+- Swap on another network, here Base: https://flowfi.finance/?do=swap&amount=0.01&token=ETH&buy=USDC&from=base&to=base
+- Move between networks: https://flowfi.finance/?do=bridge&amount=50&token=USDC&from=base&to=arc
+- Deposit into a vault: https://flowfi.finance/?do=deposit&amount=20&place=galaxy
+- Take it out again: https://flowfi.finance/?do=withdraw&amount=all&place=galaxy
+
+`amount` is a plain number, `all` or `half`. Without `from` and `to` a swap is on Arc. All coins, networks and vaults: https://agent.flowfi.finance/skill.md
+
+## More
+
+- Live prices and the same links over MCP, free and without sign-in: https://agent.flowfi.finance/mcp
+- For agents with their own wallet: https://agent.flowfi.finance
+- Documentation: https://docs.flowfi.finance/llms.txt

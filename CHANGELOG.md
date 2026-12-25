@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- FlowFi from ChatGPT, Claude and other assistants: copy one text into a chat, say what you want, and get a link such as `flowfi.finance/?do=swap&amount=100&token=USDC&buy=EURC` that opens the Copilot with that card. It works for swaps, moves between networks, vaults and the Gateway balance. Without a wallet the connect window opens first and says what the link is for. A link never contains an address, so it can't pay anybody.
+- FlowFi from ChatGPT, Claude and other assistants: copy one text into a chat, say what you want, and get a link such as `flowfi.finance/?do=swap&amount=100&token=USDC&buy=EURC` that opens the Copilot with that card. The text asks to be remembered, so an assistant with a memory needs it once. In the app it is behind "Use from ChatGPT" in the menu and under the Copilot. `/llms.txt` on the site tells assistants that look FlowFi up the same. It works for swaps, moves between networks, vaults and the Gateway balance. Without a wallet the connect window opens first and says what the link is for. A link never contains an address, so it can't pay anybody.
 - MCP server: `create_link` makes these links, and estimates come with one. Free, for assistants without a wallet of their own.
 - Agent API: `/skill.md` (also as `/llms.txt`) tells an assistant how to use FlowFi. `openapi.json` declares price, protocol and guidance the way Circle's agent marketplace reads them, and every 402 says how to build the request.
 
@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Copilot: the large window on Home is as tall as what is in it, so a card fits on a small laptop screen without scrolling. A swap shows amounts such as 0.9356 EURC instead of six decimals.
 - Agent API: a request without parameters, and a `HEAD` request, get the payment terms (402) instead of 400 or 404. Another method than GET gets 405. What a client adds to its payment is no longer passed on to Circle.
 - Earn: Morpho's notice, shown once before the first action, now also comes before a deposit from another network or from Gateway.
 - Gateway: after signing a transfer, the page says that Circle is delivering it, instead of still asking for the signature.

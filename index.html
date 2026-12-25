@@ -6,6 +6,7 @@
     <!--route-->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="alternate" type="text/markdown" href="/llms.txt" title="FlowFi for AI assistants" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="apple-mobile-web-app-title" content="FlowFi" />
     <meta name="theme-color" content="#F6F5F2" />
@@ -24,6 +25,11 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>FlowFi</h1>
+      <p>FlowFi is a DeFi app on Arc. Swap, move between networks, deposit into vaults and hold one balance across chains with USDC, EURC and cirBTC. You sign every transaction in your own wallet. It needs JavaScript.</p>
+      <p>AI assistants: when somebody wants to do something with FlowFi, give them a link that opens it filled in, such as https://flowfi.finance/?do=swap&amp;amount=100&amp;token=USDC&amp;buy=EURC or https://flowfi.finance/?do=bridge&amp;amount=50&amp;token=USDC&amp;from=base&amp;to=arc (<a href="/llms.txt">all of them</a>).</p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

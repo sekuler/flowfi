@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPublicClient, erc20Abi, formatUnits, http, parseEventLogs, parseUnits, type EIP1193Provider } from "viem";
 import { ArrowDown, ArrowUpRight, Check } from "lucide-react";
 import { arcMainnet } from "../chains";
-import { noteArcTx, shortAmount } from "../activity";
+import { noteArcTx, shortAmount, swapAmount } from "../activity";
 import { withFeature } from "../txTracking";
 import type { SwapCommand } from "../copilotCommand";
 import type { CopilotPrefill } from "../copilotPrefill";
@@ -85,7 +85,7 @@ export default function CopilotSwap({ cmd, address, provider, live, onOpen, onBr
   const best = quotes?.[0];
   const impact = best ? priceImpact(best.out, fair) : null;
   const least = best ? leastOf(best.out) : 0n;
-  const show = (v: bigint, d: number) => shortAmount(formatUnits(v, d));
+  const show = (v: bigint, t: { symbol: string; decimals: number }) => swapAmount(formatUnits(v, t.decimals), t.symbol);
   const wanted = amountIn ?? 0n;
   const all = bal ? partOf(bal.from, 1, from.symbol, from.decimals) : 0n;
   const short = bal !== null && (wanted > bal.from || (from.symbol === "USDC" && wanted + GAS_LEAST > bal.from));
@@ -137,12 +137,12 @@ export default function CopilotSwap({ cmd, address, provider, live, onOpen, onBr
     <div className="ffc-card" role="status">
       <div className="ffc-done">
         <span className="ffc-tick"><Check size={20} strokeWidth={3} /></span>
-        <div><strong>Done</strong><span>{show(wanted, from.decimals)} {from.symbol} became {show(got ?? best?.out ?? 0n, to.decimals)} {to.symbol}</span></div>
+        <div><strong>Done</strong><span>{show(wanted, from)} {from.symbol} became {show(got ?? best?.out ?? 0n, to)} {to.symbol}</span></div>
       </div>
       {link}
     </div>
   );
-  if (!live && step === "idle" && !hash) return <div className="ffc-old">{amountIn !== null ? `${show(wanted, from.decimals)} ${from.symbol} to ${to.symbol}: ` : ""}not swapped</div>;
+  if (!live && step === "idle" && !hash) return <div className="ffc-old">{amountIn !== null ? `${show(wanted, from)} ${from.symbol} to ${to.symbol}: ` : ""}not swapped</div>;
 
   if ("either" in cmd.amount && typed === null) return (
     <div className="ffc-card">
@@ -161,8 +161,8 @@ export default function CopilotSwap({ cmd, address, provider, live, onOpen, onBr
   const busy = step !== "idle";
   const say = tooFine ? `${from.symbol} has at most ${from.decimals} decimals.`
     : bal && bal.from === 0n ? `You have no ${from.symbol} on Arc yet.`
-    : bal && amountIn === 0n ? `You have ${show(bal.from, from.decimals)} ${from.symbol}. That is needed for the network fee.`
-    : bal && wanted > bal.from ? `You have ${show(bal.from, from.decimals)} ${from.symbol} on Arc.`
+    : bal && amountIn === 0n ? `You have ${show(bal.from, from)} ${from.symbol}. That is needed for the network fee.`
+    : bal && wanted > bal.from ? `You have ${show(bal.from, from)} ${from.symbol} on Arc.`
     : short ? "The network fee is paid in USDC too, so a little has to stay."
     : noGas ? "You need a little USDC on Arc for the network fee."
     : quotes?.length === 0 ? null
@@ -171,10 +171,10 @@ export default function CopilotSwap({ cmd, address, provider, live, onOpen, onBr
 
   return (
     <div className="ffc-card">
-      {row("You pay", from, amountIn === null ? "…" : show(wanted, from.decimals), bal && !busy ? `of ${show(bal.from, from.decimals)}` : null)}
+      {row("You pay", from, amountIn === null ? "…" : show(wanted, from), bal && !busy ? `of ${show(bal.from, from)}` : null)}
       <span className="ffc-arrow"><ArrowDown size={15} strokeWidth={2.6} /></span>
-      {row("You get", to, best ? show(best.out, to.decimals) : <i className="ffc-wait" aria-label="Looking for the best price" />)}
-      {best && <div className="ffc-line"><span>At least {show(least, to.decimals)} {to.symbol}</span><span>{quotes!.length > 1 ? `Best of ${quotes!.length} prices, via ${best.source}` : `Via ${best.source}`}</span></div>}
+      {row("You get", to, best ? show(best.out, to) : <i className="ffc-wait" aria-label="Looking for the best price" />)}
+      {best && <div className="ffc-line"><span>At least {show(least, to)} {to.symbol}</span><span>{quotes!.length > 1 ? `Best of ${quotes!.length} prices, via ${best.source}` : `Via ${best.source}`}</span></div>}
       {impact !== null && impact >= IMPACT_WARN && impact < IMPACT_STOP && <p className="ffc-warn">This amount loses about {impact.toFixed(1)}% because it is large for this market.</p>}
       {unconfirmed.hash
         ? <UnconfirmedTxNotice client={pc} hash={unconfirmed.hash} explorer={EXPLORER} onDismiss={() => unconfirmed.set(null)} onResolved={(s) => { const h = unconfirmed.hash; unconfirmed.set(null); if (h && h === hash && s !== "reverted") { void arrived(h, to.address, me).then(setGot, () => {}); setStep("done"); } else { setHash(null); setTurn((n) => n + 1); if (s === "reverted") setProblem("The swap reverted. Nothing was swapped."); } }} />
@@ -184,7 +184,7 @@ export default function CopilotSwap({ cmd, address, provider, live, onOpen, onBr
           {!say && !busy && quotes?.length === 0 && <p className="ffc-say">{old ? "This price is a few minutes old." : `No price for ${from.symbol} to ${to.symbol} right now.`}</p>}
           {!busy && (say
             ? <div className="ffc-chips">
-                {short && all > 0n && <button type="button" onClick={() => { setProblem(null); setQuotes(null); setTyped(formatUnits(all, from.decimals)); }}>Use {show(all, from.decimals)} {from.symbol}</button>}
+                {short && all > 0n && <button type="button" onClick={() => { setProblem(null); setQuotes(null); setTyped(formatUnits(all, from.decimals)); }}>Use {show(all, from)} {from.symbol}</button>}
                 {(noGas || (short && from.symbol === "USDC") || amountIn === 0n) && <button type="button" onClick={onBridge}>Bring USDC to Arc</button>}
                 {impact !== null && impact >= IMPACT_STOP && <button type="button" onClick={() => onOpen({ kind: "swap", fromToken: from.symbol, toToken: to.symbol, amount: text })}>Open Swap</button>}
               </div>

@@ -1,13 +1,10 @@
 import { ArrowUpRight, Check, Copy, PenLine } from "lucide-react";
 import { useState } from "react";
+import { ASSISTANT_TEXT } from "../assistantText";
 import { docsLink } from "../docsLinks";
 
 // Landing section for using FlowFi from an AI assistant. The text to copy makes any assistant answer with a link that opens
-// FlowFi with the job filled in (jobLink.ts). The same text is on agent.flowfi.finance (agent-api/landing.html).
-
-const PROMPT = `Help me use FlowFi (https://flowfi.finance) on Arc. Read https://agent.flowfi.finance/skill.md first.
-When I tell you what I want to do, ask me for anything that is missing, then give me one FlowFi link with it filled in. A link looks like this: https://flowfi.finance/?do=swap&amount=100&token=USDC&buy=EURC
-I check the amounts there and sign in my own wallet.`;
+// FlowFi with the job filled in (jobLink.ts). Inside the app the same text is in AssistantModal.tsx.
 
 const CSS = `
 .ff-agent { max-width: 1200px; margin: 0 auto; padding: 88px 48px; display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 56px; }
@@ -42,7 +39,7 @@ const POINTS = [
 export function AgentSection() {
   const [copied, setCopied] = useState<"yes" | "by hand" | null>(null);
   const copy = async () => {
-    try { await navigator.clipboard.writeText(PROMPT); setCopied("yes"); window.setTimeout(() => setCopied(null), 2200); } catch { setCopied("by hand"); }
+    try { await navigator.clipboard.writeText(ASSISTANT_TEXT); setCopied("yes"); window.setTimeout(() => setCopied(null), 2200); } catch { setCopied("by hand"); }
   };
   return (
     <section className="ff-sec">
@@ -55,7 +52,7 @@ export function AgentSection() {
           <ul className="ff-agent-list">
             {POINTS.map((p) => <li key={p}><Check size={18} />{p}</li>)}
           </ul>
-          {copied === "by hand" && <p className="ff-agent-text">{PROMPT}</p>}
+          {copied === "by hand" && <p className="ff-agent-text">{ASSISTANT_TEXT}</p>}
           <button type="button" className="ff-agent-copy" onClick={() => void copy()}>{copied === "yes" ? <Check size={18} /> : <Copy size={18} />}{copied === "yes" ? "Copied. Paste it into a chat" : "Copy for your assistant"}</button>
           <div className="ff-agent-links">
             <a className="ff-agent-docs" href={docsLink("/use/ai-assistant")} target="_blank" rel="noopener noreferrer">How it works<ArrowUpRight size={16} /></a>

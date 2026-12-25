@@ -4,7 +4,7 @@ import { TokenIcon } from "./TokenIcon";
 import NetworkGuard from "./NetworkGuard";
 import { useIsMobile } from "../useIsMobile";
 import { getFormattedMarketAnalysis } from "../marketData";
-import { ArrowRight, Send, CheckCircle2, XCircle, Clock, Sparkles, Check, Maximize2, Minimize2, X, Eye, EyeOff, Layers } from "lucide-react";
+import { ArrowRight, Send, CheckCircle2, XCircle, Clock, Sparkles, Check, Maximize2, Minimize2, X, Eye, EyeOff, Layers, MessageSquareText } from "lucide-react";
 import SendOnArc from "./SendOnArc";
 import BatchSendOnArc from "./BatchSendOnArc";
 import RequestPayment from "./RequestPayment";
@@ -43,6 +43,8 @@ interface Props {
   /** Reads the wallet balances again. */
   onRetry: () => void;
   onNavigate: (tab: CopilotTab | "mainnethistory" | "dashboardmainnet" | "print") => void;
+  /** Opens "Use from ChatGPT". */
+  onAssistant: () => void;
   provider?: EIP1193Provider;
 }
 
@@ -129,7 +131,7 @@ const QUESTIONS_FUNDED = [
   "How much USDC do I have?",
 ];
 
-export default function CopilotHomeMainnet({ address, balances, onRetry, onNavigate, provider }: Props) {
+export default function CopilotHomeMainnet({ address, balances, onRetry, onNavigate, onAssistant, provider }: Props) {
   const isMobile = useIsMobile();
   const [txs, setTxs] = useState<Tx[]>([]);
   const [loading, setLoading] = useState(true);
@@ -481,7 +483,8 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
   const suggestions = isNew ? QUESTIONS_NEW : QUESTIONS_FUNDED;
 
   const expandedStyle = expanded
-    ? { position: "fixed" as const, zIndex: 1001, left: 0, right: 0, top: isMobile ? 0 : "6vh", margin: "0 auto", width: isMobile ? "100%" : "min(760px, 94vw)", height: isMobile ? "100%" : "88vh", borderRadius: isMobile ? 0 : 24, background: "#F5F7FF", boxSizing: "border-box" as const }
+    ? { position: "fixed" as const, zIndex: 1001, left: 0, right: 0, // As tall as what is in it, up to nearly the whole window. The app is zoomed out on laptops (--ff-zoom), and vh with it.
+        top: isMobile ? 0 : "calc(4vh / var(--ff-zoom, 1))", margin: "0 auto", width: isMobile ? "100%" : "min(760px, 94vw)", height: isMobile ? "100%" : undefined, minHeight: isMobile ? undefined : "min(520px, calc(92vh / var(--ff-zoom, 1)))", maxHeight: isMobile ? undefined : "calc(92vh / var(--ff-zoom, 1))", ...(isMobile ? {} : { padding: "clamp(16px, 4vh, 32px)" }), borderRadius: isMobile ? 0 : 24, background: "#F5F7FF", boxSizing: "border-box" as const }
     : {};
   const copilot = (
     <>
@@ -502,7 +505,7 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
       </div>
 
       {messages.length > 0 && (
-        <div ref={chatList} onScroll={onChatScroll} style={{ maxHeight: expanded ? "none" : newest >= 0 ? 520 : 240, flex: expanded ? 1 : undefined, minHeight: 0, overflowY: "auto" }}>
+        <div ref={chatList} onScroll={onChatScroll} style={{ maxHeight: expanded ? "none" : newest >= 0 ? 520 : 240, flex: expanded ? "1 1 auto" : undefined, minHeight: 0, overflowY: "auto" }}>
           <style>{COPILOT_CSS}</style>
           <div ref={chatInner} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {messages.map((m, i) => (m.card
@@ -547,6 +550,7 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
           <Send size={18} />
         </button>
       </div>
+      <button type="button" className="ffh-gpt" onClick={onAssistant}><MessageSquareText size={16} />Use it from ChatGPT or Claude too</button>
     </section>
     </>
   );
@@ -604,6 +608,8 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
         @media (prefers-reduced-motion: reduce) { .ffh .ffh-send { transition: none; } .ffh .ffh-send:hover { transform: none; } }
         .ffh .ffh-step:hover { background: ${ACCENT_SOFT} !important; transform: none !important; }
         .ffh .ffh-suggest:hover { background: #FFFFFF !important; }
+        .ffh .ffh-gpt { align-self: center; display: inline-flex; align-items: center; gap: 8px; min-height: 32px; margin: -6px 0 -8px; padding: 4px 12px; border: 0; border-radius: 10px; background: none; color: ${ACCENT}; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+        .ffh .ffh-gpt:hover { background: ${ACCENT_SOFT}; }
         .ffh .ffh-row:hover { background: rgba(255,255,255,0.55); }
         .ffh .ffh-ask-wrap:focus-within { border-color: ${ACCENT} !important; box-shadow: 0 0 0 3px rgba(61,90,241,0.14); }
         .ffh #ffh-ask:focus { box-shadow: none; }

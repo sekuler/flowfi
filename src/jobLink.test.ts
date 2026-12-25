@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error -- plain JavaScript that runs on the server
 import { ACTIONS, COINS, createLink, NETWORKS, PLACES, SITE } from "../agent-mcp/link.mjs";
+import { ASSISTANT_TEXT } from "./assistantText";
 import { CHAT_TOKENS } from "./copilotCommand";
 import { NETS, type Read } from "./copilotMoves";
 import { VAULTS } from "./components/morpho";
@@ -18,6 +19,9 @@ describe("a link with something to do", () => {
     ["do=swap&amount=100&token=USDC&buy=EURC", 'Swap 100 USDC to EURC | {"from":"USDC","to":"EURC","amount":{"exact":"100"}}'],
     ["do=swap&amount=half&token=usyc&buy=usdc", 'Swap half of the USYC to USDC | {"from":"USYC","to":"USDC","amount":{"part":0.5}}'],
     ["do=swap&amount=0.01&token=ETH&buy=USDC&from=base&to=arc", 'Swap 0.01 ETH from Base to USDC on Arc | {"do":"bridge","token":"ETH","as":"USDC","from":"base","to":"arc","amount":{"exact":"0.01"}}'],
+    ["do=swap&amount=0.01&token=ETH&buy=USDC&from=base&to=base", 'Swap 0.01 ETH to USDC on Base | {"do":"bridge","token":"ETH","as":"USDC","from":"base","to":"base","amount":{"exact":"0.01"}}'],
+    ["do=swap&amount=0.01&token=ETH&buy=USDC&from=base&to=arbitrum", 'Swap 0.01 ETH from Base to USDC on Arbitrum | {"do":"bridge","token":"ETH","as":"USDC","from":"base","to":"arbitrum","amount":{"exact":"0.01"}}'],
+    ["do=swap&amount=10&token=USDC&buy=EURC&from=arbitrum&to=arbitrum", 'Swap 10 USDC to EURC on Arbitrum | "tell"'],
     ["do=bridge&amount=50&token=USDC&from=base&to=arc", 'Move 50 USDC from Base to Arc | {"do":"bridge","token":"USDC","as":"USDC","from":"base","to":"arc","amount":{"exact":"50"}}'],
     ["do=deposit&amount=20&place=galaxy", 'Deposit 20 USDC into Galaxy USDC | {"do":"in","place":"earn","vault":"galaxy","from":"arc","amount":{"exact":"20"}}'],
     ["do=deposit&amount=20&place=galaxy-usdc&from=base", 'Deposit 20 USDC from Base into Galaxy USDC | {"do":"in","place":"earn","vault":"galaxy","from":"base","amount":{"exact":"20"}}'],
@@ -69,8 +73,12 @@ describe("the assistant's side makes the same links", () => {
     }
     expect(made).toBeGreaterThan(1000);
   });
-  it("the links written in skill.md and on the agent page work, and none of them needs a question", () => {
-    for (const file of ["agent-api/skill.md", "agent-api/landing.html", "src/components/LandingAgents.tsx", "site-docs/use/ai-assistant.md"]) {
+  it("the text to copy is the same everywhere", () => {
+    const flat = (s: string) => s.replaceAll("&amp;", "&").replace(/\s+/g, " ");
+    for (const file of ["agent-api/landing.html", "site-docs/use/ai-assistant.md"]) expect(flat(readFileSync(file, "utf8")), file).toContain(flat(ASSISTANT_TEXT));
+  });
+  it("the links written for people and assistants work, and none of them needs a question", () => {
+    for (const file of ["agent-api/skill.md", "agent-api/landing.html", "src/assistantText.ts", "public/llms.txt", "index.html", "site-docs/use/ai-assistant.md"]) {
       const links = [...readFileSync(file, "utf8").replaceAll("&amp;", "&").matchAll(/https:\/\/flowfi\.finance\/\?do=[\w=&.-]+/g)].map((m) => m[0]);
       expect(links.length, file).toBeGreaterThan(0);
       for (const l of links) { const j = readJob(new URL(l).searchParams); expect(j !== null && j !== "invalid" && ("swap" in j.read || "move" in j.read), `${file}: ${l}`).toBe(true); }

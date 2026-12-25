@@ -29,12 +29,16 @@ Build the link from this table and show it as something the user can click. Flow
 |---|---|
 | Swap on Arc | `https://flowfi.finance/?do=swap&amount=100&token=USDC&buy=EURC` |
 | Swap from another network | `https://flowfi.finance/?do=swap&amount=0.01&token=ETH&buy=USDC&from=base&to=arc` |
+| Swap on another network | `https://flowfi.finance/?do=swap&amount=0.01&token=ETH&buy=USDC&from=base&to=base` |
+| Swap between two other networks | `https://flowfi.finance/?do=swap&amount=0.01&token=ETH&buy=USDC&from=base&to=arbitrum` |
 | Move to another network | `https://flowfi.finance/?do=bridge&amount=50&token=USDC&from=base&to=arc` |
 | Deposit into a vault | `https://flowfi.finance/?do=deposit&amount=20&place=galaxy` |
 | Deposit from another network | `https://flowfi.finance/?do=deposit&amount=20&place=galaxy&from=base` |
 | Take it out again | `https://flowfi.finance/?do=withdraw&amount=all&place=galaxy` |
 | Fill the Gateway balance | `https://flowfi.finance/?do=deposit&amount=50&token=USDC&place=gateway&from=base` |
 | Take it out of Gateway | `https://flowfi.finance/?do=withdraw&amount=10&token=USDC&place=gateway&from=arc&to=base` |
+
+Which network: without `from` and `to` a swap is on Arc. When the user names one network for a swap ("on Base", "base 10 usdc to eth"), use it for both. When they name two, the first is `from`. For a move or a deposit from another network, ask where it is now if they don't say.
 
 Values, exactly as written here:
 

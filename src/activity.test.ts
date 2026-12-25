@@ -2,7 +2,7 @@
 // The list behind the bell: a line only moves forward, an arrival is announced once, and each wallet has its own.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  arriveActivity, clearFinished, dropActivity, lineOf, moveActivity, noteActivity, noteArcTx, noteGatewayDeposit, passed, readActivities, removeActivity, renameActivity, shortAmount, since, stationsOf,
+  arriveActivity, clearFinished, dropActivity, lineOf, moveActivity, noteActivity, noteArcTx, noteGatewayDeposit, passed, readActivities, removeActivity, renameActivity, shortAmount, since, swapAmount, stationsOf,
   type Activity,
 } from "./activity";
 import { subscribeToasts } from "./toast";
@@ -96,6 +96,9 @@ describe("words", () => {
     expect(lineOf(a({ ...into, stage: "confirmed" }))).toBe("Arriving in your Gateway balance");
     expect(stationsOf(a({ kind: "swap" }))).toBeNull(); expect(stationsOf(a({ kind: "earn", from: undefined }))).toBeNull();
     expect((["sent", "confirmed", "sign", "arrived"] as const).map((stage) => passed(a({ stage })))).toEqual([1, 2, 2, 3]);
+  });
+  it("shows enough of a price, and never more than there is", () => {
+    expect([["0.935653", "EURC"], ["0.930974", "EURC"], ["0.99999", "USDC"], ["93.520786", "EURC"], ["0.001234", "USDC"], ["0.00001285", "cirBTC"], ["0.5", "USYC"]].map(([v, s]) => swapAmount(v, s))).toEqual(["0.9356", "0.9309", "0.9999", "93.52", "0.001234", "0.000012", "0.5"]);
   });
   it("keeps amounts short", () => {
     expect(["12.50", "0.001285443", "1250.5", "0.0000000001", "7.236", "0.29", "1.15", "100", ""].map(shortAmount)).toEqual(["12.5", "0.001285", "1,250.5", "<0.000001", "7.23", "0.29", "1.15", "100", ""]);

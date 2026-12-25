@@ -12,7 +12,7 @@ import ProductShowcase from "./components/ProductShowcase";
 import SiteFooter from "./components/SiteFooter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import LiveBlock from "./components/LiveBlock";
-import { useState, useEffect, useId, useRef, Component, lazy, Suspense, type ReactNode } from "react";
+import { useState, useCallback, useEffect, useId, useRef, Component, lazy, Suspense, type ReactNode } from "react";
 import type { EIP1193Provider } from "viem";
 import { formatUnits } from "viem";
 import { formatUsdcErc20 } from "./chains";
@@ -37,6 +37,7 @@ const DashboardMainnet = lazy(() => import("./components/DashboardMainnet"));
 const MainnetSwap = lazy(() => import("./components/MainnetSwap"));
 const AiCopilotMainnet = lazy(() => import("./components/AiCopilotMainnet"));
 const MainnetBridge = lazy(() => import("./components/MainnetBridge"));
+const AssistantModal = lazy(() => import("./components/AssistantModal"));
 const FlowFiLive = lazy(() => import("./components/live/FlowFiLive"));
 const FlowPrint = lazy(() => import("./components/print/FlowPrint"));
 const SampleMap = lazy(() => import("./components/flowmap/SampleMap"));
@@ -52,7 +53,7 @@ import {
   Sparkles, PiggyBank, Power, HelpCircle, Check, Lock, Mail, Zap, ShieldCheck as ShieldCheckIcon,
   ArrowLeftRight,
   BarChart3,
-  BookOpen, ArrowUpRight, Radio, Fingerprint, Menu,
+  BookOpen, ArrowUpRight, MessageSquareText, Radio, Fingerprint, Menu,
 } from "lucide-react";
 import HelpMenu from "./components/HelpMenu";
 import DocsHint from "./components/DocsHint";
@@ -216,6 +217,7 @@ function AppInner() {
   const [wallet, setWallet] = useState<WalletInfo | null>(null);
   const [guestMode, setGuestMode] = useState(OPENED.tab !== "home");
   const [showConnectModal, setShowConnectModal] = useState(false);
+  const [showAssistant, setShowAssistant] = useState(false); // "Use from ChatGPT"
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth <= 860);
   // Short screens (laptops): tighter page header so the main action fits without scrolling.
@@ -288,6 +290,7 @@ function AppInner() {
     wantedTab.current = next;
     setShowConnectModal(true);
   }
+  const closeAssistant = useCallback(() => setShowAssistant(false), []);
   function closeConnect() {
     wantedTab.current = null;
     setShowConnectModal(false);
@@ -759,6 +762,10 @@ function AppInner() {
                 {TAB_GROUPS.map(renderGroup)}
                 <div style={{ marginBottom: 4 }}>
                   <div className="ff-side-group">Resources</div>
+                  <button type="button" className="ff-side-row" onClick={() => { setMobileMenuOpen(false); setShowAssistant(true); }}>
+                    <i><MessageSquareText size={17} strokeWidth={1.8} /></i>
+                    <span style={{ flex: 1 }}>Use from ChatGPT</span>
+                  </button>
                   <a href={docsLink("/")} target="_blank" rel="noopener noreferrer" className="ff-side-row ff-side-docs">
                     <i><BookOpen size={17} strokeWidth={1.8} /></i>
                     <span style={{ flex: 1 }}>Docs</span>
@@ -872,7 +879,7 @@ function AppInner() {
             </div>}
 <DocsHint tab={tab} />
 <Suspense fallback={<div role="status" aria-label="Loading" style={{ padding: "3rem 0", display: "flex", justifyContent: "center" }}><FlowFiMark size={44} loading /></div>}>
-{tab === "home" && wallet && <CopilotHomeMainnet key={wallet.address} address={wallet.address} balances={mainnetBalances} onRetry={() => loadMainnetBalances(wallet.address)} onNavigate={(t) => (t === "print" ? goToTab(t) : setTab(t))} provider={wallet.provider} />}
+{tab === "home" && wallet && <CopilotHomeMainnet key={wallet.address} address={wallet.address} balances={mainnetBalances} onAssistant={() => setShowAssistant(true)} onRetry={() => loadMainnetBalances(wallet.address)} onNavigate={(t) => (t === "print" ? goToTab(t) : setTab(t))} provider={wallet.provider} />}
 
             {tab === "mainnetbridge" && <MainnetBridge address={wallet?.address} provider={wallet?.provider} onConnect={() => askToConnect()} />}
             {tab === "mainnetswap" && <MainnetSwap address={wallet?.address} provider={wallet?.provider} onConnect={() => askToConnect()} />}
@@ -901,6 +908,7 @@ function AppInner() {
       {wallet && tab !== "home" && <AiCopilotMainnet key={wallet.address} address={wallet.address} provider={wallet.provider} onNavigate={(t) => setTab(t)} />}
       </Suspense>
       {showOnboarding && <OnboardingModal onClose={() => setShowOnboarding(false)} />}
+      {showAssistant && <Suspense fallback={null}><AssistantModal onClose={closeAssistant} /></Suspense>}
       {showConnectModal && <ConnectModal onClose={closeConnect} onConnected={handleConnected} todo={linkSays} />}
     </div>
   );
