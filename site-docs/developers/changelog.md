@@ -10,6 +10,7 @@ What changed on FlowFi, newest first.
 
 ## December 2026
 
+- **Choose where your Gateway balance is kept.** USDC from Base, Ethereum, Arbitrum and World Chain can stay on that chain, or be on Arc in under a minute. Send also works within one chain, for example from your balance on Base to an address on Base. [Details](/use/gateway#usdc-from-base-ethereum-arbitrum-or-world-chain)
 - **Asset map on Home.** Your tokens on every network around Arc. Click or drag one to Arc, into a vault or to another network, and the right screen opens filled in. [Details](/use/portfolio#the-asset-map)
 - **Follow a transfer from the bell.** Every bridge, swap, payment and deposit you make in FlowFi is listed behind the bell, step by step until it has arrived, also after you leave the page. [Details](/use/bridge#follow-a-transfer)
 - **Solana and Bitcoin with Relay.** Any token now asks Relay directly for routes from and to Solana and Bitcoin, next to LI.FI's. [Details](/use/bridge#any-token)

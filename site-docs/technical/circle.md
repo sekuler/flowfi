@@ -8,7 +8,7 @@ FlowFi uses Circle's products wherever USDC, EURC or cirBTC moves. This page lis
 | Bridge Kit, CCTP for non-USDC tokens | [EURC, cirBTC and WETH bridge](/use/bridge#eurc-cirbtc-and-weth) | `src/components/NativeEurcBridge.tsx` |
 | CCTP V2 on Sui | [USDC from Sui](/use/bridge#usdc-from-sui) | `src/components/SuiCctpBridge.tsx` |
 | Gateway through Unified Balance Kit | [One balance](/use/gateway) for USDC, EURC and cirBTC across six chains | `src/components/GatewayMainnet.tsx` |
-| CCTP post-mint actions (GenericExecutor, DepositForHandler) | [Earn from another chain](/use/earn-from-another-chain) | `src/crossChainEarn.ts` |
+| CCTP post-mint actions (GenericExecutor, DepositForHandler) | [Earn from another chain](/use/earn-from-another-chain), and [USDC into Gateway](/use/gateway#usdc-from-base-ethereum-arbitrum-or-world-chain) from Base, Ethereum, Arbitrum and World Chain | `src/crossChainEarn.ts`, `src/components/usePostMint.ts` |
 | Facilitator Service (x402) | [Agent API](/developers/agent-api) payments on Arc and Base | `agent-api/server.mjs` |
 | viem adapter for the kits | Lets the kits use the wallet you connected | `src/kitAdapter.ts` |
 
@@ -37,11 +37,18 @@ sequenceDiagram
 
 Gateway keeps one balance that can be spent on any supported chain. FlowFi deposits through the Gateway Wallet contract, and transfers are signed burn intents, so moving funds out needs a signature and no gas. Circle's Forwarding Service delivers on the destination chain. When Circle's fee quote changes between quote and submit, FlowFi asks for one more signature instead of failing.
 
-## Earn from another chain with post-mint actions
+A deposit on Base, Ethereum, Arbitrum or World Chain counts only once that chain is final, about 20 minutes later. For USDC the user can choose Arc instead: FlowFi then sends it through CCTP and deposits it on Arc with a post-mint action, described below. Everything else uses the kit's own deposit, and the balance stays on the chain it came from.
 
-This uses only Circle's contracts. The burn on the source chain carries hook data for Circle's GenericExecutor on Arc. When the Forwarding Service submits the Arc transaction, the executor mints USDC and passes it to Circle's DepositForHandler, which calls the vault's ERC-4626 `deposit(amount, user)`. The vault shares go straight to the user. Mint and deposit are one transaction, so if the deposit fails, the mint waits and nothing is lost.
+## Earn and Gateway deposits with post-mint actions
 
-Before the user signs, FlowFi simulates the handler call against the real vault on Arc, so a deposit the vault would refuse is caught before any USDC is burned. The hook data format was checked against Circle's App Kit and HookDataLib.
+This uses only Circle's contracts. The burn on the source chain carries hook data for Circle's GenericExecutor on Arc. When the Forwarding Service submits the Arc transaction, the executor mints USDC and passes it to Circle's DepositForHandler, which makes one call:
+
+- **Earn:** the vault's ERC-4626 `deposit(amount, user)`. The vault shares go straight to the user.
+- **Gateway:** the Gateway Wallet's `depositFor(USDC, user, amount)`. The balance belongs to the user, on Arc.
+
+Mint and deposit are one transaction, so if the deposit fails, the mint waits and nothing is lost.
+
+Before the user signs, FlowFi simulates the handler call against the real vault or Gateway Wallet on Arc, so a deposit it would refuse is caught before any USDC is burned. The deposit counts as done only when the Arc transaction carries the executor's `Executed` event for that handler. The hook data format was checked against Circle's App Kit and HookDataLib.
 
 ## x402 with the Facilitator Service
 

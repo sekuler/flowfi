@@ -80,6 +80,9 @@ describe("words", () => {
     expect(stationsOf(a({ via: "Circle CCTP", follow: { by: "circle", domain: 6, tx: H } }))).toEqual(["Sent from Base", "Circle confirms", "On Arc"]);
     expect(stationsOf(a({ via: "Relay" }))).toEqual(["Sent from Base", "Relay delivers", "On Arc"]);
     expect(stationsOf(a({ kind: "earn", to: "Gauntlet USDC", via: "Circle CCTP", follow: { by: "circle", domain: 6, tx: H } }))![2]).toBe("In Gauntlet USDC");
+    const into = { kind: "gateway-in", to: "your Gateway balance" } as const, circle = { by: "circle", domain: 6, tx: H } as const;
+    expect(stationsOf(a({ ...into, follow: circle }))).toEqual(["Sent from Base", "Circle confirms", "In your Gateway balance"]); expect(stationsOf(a(into))![1]).toBe("Gateway confirms");
+    expect(lineOf(a({ ...into, stage: "confirmed" }))).toBe("Arriving in your Gateway balance");
     expect(stationsOf(a({ kind: "swap" }))).toBeNull(); expect(stationsOf(a({ kind: "earn", from: undefined }))).toBeNull();
     expect((["sent", "confirmed", "sign", "arrived"] as const).map((stage) => passed(a({ stage })))).toEqual([1, 2, 2, 3]);
   });

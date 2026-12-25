@@ -12,6 +12,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 // serverless functions; `vite build` ignores this plugin.
 const requireCjs = createRequire(import.meta.url);
 const LOCAL_API: Record<string, string> = { "/api/stats": "./api/stats.js", "/api/market-analysis": "./api/market-analysis.js", "/api/zerion": "./api/lifi-proxy.js", "/api/flows": "./api/lifi-proxy.js", "/api/print": "./api/print.js" };
+// Solana is served by the real function, with the same list of calls as in production. Arc goes through the proxy below.
+const localApi = (url: URL) => (url.pathname === "/api/rpc-proxy" && url.searchParams.get("network") === "solana" ? "./api/rpc-proxy.js" : LOCAL_API[url.pathname]);
 function localStatsApi(): Plugin {
   return {
     name: "flowfi-local-stats-api",
@@ -19,7 +21,7 @@ function localStatsApi(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
         const url = new URL(req.url ?? "/", "http://localhost");
-        const file = LOCAL_API[url.pathname];
+        const file = localApi(url);
         if (!file) return next();
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);

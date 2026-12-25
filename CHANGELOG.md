@@ -6,12 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Gateway: for USDC from Base, Ethereum, Arbitrum and World Chain the user picks where the balance is kept. On the chain itself (the default) it takes about 20 minutes. On Arc it takes under a minute: the USDC is burned on that chain, and Circle mints it on Arc and deposits it into Gateway in the same transaction (CCTP post-mint action, only Circle's contracts). Circle's fee is on top and shown before signing. An unfinished deposit is picked up when the page is opened again, and can be finished on Arc by hand.
+- Gateway: Send works within one chain too, for example from the balance on Base to an address on Base.
+
 ### Changed
 
+- Solana requests of the bridge go through `/api/rpc-proxy` and the server's existing Alchemy key, with a list of allowed methods, a limit per visitor and one per day. The app has no Solana key of its own any more, and `VITE_SOLANA_RPC` is no longer read.
+- Earn from another chain: a fee quote that ran out while the approval was waiting is renewed, a missing part of the approval is asked for, and a clearly higher fee is shown before anything is signed.
+- Deposits from another chain (vaults and Gateway) are refused before signing for a smart contract wallet that doesn't exist on Arc, because what arrives there couldn't be moved.
+- History shows deposits from another chain into a vault or Gateway as Deposit instead of Bridge.
 - Front page: less empty space at the top, so the buttons fit on a laptop screen without scrolling.
 
 ### Fixed
 
+- USDC from World Chain: the token's address was written with a wrong capital letter, so its balance couldn't be read and the transfer couldn't start. Every chain of the USDC bridge is now checked against Circle's own list.
 - Front page: the white arcs of the USDC coin and a part of its stand were see-through, so the cards moving behind the coin showed through it.
 
 ## [1.3.0] - 2026-12-25

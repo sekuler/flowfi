@@ -6,7 +6,7 @@ import { lifiRpcUrls } from "./bridgeExec";
 
 // Read-only LI.FI SDK client for wallet balances: the same method the LI.FI widget uses.
 // One multicall per chain (not one call per token), over every RPC LI.FI lists for that chain
-// with automatic fallback. Arc goes through FlowFi's own rpc-proxy, like everywhere else in the app.
+// with automatic fallback. Arc and Solana go through FlowFi's own rpc-proxy, like everywhere else in the app.
 // Solana and Bitcoin balances go through LI.FI's Solana/Bitcoin providers the same way.
 
 let client: SDKClient | null = null;

@@ -4,22 +4,25 @@ import {
 } from "viem";
 import type { SourceChain } from "./components/cctpSourceChains";
 
-// Deposit into an Arc Earn vault straight from another chain, in one signature on that chain.
+// Deposit into an Arc Earn vault, or into the user's Gateway balance, straight from another chain, in one signature on
+// that chain.
 //
 // Circle CCTP post-mint actions, using only Circle's own contracts: the burn on the source chain carries hook
 // data telling Circle's GenericExecutor on Arc what to do with the minted USDC. Circle's Forwarding Service
 // submits the Arc transaction (its fee is paid upfront in USDC on the source chain). The executor mints the USDC,
-// hands it to Circle's DepositForHandler, and the handler calls the vault's ERC-4626 deposit(amount, user), so the
-// vault shares go straight to the user. Mint and deposit happen in one transaction: if the deposit reverts, the
-// mint reverts too and the transfer waits, signed by Circle, until it is completed (see finishOnArc in the UI).
-// That is why the UI checks the vault accepts the deposit before the user signs.
+// hands it to Circle's DepositForHandler, and the handler makes one call with it: the vault's ERC-4626
+// deposit(amount, user), so the vault shares go straight to the user, or the Gateway Wallet's
+// depositFor(USDC, user, amount), which credits the user's own Gateway balance on Arc. Mint and deposit happen in one
+// transaction: if the deposit reverts, the mint reverts too and the transfer waits, signed by Circle, until it is
+// completed (see finishOnArc in usePostMint.ts). That is why the UI checks beforehand that the deposit is accepted.
 //
 // Wire format, checked against Circle's App Kit 1.24 (buildDepositForGenericExecutorPayload,
 // buildForwardingHookDataWithPayload) and Circle's HookDataLib, and simulated against the real Arc vaults:
 //   hookData = cctp-forward frame (version 1, length 0) ‖ circle-generic-executor frame (version 1, length n) ‖ payload
 //   payload  = abi.encode(uint8 1, bytes32 recoveryAddress, address handler, bytes handlerData)
 //   handlerData (DepositForHandler) = abi.encode(address target, address spender, bytes calldata, uint256[] amountIndices)
-//   calldata = vault.deposit(0, user); the handler writes the minted amount at byte offset 4.
+//   calldata = vault.deposit(0, user), the handler writes the minted amount at byte offset 4; or
+//   gatewayWallet.depositFor(USDC, user, 0), at byte offset 68 (the same as Unified Balance Kit 1.10's fast deposit).
 // Addresses: Circle "CCTP contract addresses" (mainnet).
 
 export const ARC_DOMAIN = 26;
@@ -27,6 +30,7 @@ export const IRIS_API = "https://iris-api.circle.com";
 export const TOKEN_MESSENGER_WITH_FEES = "0x71f54F818671cD0D7ea140Da213e5C8b5C92a408" as const;
 export const GENERIC_EXECUTOR = "0xFa7be2f04F3Ad4ca969260729c6d45B5625984A7" as const;
 export const DEPOSIT_FOR_HANDLER = "0x16529813203f77E036576666336554a1210dce4D" as const;
+const GATEWAY_WALLET = "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE" as const;
 const MESSAGE_TRANSMITTER = "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64" as const;
 const USED_NONCES_ABI = parseAbi(["function usedNonces(bytes32 nonce) view returns (uint256)"]);
 // Set to false to hide "From another chain" in Earn.
@@ -40,16 +44,25 @@ export const TMWF_ABI = parseAbi([
 export const EXECUTOR_ABI = parseAbi(["function execute(bytes message, bytes attestation)"]);
 const EXECUTOR_EVENTS = parseAbi(["event Executed(bytes4 indexed transport,uint8 version,address indexed handler,address indexed token,uint256 amount,bytes32 nonce)"]);
 const VAULT_ABI = parseAbi(["function deposit(uint256 assets, address receiver) returns (uint256)"]);
+const GATEWAY_ABI = parseAbi(["function depositFor(address token, address depositor, uint256 value)"]);
 const ARC_USDC = "0x3600000000000000000000000000000000000000" as const;
 
 const frame = (name: string, version: number, length: number) =>
   concat([pad(stringToHex(name), { size: 24, dir: "right" }), numberToHex(version, { size: 4 }), numberToHex(length, { size: 4 })]);
 
-/** Hook data for one deposit: the vault shares go to the user's own address on Arc. */
-export function buildEarnHook(user: `0x${string}`, vault: `0x${string}`): Hex {
-  const depositCall = encodeFunctionData({ abi: VAULT_ABI, functionName: "deposit", args: [0n, user] });
-  const handlerData = encodeAbiParameters(parseAbiParameters("address,address,bytes,uint256[]"), [vault, vault, depositCall, [4n]]);
-  const payload = encodeAbiParameters(parseAbiParameters("uint8,bytes32,address,bytes"), [1, pad(user), DEPOSIT_FOR_HANDLER, handlerData]);
+/** The one call Circle's handler makes on Arc with the USDC that arrived. `at`: where in it the amount goes. */
+export interface ArcAction { target: `0x${string}`; call: Hex; at: bigint }
+/** The vault shares go to the user's own address on Arc. */
+export const intoVault = (user: `0x${string}`, vault: `0x${string}`): ArcAction =>
+  ({ target: vault, call: encodeFunctionData({ abi: VAULT_ABI, functionName: "deposit", args: [0n, user] }), at: 4n });
+/** Credited to the user's own Gateway balance on Arc. */
+export const intoGateway = (user: `0x${string}`): ArcAction =>
+  ({ target: GATEWAY_WALLET, call: encodeFunctionData({ abi: GATEWAY_ABI, functionName: "depositFor", args: [ARC_USDC, user, 0n] }), at: 68n });
+const handlerData = (a: ArcAction) => encodeAbiParameters(parseAbiParameters("address,address,bytes,uint256[]"), [a.target, a.target, a.call, [a.at]]);
+
+/** Hook data for one deposit. */
+export function buildHook(user: `0x${string}`, action: ArcAction): Hex {
+  const payload = encodeAbiParameters(parseAbiParameters("uint8,bytes32,address,bytes"), [1, pad(user), DEPOSIT_FOR_HANDLER, handlerData(action)]);
   const hook = concat([frame("cctp-forward", 1, 0), frame("circle-generic-executor", 1, size(payload)), payload]);
   if (size(hook) > 1024) throw new Error("Hook data too large.");
   return hook;
@@ -60,15 +73,13 @@ const HANDLER_ABI = parseAbi([
   "function handle(ExecutionContext ctx, bytes data)",
 ]);
 
-/** Dry run of the exact Arc step: Circle's handler, called as the executor, deposits `amount` into the vault for
- *  the user (eth_call, USDC given to the handler by a balance override). False means the Arc side would revert now,
- *  so the user isn't asked to sign. Morpho V2 vaults report maxDeposit = 0, so it can't be used for this check. */
-export async function vaultAccepts(arc: PublicClient, vault: `0x${string}`, user: `0x${string}`, amount: bigint): Promise<boolean> {
-  const depositCall = encodeFunctionData({ abi: VAULT_ABI, functionName: "deposit", args: [0n, user] });
-  const handlerData = encodeAbiParameters(parseAbiParameters("address,address,bytes,uint256[]"), [vault, vault, depositCall, [4n]]);
+/** Dry run of the exact Arc step: Circle's handler, called as the executor, makes the deposit for the user (eth_call,
+ *  USDC given to the handler by a balance override). False means the Arc side would revert now, so the user isn't asked
+ *  to sign. Morpho V2 vaults report maxDeposit = 0, so it can't be used for this check. */
+export async function arcAccepts(arc: PublicClient, action: ArcAction, user: `0x${string}`, amount: bigint): Promise<boolean> {
   const data = encodeFunctionData({
     abi: HANDLER_ABI, functionName: "handle",
-    args: [{ sourceDomain: 0, sender: "0x", nonce: `0x${"00".repeat(32)}`, recoveryAddress: pad(user), tokenId: `0x${"00".repeat(32)}`, token: ARC_USDC, amount }, handlerData],
+    args: [{ sourceDomain: 0, sender: "0x", nonce: `0x${"00".repeat(32)}`, recoveryAddress: pad(user), tokenId: `0x${"00".repeat(32)}`, token: ARC_USDC, amount }, handlerData(action)],
   });
   try {
     // Arc USDC is the native balance (18 decimals) seen through a 6-decimal ERC-20.
@@ -79,17 +90,17 @@ export async function vaultAccepts(arc: PublicClient, vault: `0x${string}`, user
   }
 }
 
-export interface EarnQuote {
+export interface PostMintQuote {
   signedQuote: Hex;
   fee: bigint;
-  expiresAt: number | null; // unix seconds; null when the quote expires by block number
+  expiresAt: number | null; // unix seconds; for a quote that ends with a block (Ethereum), when Circle expects that block
   hook: Hex;
   amount: bigint;
   fast: boolean;
 }
 
 /** Circle's signed fee quote. It binds the forwarding to this exact hook data. */
-export async function fetchEarnQuote(src: SourceChain, amount: bigint, hook: Hex, signal?: AbortSignal): Promise<EarnQuote> {
+export async function fetchQuote(src: SourceChain, amount: bigint, hook: Hex, signal?: AbortSignal): Promise<PostMintQuote> {
   const requests: object[] = [{ type: "FORWARD", params: { destinationCaller: pad(GENERIC_EXECUTOR), hookData: hook } }];
   if (src.fastTransfer) requests.unshift({ type: "PRE_FINALITY" });
   const res = await fetch(`${IRIS_API}/v2/quote/burn/usdc/${src.domain}/${ARC_DOMAIN}`, {
@@ -99,7 +110,7 @@ export async function fetchEarnQuote(src: SourceChain, amount: bigint, hook: Hex
   const j = await res.json().catch(() => null);
   if (!res.ok || !j) {
     const code = String(j?.code ?? j?.error ?? j?.message ?? "");
-    if (/SERVICE_NOT_ENABLED/i.test(code) || res.status === 503) throw new Error(`Deposits from ${src.name} aren't available yet.`);
+    if (/SERVICE_NOT_ENABLED/i.test(code) || res.status === 503) throw new Error(`Circle isn't taking these deposits from ${src.name} right now.`);
     throw new Error("Couldn't get a fee quote from Circle. Please try again.");
   }
   if (String(j.burnAmount) !== amount.toString()) throw new Error("Circle quoted a different amount. Please try again.");
@@ -108,13 +119,23 @@ export async function fetchEarnQuote(src: SourceChain, amount: bigint, hook: Hex
   return {
     signedQuote: j.signedQuote as Hex,
     fee: BigInt(j.feeTotalAmount),
-    expiresAt: j?.expiry?.mode === "TIMESTAMP" ? Number(j.expiry.expiresAt) : null,
+    expiresAt: Number(j?.expiry?.mode === "TIMESTAMP" ? j.expiry.expiresAt : j?.expiry?.blockEstimatedAt) || null,
     hook, amount, fast: src.fastTransfer,
   };
 }
 
+/**
+ * Is the address the user's on Arc too? A normal wallet's is. A contract wallet (Safe, Coinbase Smart Wallet) has to exist
+ * there as well: otherwise the deposit would belong to an address that nobody may be able to use.
+ */
+export async function sameOnArc(arc: PublicClient, src: SourceChain, owner: `0x${string}`): Promise<boolean> {
+  const code = await createPublicClient({ chain: src.chain, transport: http() }).getCode({ address: owner });
+  if (!code || code === "0x" || code.toLowerCase().startsWith("0xef0100")) return true; // 0xef0100: a normal wallet with EIP-7702
+  return (await arc.getCode({ address: owner }))?.toLowerCase() === code.toLowerCase();
+}
+
 /** The fee the source-chain contract will actually charge for this quote must match what we showed. */
-export async function checkQuoteOnchain(src: SourceChain, q: EarnQuote): Promise<void> {
+export async function checkQuoteOnchain(src: SourceChain, q: PostMintQuote): Promise<void> {
   const spc = createPublicClient({ chain: src.chain, transport: http() });
   const code = await spc.getCode({ address: TOKEN_MESSENGER_WITH_FEES });
   if (!code || code === "0x") throw new Error(`Deposits from ${src.name} aren't available yet.`);
@@ -122,7 +143,7 @@ export async function checkQuoteOnchain(src: SourceChain, q: EarnQuote): Promise
   if (token.toLowerCase() !== src.usdc.toLowerCase() || fee !== q.fee) throw new Error("Circle's fee changed. Please review it again.");
 }
 
-export const quoteFresh = (q: EarnQuote, marginSec = 40) => q.expiresAt === null || q.expiresAt - Date.now() / 1000 > marginSec;
+export const quoteFresh = (q: PostMintQuote, marginSec = 40) => q.expiresAt === null || q.expiresAt - Date.now() / 1000 > marginSec;
 
 export type ForwardStatus =
   | { state: "pending" }

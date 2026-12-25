@@ -11,8 +11,8 @@ const POOLS = {
   '0x81d40f21f12a8f0e3252bccb954d722d4c464b64': 'bridge', // CCTP MessageTransmitterV2
   '0x71f54f818671cd0d7ea140da213e5c8b5c92a408': 'bridge', // CCTP TokenMessengerWithFees
   '0x431871229103b780868f8c6bb820cd16ecf942bc': 'bridge', // CCTP CrossChainTokenService
-  '0xfa7be2f04f3ad4ca969260729c6d45b5625984a7': 'bridge', // GenericExecutor
-  '0x16529813203f77e036576666336554a1210dce4d': 'bridge', // DepositForHandler
+  '0xfa7be2f04f3ad4ca969260729c6d45b5625984a7': 'deposit', // GenericExecutor
+  '0x16529813203f77e036576666336554a1210dce4d': 'deposit', // DepositForHandler
   '0x77777777dcc4d5a8b6e418fd04d8997ef11000ee': 'gateway', // Gateway Wallet
   '0x2222222d7164433c4c09b0b0d809a9b52c04c205': 'gateway', // Gateway Minter
   '0x34cd04070dd72b14e241112f6d83812df5af7fcd': 'borrow', // Morpho Blue

@@ -29,7 +29,7 @@ function DirIcon({ label, tone, color }: { label: string; tone: "in" | "out" | "
   const icon = out ? <ArrowUp size={22} strokeWidth={2.6} /> : inn ? <ArrowDown size={22} strokeWidth={2.6} />
     : label === "Swap" ? <Repeat size={20} strokeWidth={2.4} /> : label === "Bridge" ? <Link2 size={20} strokeWidth={2.4} />
     : label === "Approve" ? <ShieldCheck size={20} strokeWidth={2.4} /> : label === "Route" ? <RouteIcon size={20} strokeWidth={2.4} />
-    : label === "Earn" ? <PiggyBank size={20} strokeWidth={2.4} /> : label === "Borrow" ? <HandCoins size={20} strokeWidth={2.4} /> : <ArrowUpRight size={20} strokeWidth={2.4} />;
+    : label === "Earn" || label === "Deposit" ? <PiggyBank size={20} strokeWidth={2.4} /> : label === "Borrow" ? <HandCoins size={20} strokeWidth={2.4} /> : <ArrowUpRight size={20} strokeWidth={2.4} />;
   return (
     <span style={{ width: 46, height: 46, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#FFFFFF", background: `radial-gradient(circle at 35% 30%, ${c}CC 0%, ${c} 70%)`, boxShadow: `0 8px 16px -8px ${c}, inset 0 1px 0 rgba(255,255,255,0.4)` }}>
       {icon}
@@ -75,7 +75,8 @@ export default function TxHistoryMainnet({ address }: { address: string }) {
     setTimeout(() => setCopiedHash(null), 1500);
   }
 
-  const shown = filter === "all" ? txs : txs.filter((tx) => metaFor(tx, address, diamond).label === filter);
+  // A deposit from another chain goes into a vault or into Gateway: it is listed with Earn.
+  const shown = filter === "all" ? txs : txs.filter((tx) => { const l = metaFor(tx, address, diamond).label; return (l === "Deposit" ? "Earn" : l) === filter; });
   const status = (s: string) => (s === "ok" ? { label: "Success", color: "#22B573" } : s === "error" ? { label: "Failed", color: "#E5484D" } : { label: "Pending", color: "#E0A100" });
 
   const filterBtn = (on: boolean) => ({

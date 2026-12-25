@@ -17,13 +17,13 @@ import { arriveActivity } from "../activity";
 
 const FEE = 200000n;
 let w: { balance: bigint; allowance: bigint; accepts: boolean; onchainFee: bigint; quoteOver: object; quotes: any[]; ttl: number; message: object | null; netDown: number; executed: boolean; used: bigint; simulate: Error | null; receipt: (h: Hex, o?: (r: object) => void) => object };
-let wallet: FakeWallet; const onDone = vi.fn();
+let wallet: FakeWallet; const onDone = vi.fn(); let mine: (chain: number) => string | undefined;
 const key = `flowfi-xearn-${ME}`;
 const log = () => ({ address: EXECUTOR, topics: encodeEventTopics({ abi: EV, eventName: "Executed", args: { transport: "0x00000001", handler: HANDLER, token: BASE_USDC } }), data: encodeAbiParameters(parseAbiParameters("uint8,uint256,bytes32"), [1, 1n, h32("1")]), blockNumber: 1n, logIndex: 0, transactionHash: h32("f"), transactionIndex: 0, blockHash: h32("0"), removed: false });
 const delivered = { forwardState: "COMPLETE", forwardTxHash: h32("f") };
 
 beforeEach(() => {
-  vi.useFakeTimers(); localStorage.clear(); wallet = new FakeWallet(); onDone.mockClear();
+  vi.useFakeTimers(); localStorage.clear(); wallet = new FakeWallet(); onDone.mockClear(); mine = () => undefined;
   w = { balance: 500_000000n, allowance: 0n, accepts: true, onchainFee: FEE, quoteOver: {}, quotes: [], ttl: 300, message: delivered, netDown: 0, executed: true, used: 0n, simulate: null, receipt: (h) => ({ status: "success", transactionHash: h }) };
   k.client = (id) => ({
     readContract: async ({ functionName, address, args }: { functionName: string; address: string; args: string[] }) => {
@@ -31,7 +31,7 @@ beforeEach(() => {
       if (functionName === "getFee") { expect(address).toBe(MESSENGER); return [w.onchainFee, BASE_USDC]; }
       return functionName === "allowance" ? w.allowance : w.balance;
     },
-    getCode: async () => "0x60",
+    getCode: async ({ address }: { address: string }) => (address === ME ? mine(id) : "0x60"),
     call: async (a: { account: string; to: string }) => { expect(id).toBe(5042); expect(a.account).toBe(EXECUTOR); expect(a.to).toBe(HANDLER); if (!w.accepts) throw new Error("reverted"); return {}; },
     simulateContract: async (r: object) => { if (w.simulate) throw w.simulate; return { request: r }; },
     waitForTransactionReceipt: async ({ hash, onReplaced }: { hash: Hex; onReplaced?: (r: object) => void }) => ({ logs: w.executed ? [log()] : [], ...w.receipt(hash, onReplaced) }),
@@ -107,6 +107,10 @@ describe("Circle couldn't deliver", () => {
     await go(); w.receipt = (_, on) => { on?.({ reason: "cancelled" }); return { status: "success", transactionHash: h32("e") }; }; w.executed = false;
     await click("Finish on Arc"); expect(text()).not.toContain("Deposited 100"); expect(saved()[key]).toBeTruthy(); expect(hasButton(/^Finish on Arc/)).toBe(true);
   });
+});
+
+it("a contract wallet that doesn't exist on Arc can't deposit there: its shares couldn't be moved", async () => {
+  mine = (c) => (c === 8453 ? "0x6001" : undefined); await screen(); await type("100"); expect(text()).toContain("Your wallet is a smart contract on Base"); expect(w.quotes).toEqual([]); expect(wallet.sent).toEqual([]);
 });
 
 describe("behind the bell", () => {

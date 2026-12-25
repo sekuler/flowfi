@@ -83,7 +83,7 @@ function group(me, erc20, sent) {
 }
 
 /** Which transactions need their receipt to know the other chain. */
-const crossesChains = (g) => g.to === MESSAGE_TRANSMITTER || g.to === TOKEN_MESSENGER || knownPool(g.to)?.kind === 'bridge'
+const crossesChains = (g) => g.to === MESSAGE_TRANSMITTER || g.to === TOKEN_MESSENGER || ['bridge', 'deposit'].includes(knownPool(g.to)?.kind)
   || g.legs.some((l) => l.sym && l.other === ZERO)
   // Vault shares that appear in a transaction the wallet didn't sign on Arc: a deposit sent straight from another chain.
   || (!g.mine && g.legs.some((l) => l.pool && !l.out && l.other === ZERO));

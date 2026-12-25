@@ -114,13 +114,13 @@ Proxy for Arcscan's (Blockscout-style) explorer API — used for transaction his
 
 ## `POST /api/rpc-proxy`
 
-JSON-RPC proxy for Arc Testnet, and Arc Mainnet with `?network=mainnet`. Two reasons this exists rather than calling an RPC directly from the browser: Arc's own public RPC (`rpc.testnet.arc.io`) doesn't return CORS headers, so direct browser calls to it fail; and a keyed provider (e.g. Alchemy) would otherwise require exposing that key in client-side source. This keeps any such key server-side only.
+JSON-RPC proxy for Arc Testnet, Arc Mainnet with `?network=mainnet`, and Solana with `?network=solana`. Two reasons this exists rather than calling an RPC directly from the browser: Arc's own public RPC (`rpc.testnet.arc.io`) doesn't return CORS headers, so direct browser calls to it fail; and a keyed provider (e.g. Alchemy) would otherwise require exposing that key in client-side source. This keeps any such key server-side only.
 
-**Body:** a JSON-RPC 2.0 call or a batch of up to 64 calls. Methods must be on the allowlist in the file; `eth_getLogs` must be scoped to 1–5 contract addresses and explicit numeric ranges are capped at 100,000 blocks.
+**Body:** a JSON-RPC 2.0 call or a batch of up to 64 calls. Methods must be on the allowlist in the file; `eth_getLogs` must be scoped to 1–5 contract addresses and explicit numeric ranges are capped at 100,000 blocks. For Solana: one call per request, only the methods the bridge needs, and `getBlock` without transactions.
 
-**Rate limit:** 300 calls/minute per IP (each call in a batch counts). Refuses to serve in production without Upstash Redis.
+**Rate limit:** 300 calls/minute per IP (each call in a batch counts), counted separately for Solana. Refuses to serve in production without Upstash Redis.
 
-**Env vars:** `ALCHEMY_API_KEY` (optional) — when set, Arc Mainnet calls go to Alchemy first and fall back to the public RPC if Alchemy is unavailable. `ARC_MAINNET_RPC_URL` (optional) — replaces the public mainnet RPC (`https://rpc.mainnet.arc.io`). `ARC_RPC_URL` (optional) — a keyed provider URL for Arc Testnet; falls back to the public `https://rpc.testnet.arc.io` if unset.
+**Env vars:** `ALCHEMY_API_KEY` (optional) — when set, Arc Mainnet calls go to Alchemy first and fall back to the public RPC if Alchemy is unavailable. `ARC_MAINNET_RPC_URL` (optional) — replaces the public mainnet RPC (`https://rpc.mainnet.arc.io`). `ARC_RPC_URL` (optional) — a keyed provider URL for Arc Testnet; falls back to the public `https://rpc.testnet.arc.io` if unset. Solana calls use the same `ALCHEMY_API_KEY`, up to 30,000 a day; without it, past that or when it fails, Solana's public RPCs are used.
 
 **Response:** the upstream RPC's raw response body and status code, passed through unmodified.
 

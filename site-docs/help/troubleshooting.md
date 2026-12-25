@@ -22,6 +22,11 @@ Standard (not Fast) transfers from Ethereum and Base can take 15 to 19 minutes.
 
 Your USDC isn't lost. The transfer is signed by Circle and saved. Open the same vault page again and finish the deposit on Arc from there.
 
+## My Gateway deposit hasn't arrived
+
+- **USDC you chose to have on Arc** usually arrives in under a minute. If it doesn't, open the Gateway page again on the same device and wallet. FlowFi checks the deposit, and shows **Finish on Arc** if Circle couldn't complete it.
+- **Other deposits from Base, Ethereum, Arbitrum or World Chain** take about 20 minutes. Gateway waits until that chain is final.
+
 ## A swap failed
 
 The price moved more than 0.5% between the quote and the transaction, so the minimum output wasn't met and the swap reverted. Your tokens stayed in your wallet. Refresh the quote and try again.

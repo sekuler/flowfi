@@ -55,6 +55,9 @@ describe("send and withdraw", () => {
     expect(k.spends[0]).toMatchObject({ amount: "10", token: "USDC", from: { allocations: { amount: "10", chain: "Arc" } }, to: { chain: "Base", recipientAddress: OTHER, useForwarder: true } });
     expect(text()).toContain("10 USDC delivered on Base."); expect(inputValue()).toBe("");
   });
+  it("Base to Base: what stays on a chain can be sent to others there", async () => {
+    await screen(); await click("Send"); await click(/^Base/); await type(OTHER, TO); await type("10"); await click("Send 10 USDC to Base"); expect(k.spends[0]).toMatchObject({ from: { allocations: { amount: "10", chain: "Base" } }, to: { chain: "Base", recipientAddress: OTHER, useForwarder: true } });
+  });
   it("withdraw always goes to the user's own wallet, whatever was typed under Send", async () => {
     await screen(); await click("Send"); await type(OTHER, TO); await click("Withdraw"); await type("10"); await click(/^Withdraw 10/); expect(k.spends[0].to.recipientAddress).toBe(ME);
   });

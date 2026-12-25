@@ -75,6 +75,10 @@ const METHOD_META: Record<string, { label: string; color: string }> = {
   "0x8e0250ee": { label: "Bridge", color: "#5B21B6" },
   "0x57ecfd28": { label: "Bridge", color: "#5B21B6" },
 };
+/** Circle's TokenMessengerWithFees on the other chains: USDC on its way straight into an Arc vault or the Gateway balance. */
+const DEPOSIT_FROM_ELSEWHERE = "0x71f54f818671cd0d7ea140da213e5c8b5c92a408";
+/** The user finished such a deposit on Arc by hand: execute(bytes,bytes) on Circle's GenericExecutor. */
+const finishedDeposit = (tx: Tx) => !tx.chain && tx.method === "0x1f6a1eb9" && (tx.to ?? "").toLowerCase() === "0xfa7be2f04f3ad4ca969260729c6d45b5625984a7";
 
 export const TYPE_ICON: Record<string, ReactNode> = {
   Send: <ArrowUpRight size={12} />,
@@ -84,6 +88,7 @@ export const TYPE_ICON: Record<string, ReactNode> = {
   Bridge: <Link2 size={12} />,
   Approve: <ShieldCheck size={12} />,
   Earn: <PiggyBank size={12} />,
+  Deposit: <PiggyBank size={12} />,
   Borrow: <HandCoins size={12} />,
 };
 
@@ -235,6 +240,7 @@ export function shortHash(h: string) {
 // direction; only a transaction with no recipient is a contract deployment.
 export function metaFor(tx: Tx, me: string, diamond: string | null) {
   if (tx.chain) return otherChainMeta(tx);
+  if (finishedDeposit(tx)) return { label: "Deposit", color: "#0B7A53" };
   const pa = protocolAction(tx);
   if (pa) return pa.kind === "Earn" ? { label: "Earn", color: "#0B7A53" } : { label: "Borrow", color: "#C2410C" };
   if (tx.transfers?.length && !BRIDGE_METHODS.includes(tx.method)) {
@@ -300,6 +306,7 @@ const Addr = ({ a }: { a: string }) => {
 // compact = leave the counterparty out of the text (for rows that show it on a second line).
 export function describeTx(tx: Tx, me: string, network: "testnet" | "mainnet", diamond: string | null, compact = false): ReactNode {
   if (tx.chain) return describeOtherChain(tx, compact);
+  if (finishedDeposit(tx)) return <>Finished a deposit from another chain</>;
   const tokenSymbol = KNOWN_TOKENS[tx.to.toLowerCase()] ?? "tokens";
   const domainNames = network === "mainnet" ? DOMAIN_NAMES_MAINNET : DOMAIN_NAMES;
   const pa = protocolAction(tx);
@@ -454,12 +461,14 @@ export function counterpartOf(tx: Tx, me: string): string {
   const nice = (a: string) => contactNameFor(a) ?? (tx.chain ? null : knownContract(a)?.name) ?? shortAddr(a);
   if (tx.chain) {
     const { ins, outs } = summarize(tx);
+    if (outs.length && !ins.length && isDepositToArc(tx)) return "Via Circle";
     if (tx.app) return tx.app;
     if (ins.length && outs.length) return "Swap";
     if (ins.length && ins[0].counterparty) return `From ${nice(ins[0].counterparty)}`;
     if (outs.length && outs[0].counterparty) return `To ${nice(outs[0].counterparty)}`;
     return tx.to ? `To ${nice(tx.to)}` : "—";
   }
+  if (finishedDeposit(tx)) return "Via Circle";
   const v = VAULTS.find((x) => x.address.toLowerCase() === (tx.to ?? "").toLowerCase());
   if (v) return v.name;
   if ((tx.to ?? "").toLowerCase() === MORPHO_BLUE.toLowerCase()) return "Morpho";
@@ -586,9 +595,11 @@ export async function fetchActivity(address: string, network: "testnet" | "mainn
 // Apps whose sends and receives are cross-chain transfers, so the row says Bridge instead of Send/Receive.
 const BRIDGE_APP = /bridge|relay|across|cctp|circle|li\.?fi|jumper|stargate|\beco\b|gas\.?zip|mayan|debridge|squid|socket|bungee|orbiter|\bhop\b|synapse|wormhole|layerzero/i;
 
+const isDepositToArc = (tx: Tx) => (tx.to ?? "").toLowerCase() === DEPOSIT_FROM_ELSEWHERE || !!tx.transfers?.some((t) => t.counterparty?.toLowerCase() === DEPOSIT_FROM_ELSEWHERE);
 function otherChainMeta(tx: Tx): { label: string; color: string } {
   const { ins, outs } = summarize(tx);
   const bridge = !!tx.app && BRIDGE_APP.test(tx.app);
+  if (outs.length && !ins.length && isDepositToArc(tx)) return { label: "Deposit", color: "#0B7A53" };
   switch (tx.op) {
     case "trade": return { label: "Swap", color: "#7C3AED" };
     case "send": return bridge ? { label: "Bridge", color: "#5B21B6" } : { label: "Send", color: "#16A34A" };
@@ -610,6 +621,7 @@ function describeOtherChain(tx: Tx, compact: boolean): ReactNode {
   const amt = (t: Transfer) => <>{formatAmount(t.amount, 4)} <Tok s={t.symbol} /></>;
   const via = tx.app ? <> via {tx.app}</> : null;
   if (meta.label === "Swap" && ins.length && outs.length) return <>Swapped {amt(outs[0])} for {amt(ins[0])}{tx.app ? <> on {tx.app}</> : null}</>;
+  if (meta.label === "Deposit") return <>Deposited {amt(outs[0])} on Arc</>;
   if (meta.label === "Bridge") {
     if (outs.length) return <>Bridged {amt(outs[0])}{via}</>;
     if (ins.length) return <>Received bridged {amt(ins[0])}{via}</>;

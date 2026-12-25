@@ -86,7 +86,7 @@ Market parameters were verified onchain with `idToMarketParams`, and each vault'
 
 | Contract | Chain | Address |
 |---|---|---|
-| TokenMessengerWithFees (Earn from another chain) | CCTP source chains | `0x71f54F818671cD0D7ea140Da213e5C8b5C92a408` |
+| TokenMessengerWithFees (Earn from another chain, USDC into Gateway) | CCTP source chains | `0x71f54F818671cD0D7ea140Da213e5C8b5C92a408` |
 
 USDC addresses and CCTP domains for every source chain of the native USDC bridge:
 

@@ -188,7 +188,7 @@ export function useOpened(tab: Where["tab"] | null, show: (part: string) => void
 /** The three stations of a journey, or null for something that happens in one place. */
 export function stationsOf(a: Activity): [string, string, string] | null {
   if (!travels(a) || !a.from || !a.to) return null;
-  if (a.kind === "gateway-in") return [`Sent from ${a.from}`, "Gateway confirms", "In your Gateway balance"];
+  if (a.kind === "gateway-in") return [`Sent from ${a.from}`, a.follow?.by === "circle" ? "Circle confirms" : "Gateway confirms", "In your Gateway balance"];
   const carrier = a.via?.startsWith("Circle") || a.kind === "gateway" ? "Circle" : a.via ?? "The route";
   return [`Sent from ${a.from}`, a.follow?.by === "circle" ? "Circle confirms" : `${carrier} delivers`, `${a.kind === "earn" ? "In" : "On"} ${a.to}`];
 }
@@ -199,7 +199,7 @@ export function lineOf(a: Activity): string {
   if (a.note) return a.note;
   if (a.stage === "sign") return "Circle has confirmed it. One signature on Arc is left.";
   if (a.stage === "stuck") return "It takes longer than usual. Open it to see what can be done.";
-  if (a.stage === "confirmed") return `Arriving ${a.kind === "earn" ? "in" : "on"} ${a.to ?? "Arc"}`;
+  if (a.stage === "confirmed") return `Arriving ${a.kind === "earn" || a.kind === "gateway-in" ? "in" : "on"} ${a.to ?? "Arc"}`;
   if (a.stage === "sent") return travels(a) ? (a.about ? `Usually takes ${a.about}` : "On its way") : "Waiting for the network";
   return "";
 }

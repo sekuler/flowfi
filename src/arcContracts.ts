@@ -2,7 +2,7 @@
 // instead of 0x81d4…. Every address is in ADDRESSES.md or in the file that uses it.
 import { VAULTS, MORPHO_BLUE } from "./components/morpho";
 
-export type ContractKind = "flowfi" | "swap" | "bridge" | "earn" | "borrow" | "gateway" | "batch" | "token";
+export type ContractKind = "flowfi" | "swap" | "bridge" | "earn" | "borrow" | "gateway" | "deposit" | "batch" | "token";
 export interface KnownContract { name: string; kind: ContractKind }
 
 const LIST: [string, string, ContractKind][] = [
@@ -16,8 +16,8 @@ const LIST: [string, string, ContractKind][] = [
   ["0x81d40f21f12a8f0e3252bccb954d722d4c464b64", "Circle CCTP", "bridge"], // MessageTransmitterV2
   ["0x71f54f818671cd0d7ea140da213e5c8b5c92a408", "Circle CCTP", "bridge"], // TokenMessengerWithFees
   ["0x431871229103b780868f8c6bb820cd16ecf942bc", "Circle CCTP", "bridge"], // CrossChainTokenService (EURC, cirBTC, WETH)
-  ["0xfa7be2f04f3ad4ca969260729c6d45b5625984a7", "Circle CCTP", "bridge"], // GenericExecutor (post-mint actions)
-  ["0x16529813203f77e036576666336554a1210dce4d", "Circle CCTP", "bridge"], // DepositForHandler (post-mint actions)
+  ["0xfa7be2f04f3ad4ca969260729c6d45b5625984a7", "Circle deposit", "deposit"], // GenericExecutor (post-mint actions: USDC that arrives goes straight into a vault or Gateway)
+  ["0x16529813203f77e036576666336554a1210dce4d", "Circle deposit", "deposit"], // DepositForHandler (the same)
   ["0x77777777dcc4d5a8b6e418fd04d8997ef11000ee", "Circle Gateway", "gateway"], // Gateway Wallet
   ["0x2222222d7164433c4c09b0b0d809a9b52c04c205", "Circle Gateway", "gateway"], // Gateway Minter
   ["0x4164ebcaf74670aa74c8d4f59de6157c0780f1bb", "Aave Forex", "borrow"],

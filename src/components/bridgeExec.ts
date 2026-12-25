@@ -100,12 +100,11 @@ async function currentChain(provider: EIP1193Provider, byId: Map<number, ChainMe
 
 // ---------- LI.FI ----------
 
-// Solana RPC for LI.FI's SDK (same setting the widget uses); Arc through FlowFi's own proxy.
+// Arc and Solana go through FlowFi's own proxy (api/rpc-proxy.js): Arc's RPC doesn't answer browsers, and Solana's needs a
+// key that must stay on the server. LI.FI adds its public RPCs for every other chain.
 export function lifiRpcUrls(): Record<number, string[]> {
-  const urls: Record<number, string[]> = { [ARC_MAINNET_CHAIN_ID]: [`${window.location.origin}/api/rpc-proxy?network=mainnet`] };
-  const sol = import.meta.env.VITE_SOLANA_RPC as string | undefined;
-  if (sol) urls[1151111081099710] = [sol];
-  return urls;
+  const proxy = `${window.location.origin}/api/rpc-proxy?network=`;
+  return { [ARC_MAINNET_CHAIN_ID]: [`${proxy}mainnet`], [SOLANA]: [`${proxy}solana`] };
 }
 
 // EVM wallet: the app's connected wallet. Solana/Bitcoin: the wallets connected in the bridge form (multiWallets.ts).

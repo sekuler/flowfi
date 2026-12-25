@@ -9,7 +9,7 @@ This uses Circle's CCTP post-mint actions and only Circle's own contracts.
 1. Open **Earn & Borrow** and pick a USDC Morpho vault.
 2. Under **Deposit from**, choose **From another chain** and select the source chain.
 3. Enter the amount. FlowFi shows Circle's fee, which is paid in USDC on the source chain, and checks that the vault will accept the deposit before you sign.
-4. Sign on the source chain. The first time, your wallet also asks you to approve USDC.
+4. Sign on the source chain. The first time, your wallet also asks you to approve USDC. If Circle's fee goes up noticeably while you are confirming, FlowFi stops and shows you the new fee first.
 5. Circle delivers the USDC on Arc and deposits it into the vault in the same transaction. The vault shares go straight to your wallet.
 
 ## What happens behind the scenes
@@ -44,4 +44,4 @@ Your USDC is never lost in between. If Circle can't finish the deposit right awa
 | DepositForHandler (Arc) | Circle | `0x16529813203f77E036576666336554a1210dce4D` |
 | TokenMessengerWithFees (source chains) | Circle | `0x71f54F818671cD0D7ea140Da213e5C8b5C92a408` |
 
-FlowFi deployed no contract for this feature.
+FlowFi deployed no contract for this feature. USDC deposits into your [Gateway balance](/use/gateway#usdc-from-base-ethereum-arbitrum-or-world-chain) work the same way.

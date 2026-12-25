@@ -11,6 +11,8 @@ import { UnifiedBalanceKit } from "@circle-fin/unified-balance-kit";
 import { createKitAdapter } from "../kitAdapter";
 import { isUserRejection, friendlyTxError } from "./UnconfirmedTx";
 import { arriveActivity, noteActivity, noteGatewayDeposit, shortAmount } from "../activity";
+import FastGatewayDeposit, { FAST_FROM, FAST_STORE } from "./FastGatewayDeposit";
+import { readSent } from "./usePostMint";
 
 // Circle Gateway on MAINNET: one balance across chains for USDC, EURC and cirBTC.
 // EURC/cirBTC support: Unified Balance Kit 1.9.0 (Oct 23, 2026). Chain list, token addresses and
@@ -24,6 +26,8 @@ import { arriveActivity, noteActivity, noteGatewayDeposit, shortAmount } from ".
 //  - EIP-712 BurnIntent types copied verbatim from Circle's gateway contracts (see gatewayTransfer.ts)
 // Transfers use Circle's Forwarding Service, so Circle mints on the destination chain and the
 // user needs no gas there. The connected browser wallet signs every step.
+// A deposit stays on the chain it comes from. For USDC from Base, Ethereum, Arbitrum and World Chain the user can choose to
+// have it on Arc instead: it goes over CCTP and is there in under a minute (FastGatewayDeposit.tsx).
 const GATEWAY_API = "https://gateway-api.circle.com";
 const GATEWAY_WALLET = "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE" as const;
 const GATEWAY_MINTER = "0x2222222d7164433c4C09B0b0D809a9b52C04C205" as const;
@@ -154,6 +158,10 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
   const [loadingBal, setLoadingBal] = useState(false);
 
   const [depChain, setDepChain] = useState("arc");
+  const [intoArc, setIntoArc] = useState(false); // the balance goes to Arc only when the user picks that
+  // A fast deposit from an earlier visit that hasn't arrived: open where it is shown.
+  useEffect(() => { const p = owner && readSent(FAST_STORE, owner); if (p) { setTokenSel("USDC"); setDepChain(p.src); setIntoArc(true); } }, [owner]);
+  const [fastState, setFastState] = useState({ working: false, arriving: 0 });
   const [depAmount, setDepAmount] = useState("");
   const [dStep, setDStep] = useState<"idle" | "busy" | "pending" | "done" | "error">("idle");
   const [dMsg, setDMsg] = useState<string | null>(null);
@@ -166,6 +174,9 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
   const [tMsg, setTMsg] = useState<string | null>(null);
 
   const dep = CHAINS.find((c) => c.key === depChain)!;
+  const canChoose = token === "USDC" && FAST_FROM.includes(depChain);
+  const fast = canChoose && intoArc;
+  const working = dStep === "busy" || tStep === "busy" || fastState.working;
   const from = CHAINS.find((c) => c.key === fromChain)!;
   const toEvm = CHAINS.find((c) => c.key === toChain);
   const toSolana = toChain === "solana";
@@ -181,7 +192,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
     if (!ks.includes(depChain)) setDepChain("arc");
     const f = ks.includes(fromChain) ? fromChain : "arc";
     if (f !== fromChain) setFromChain(f);
-    const toValid = (ks.includes(toChain) || (toChain === "solana" && solanaOk)) && toChain !== f;
+    const toValid = ks.includes(toChain) || (toChain === "solana" && solanaOk);
     if (!toValid) setToChain(ks.find((k) => k !== f) ?? "arc");
   }, [token, tab]);
   useEffect(() => { setDStep("idle"); setDMsg(null); setTStep("idle"); setTMsg(null); setDepAmount(""); setTAmount(""); }, [token]);
@@ -422,17 +433,15 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
   );
 
   // Chain picker: logo buttons instead of a plain <select>.
-  const chainPicker = (value: string, onPick: (k: string) => void, disabled: boolean, ariaLabel: string, showBal: false | "gateway" | "wallet" = false, exclude?: string | string[], list: { key: string; name: string }[] = tChains) => (
+  const chainPicker = (value: string, onPick: (k: string) => void, disabled: boolean, ariaLabel: string, showBal: false | "gateway" | "wallet" = false, list: { key: string; name: string }[] = tChains) => (
     <div role="radiogroup" aria-label={ariaLabel} style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 2 : Math.min(list.length, 3)}, minmax(0, 1fr))`, gap: 8 }}>
       {list.map((c) => {
         const on = value === c.key;
-        const excluded = Array.isArray(exclude) ? exclude.includes(c.key) : c.key === exclude;
-        const off = disabled || excluded;
         return (
-          <button key={c.key} type="button" role="radio" aria-checked={on} disabled={off} onClick={() => onPick(c.key)}
+          <button key={c.key} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => onPick(c.key)}
             style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 52, padding: "8px 10px", borderRadius: 14, textAlign: "left",
               border: on ? `1.5px solid ${BLUE}` : "1px solid rgba(255,255,255,0.95)", background: on ? "rgba(61,90,241,0.10)" : "rgba(255,255,255,0.8)", boxShadow: on ? "none" : "0 3px 10px -6px rgba(36,58,150,0.3)",
-              opacity: excluded ? 0.35 : 1, cursor: off ? "not-allowed" : "pointer" }}>
+              cursor: disabled ? "not-allowed" : "pointer" }}>
             <ChainLogo chain={c.key as ChainKey} size={26} />
             <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
               <span style={{ fontSize: 13.5, fontWeight: 600, color: INK }}>{c.name}</span>
@@ -462,9 +471,8 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
 
   const isWithdraw = tab === "withdraw";
   const sendRecipientOk = isWithdraw ? true : validRecipient;
-  const canSend = Number.isFinite(tAmt) && tAmt > 0 && tAmt < fromAvail && (isWithdraw || fromChain !== toChain) && sendRecipientOk && tStep !== "busy";
-  const sendLabel = tStep === "busy" ? "Transferring..." : !isWithdraw && fromChain === toChain ? "Pick a different destination"
-    : !tAmount ? "Enter an amount" : tAmt >= fromAvail ? `Not enough on ${from.name} (fee included)` : !sendRecipientOk ? "Enter a valid address"
+  const canSend = Number.isFinite(tAmt) && tAmt > 0 && tAmt < fromAvail && sendRecipientOk && tStep !== "busy";
+  const sendLabel = tStep === "busy" ? "Transferring..." : !tAmount ? "Enter an amount" : tAmt >= fromAvail ? `Not enough on ${from.name} (fee included)` : !sendRecipientOk ? "Enter a valid address"
     : isWithdraw ? `Withdraw ${tAmount} ${token} to ${to.name}` : `Send ${tAmount} ${token} to ${to.name}`;
   // Gas on Arc is paid in USDC, so deposit MAX leaves a little USDC behind there.
   const depMax = Math.max(0, (walletBal[depChain] ?? 0) - (depChain === "arc" && token === "USDC" ? 0.05 : 0));
@@ -503,7 +511,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
       {([["deposit", "Deposit"], ["send", "Send"], ["withdraw", "Withdraw"]] as const).map(([k, t]) => {
         const on = tab === k;
         return (
-          <button key={k} type="button" role="tab" aria-selected={on} disabled={tStep === "busy" || dStep === "busy"} onClick={() => { setTab(k); setTStep("idle"); setTMsg(null); }}
+          <button key={k} type="button" role="tab" aria-selected={on} disabled={working} onClick={() => { setTab(k); setTStep("idle"); setTMsg(null); }}
             style={{ flex: 1, height: 48, border: "none", background: "transparent", cursor: "pointer", fontSize: 16, fontWeight: on ? 600 : 500, color: on ? BLUE : MUTED, borderBottom: on ? `2.5px solid ${BLUE}` : "2.5px solid transparent", marginBottom: -1 }}>
             {t}
           </button>
@@ -512,17 +520,15 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
     </div>
   );
 
-  const depositPane = (
+  const standardDeposit = (
     <>
-      <span style={label}>From your wallet on</span>
-      {chainPicker(depChain, setDepChain, dStep === "busy", "Deposit from chain", "wallet")}
       {bigAmount("gw-dep-amount", depAmount, setDepAmount, dStep === "busy", () => setDepAmount(depMax > 0 ? floorDec(depMax) : ""))}
       {dep.slow && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", borderRadius: 12, background: "#FFF4E0", color: "#6A4308", fontSize: 12.5, lineHeight: 1.5 }}>
           <span>Deposits from {dep.name} take about <strong>20 minutes</strong> while {dep.name} finalizes (deposits from Arc are instant). Needs a little {dep.gas} on {dep.name} for gas.</span>
           {onOpenNativeBridge && token === "USDC" && (
             <span>
-              Just want your USDC on Arc now?{" "}
+              Just want it in your wallet on Arc?{" "}
               <button type="button" onClick={onOpenNativeBridge}
                 style={{ border: "none", background: "none", padding: 0, color: BLUE, fontWeight: 700, fontSize: 12.5, cursor: "pointer", textDecoration: "underline" }}>
                 Use Native Bridge (10–20 sec)
@@ -546,13 +552,46 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
     </>
   );
 
+  const depositPane = (
+    <>
+      <span style={label}>From your wallet on</span>
+      {chainPicker(depChain, (k) => { setDepChain(k); setIntoArc(!!owner && readSent(FAST_STORE, owner)?.src === k); }, working, "Deposit from chain", "wallet")}
+      {canChoose && (
+        <>
+          <span style={label}>Into your Gateway balance on</span>
+          <div role="radiogroup" aria-label="Gateway balance on" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
+            {[{ key: depChain, name: dep.name, time: "About 20 min", arc: false }, { key: "arc", name: "Arc", time: "Under a minute", arc: true }].map((o) => {
+              const on = o.arc === intoArc;
+              return (
+                <button key={o.key} type="button" role="radio" aria-checked={on} aria-label={`Keep it on ${o.name}, ${o.time.toLowerCase()}`} disabled={working} onClick={() => setIntoArc(o.arc)}
+                  style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 52, padding: "8px 10px", borderRadius: 14, textAlign: "left", cursor: working ? "not-allowed" : "pointer",
+                    border: on ? `1.5px solid ${BLUE}` : "1px solid rgba(255,255,255,0.95)", background: on ? "rgba(61,90,241,0.10)" : "rgba(255,255,255,0.8)", boxShadow: on ? "none" : "0 3px 10px -6px rgba(36,58,150,0.3)" }}>
+                  <ChainLogo chain={o.key as ChainKey} size={26} />
+                  <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                    <span style={{ fontSize: 13.5, fontWeight: 600, color: INK }}>{o.name}</span>
+                    <span style={{ fontSize: 12, color: MUTED }}>{o.time}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {fast ? (
+        <FastGatewayDeposit key={`${owner}-${depChain}`} owner={owner as `0x${string}`} provider={provider!} chain={depChain} setChain={setDepChain} gas={dep.gas}
+          field={(value, set, disabled, onMax) => bigAmount("gw-dep-amount", value, set, disabled, onMax)} button={primary}
+          onState={setFastState} onDone={() => { refresh(); setTimeout(refresh, 4000); }} onStay={() => setIntoArc(false)} />
+      ) : standardDeposit}
+    </>
+  );
+
   const sendPane = (
     <>
       <span style={label}>From Gateway balance on</span>
-      {chainPicker(fromChain, (k) => { setFromChain(k); if (!isWithdraw && k === toChain) setToChain(tChains.find((c) => c.key !== k)!.key); }, tStep === "busy", "Send from chain", "gateway")}
+      {chainPicker(fromChain, setFromChain, tStep === "busy", "Send from chain", "gateway")}
       <span style={label}>{isWithdraw ? "To your wallet on" : "To"}</span>
-      {/* Withdraw may go back to the same chain (Circle mints there, no Gateway fee for same-chain); Send still needs another chain. */}
-      {chainPicker(toChain, setToChain, tStep === "busy", "Send to chain", false, isWithdraw ? undefined : fromChain, toList)}
+      {/* The same chain is fine too: Circle mints there, without a transfer fee. */}
+      {chainPicker(toChain, setToChain, tStep === "busy", "Send to chain", false, toList)}
       {bigAmount("gw-t-amount", tAmount, setTAmount, tStep === "busy", sendMax)}
       {isWithdraw ? (
         <div style={{ padding: "10px 14px", borderRadius: 12, background: "rgba(61,90,241,0.07)", fontSize: 12.5, color: MUTED, lineHeight: 1.5 }}>
@@ -579,7 +618,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
           {TOKEN_LIST.map((t) => {
             const on = token === t;
             return (
-              <button key={t} type="button" role="radio" aria-checked={on} onClick={() => setTokenSel(t)} disabled={dStep === "busy" || tStep === "busy"}
+              <button key={t} type="button" role="radio" aria-checked={on} onClick={() => setTokenSel(t)} disabled={working}
                 style={{ display: "flex", alignItems: "center", gap: 8, height: 40, padding: "0 16px", borderRadius: 12, border: "none", cursor: "pointer", fontSize: 14.5, fontWeight: on ? 700 : 500, background: on ? "#FFFFFF" : "transparent", color: on ? BLUE : PAGE_MUTED, boxShadow: on ? "0 2px 8px -2px rgba(36,58,150,0.25)" : "none" }}>
                 <TokenLogo symbol={t} size={22} /> {t}
               </button>
@@ -617,6 +656,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
                     <span style={{ fontSize: 13, color: MUTED }}>{c.name}</span>
                     <span style={{ fontSize: 17, fontWeight: 700, color: has ? INK : "#9AA1B5", fontVariantNumeric: "tabular-nums" }}>{bal?.[c.key] ? fmt(bal[c.key].available) : "…"}</span>
                     {arrivingHere?.chain === c.key && <span style={{ fontSize: 11, color: BLUE, fontWeight: 600 }}>+{fmt(arrivingHere.amount)} arriving</span>}
+                    {c.key === "arc" && token === "USDC" && fastState.arriving > 0 && <span style={{ fontSize: 11, color: BLUE, fontWeight: 600 }}>+{fmt(fastState.arriving)} arriving</span>}
                   </span>
                 </div>
               );
