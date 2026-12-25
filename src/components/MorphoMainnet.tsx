@@ -70,6 +70,8 @@ type EarnAction = "deposit" | "withdraw";
 type BorrowAction = "collateral" | "borrow" | "repay" | "withdraw";
 
 const usd = (n: number, d = 2) => n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+/** What a rate adds, or takes away while it is below zero: "+$1.2", "-$0.0004", and "$0.00" without a sign. `show` writes the amount itself. */
+const signed = (n: number, show: (n: number) => string) => { const v = show(Math.abs(n)); return `${!/[1-9]/.test(v) ? "" : n < 0 ? "-" : "+"}${v}`; };
 const compact = (n: number, cur = "$") => n >= 1e6 ? `${cur}${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${cur}${(n / 1e3).toFixed(2)}k` : `${cur}${usd(n)}`;
 const pct = (n: number | null) => (n === null ? "—" : `${(n * 100).toFixed(2)}%`);
 const u6 = (v: bigint) => Number(formatUnits(v, USDC_DECIMALS));
@@ -994,8 +996,8 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
           {earnAction === "deposit" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 12, borderRadius: 12, background: "#F5F7FF" }}>
               {row("APY now", pct(apyNow))}
-              {row("Est. monthly earnings", apyNow !== null ? `+${cur}${usd((amtNum * apyNow) / 12)}` : "—")}
-              {row("Est. yearly earnings", apyNow !== null ? `+${cur}${usd(amtNum * apyNow)}` : "—", true)}
+              {row("Est. monthly earnings", apyNow !== null ? signed((amtNum * apyNow) / 12, (n) => `${cur}${usd(n)}`) : "—")}
+              {row("Est. yearly earnings", apyNow !== null ? signed(amtNum * apyNow, (n) => `${cur}${usd(n)}`) : "—", true)}
             </div>
           )}
           </>)}
@@ -1022,7 +1024,7 @@ export default function MorphoMainnet({ browserAddress, provider, onConnect, sta
     const sideStats = [
       ...(!isAave ? [["Vault shares", Number(formatUnits(vs.shares, 18)).toLocaleString("en-US", { maximumFractionDigits: 4 })]] : []),
       ["Current APY", pct(apyNow)],
-      ["Est. yearly", apyNow !== null ? `+${money(bal * apyNow)}` : "—"],
+      ["Est. yearly", apyNow !== null ? signed(bal * apyNow, money) : "—"],
     ];
     const positionCard = owner ? (
       <section style={{ ...card, gap: 14, border: has ? `1.5px solid ${BLUE}` : card.border }}>

@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Earn: estimated earnings of a vault whose rate is below zero right now are written as "-$0.0004" instead of "+$-0.0004".
 - USDC from World Chain: the token's address was written with a wrong capital letter, so its balance couldn't be read and the transfer couldn't start. Every chain of the USDC bridge is now checked against Circle's own list.
 - Front page: the white arcs of the USDC coin and a part of its stand were see-through, so the cards moving behind the coin showed through it.
 
