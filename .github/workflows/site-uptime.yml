@@ -1,0 +1,50 @@
+name: Site uptime
+
+# Checks flowfi.finance from outside, every 15 minutes: the pages open, Arc balances can be read,
+# the docs are up, and FlowFiSplitRouter is still owned by the FlowFi Owner Safe and not paused.
+# When three checks in a row fail, GitHub emails the repository owner. No secrets are used and nothing is sent onchain.
+on:
+  schedule:
+    - cron: "3,18,33,48 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: site-uptime
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Pages, Arc connection, docs and router
+        env:
+          SITE: https://www.flowfi.finance
+          DOCS: https://docs.flowfi.finance
+          ROUTER: "0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6"
+          SAFE: "a50ffedfc93edb81f8bcc23507db8adde7ee8be0"
+        run: |
+          rpc() { curl -sf -m 20 -X POST "$SITE/api/rpc-proxy?network=mainnet" -H 'Content-Type: application/json' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}"; }
+          call() { rpc eth_call "[{\"to\":\"$ROUTER\",\"data\":\"$1\"},\"latest\"]" | jq -er '.result'; }
+          check() {
+            html=$(curl -sf -m 20 "$SITE/") || { echo "the front page does not open"; return 1; }
+            js=$(grep -o '/assets/index-[A-Za-z0-9_-]*\.js' <<<"$html" | head -1)
+            [ -n "$js" ] && curl -sf -m 30 -o /dev/null "$SITE$js" || { echo "the app's code does not load"; return 1; }
+            for p in swap bridge earn gateway live print dashboard history; do
+              curl -sf -m 20 -o /dev/null "$SITE/$p" || { echo "/$p does not open"; return 1; }
+            done
+            curl -sf -m 20 -o /dev/null "$DOCS/" || { echo "the docs do not open"; return 1; }
+            at=$(rpc eth_getBlockByNumber '["latest",false]' | jq -er '.result.timestamp') || { echo "Arc can't be read through the site"; return 1; }
+            [ $(( $(date +%s) - at )) -lt 600 ] || { echo "the newest Arc block is older than 10 minutes"; return 1; }
+            owner=$(call 0x8da5cb5b) || { echo "the router can't be read"; return 1; }
+            [ "${owner: -40}" = "$SAFE" ] || { echo "the router's owner changed: $owner"; return 1; }
+            paused=$(call 0x5c975abb) || { echo "the router can't be read"; return 1; }
+            [[ "$paused" =~ ^0x0+$ ]] || { echo "the router is paused"; return 1; }
+          }
+          for try in 1 2 3; do
+            if check; then echo "flowfi.finance is up."; exit 0; fi
+            [ "$try" = 3 ] || sleep 60
+          done
+          echo "::error::flowfi.finance failed three checks in a row"
+          exit 1
