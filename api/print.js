@@ -29,9 +29,10 @@ const limits = redis ? {
 } : null;
 
 const FRESH_SECONDS = 7200;
-const FRESH_EMPTY_SECONDS = 600; // a wallet with nothing yet may make its first move any minute
+const FRESH_NEW_SECONDS = 600; // a wallet with little or nothing yet: its next move is worth seeing soon, and it is cheap to read
+const FEW = 40;
 const KEEP_SECONDS = 86400; // an older copy is still shown when a new one can't be read, instead of an error
-const isFresh = (v) => Date.now() / 1000 - v.at < (v.moves.length ? FRESH_SECONDS : FRESH_EMPTY_SECONDS);
+const isFresh = (v) => Date.now() / 1000 - v.at < (v.moves.length > FEW ? FRESH_SECONDS : FRESH_NEW_SECONDS);
 const personOf = (ip, agent) => createHash('sha256').update(`${ip}|${String(agent ?? '').slice(0, 300)}`).digest('hex').slice(0, 32);
 const memory = new Map();
 async function read(key) {

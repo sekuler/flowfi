@@ -9,6 +9,12 @@ export const COLORS: Record<Kind, string> = {
   gateway: "70,196,232", sent: "255,196,88", left: "255,150,54", other: "120,136,206",
 };
 const IDLE: [number, number, number] = [58, 80, 176];
+/** A bright colour for a dark ground: `turn` 0..1 is where it stands on the colour wheel. */
+function ink(turn: number): [number, number, number] {
+  const h = (((turn % 1) + 1) % 1) * 6, light = 0.63, c = 1 - Math.abs(2 * light - 1);
+  const at = (n: number) => 255 * (light + c * Math.min(0.5, Math.max(-0.5, Math.abs(((h + n) % 6) - 3) - 1.5)));
+  return [at(0), at(4), at(2)];
+}
 const FONT = "'Geist', system-ui, sans-serif";
 const DISPLAY = "'Bricolage Grotesque', 'Geist', system-ui, sans-serif";
 const TAU = Math.PI * 2;
@@ -22,8 +28,10 @@ export class PrintRenderer {
   private art = document.createElement("canvas"); // what has been drawn so far; only new parts are added each frame
   private rays: Ray[] = [];
   private lift: Float32Array = new Float32Array(STEPS + 1); // 0..1, how much the ridges swell at each point
+  private fan: Float32Array = new Float32Array(STEPS + 1); // the blades of a print with few transactions
   private wave: Float32Array = new Float32Array(STEPS + 1); // the wallet's own shape, -1..1
   private tint: string[] = [];
+  private calm = 0; // 1: hardly any transactions yet, 0: plenty. The fewer there are, the more the wallet's own fan shows
   private months: { angle: number; text: string }[] = [];
   private drawnTo = 0; // 0..1 around the circle
   private nextRay = 0;
@@ -57,10 +65,12 @@ export class PrintRenderer {
         c[0] += r * k; c[1] += g * k; c[2] += b * k; c[3] += k;
       }
     }
+    this.calm = Math.exp(-moves.filter((m) => m.kind !== "other").length / 30);
+    const own = 0.2 + 0.8 * this.calm, hue = seeded(`${this.seed} ink`), start = hue(), way = hue() < 0.5 ? -1 : 1;
     for (let i = 0; i <= STEPS; i++) {
       this.lift[i] = 1 - Math.exp(-weights[i] / 1.5);
-      const c = mix[i], a = Math.min(1, weights[i] * 1.6);
-      const at = (n: 0 | 1 | 2) => Math.round(IDLE[n] * (1 - a) + (c[3] ? c[n] / c[3] : 0) * a);
+      const c = mix[i], a = Math.min(1, weights[i] * 1.6), p = ink(start + (way * i) / STEPS); // the quiet days wear the whole colour wheel, turned by the address
+      const at = (n: 0 | 1 | 2) => Math.round((IDLE[n] * (1 - own) + p[n] * own) * (1 - a) + (c[3] ? c[n] / c[3] : 0) * a);
       this.tint[i] = `${at(0)},${at(1)},${at(2)}`;
     }
 
@@ -68,6 +78,9 @@ export class PrintRenderer {
     const parts = [2, 3, 5, 7].map((n) => ({ n, amp: (0.35 + random() * 0.65) / Math.sqrt(n), phase: random() * TAU }));
     const total = parts.reduce((s, p) => s + p.amp, 0);
     for (let i = 0; i <= STEPS; i++) this.wave[i] = parts.reduce((s, p) => s + p.amp * Math.sin((i / STEPS) * TAU * p.n + p.phase), 0) / total;
+    // The blades of the fan: as many as the address says. They step back as real days take their place.
+    const blades = 9 + Math.floor(random() * 7), turn = random() * Math.PI;
+    for (let i = 0; i <= STEPS; i++) this.fan[i] = this.calm * (Math.abs(Math.sin((i / STEPS) * Math.PI * blades + turn)) ** 0.7 - 0.5);
 
     this.rays = moves.filter((m) => m.kind !== "other").map((m) => {
       const at = (m.t - from) / span;
@@ -110,7 +123,7 @@ export class PrintRenderer {
   private radius(ridge: number, i: number) {
     const k = ridge / (RIDGES - 1); // 0 inside, 1 outside
     const base = 0.235 + k * 0.305;
-    return (base + this.wave[i] * 0.02 * (0.35 + k) + this.lift[i] * 0.115 * k ** 1.35) * this.size * 0.5 * 1.12;
+    return (base + this.wave[i] * 0.02 * (0.35 + k) + this.fan[i] * 0.13 * k ** 1.5 + this.lift[i] * 0.115 * k ** 1.35) * this.size * 0.5 * 1.12;
   }
 
   /** Adds everything between what is already drawn and `to` (0..1 around the circle). */
@@ -128,8 +141,8 @@ export class PrintRenderer {
       const lift = this.lift[i];
       for (let r = 0; r < RIDGES; r++) {
         const k = r / (RIDGES - 1);
-        g.strokeStyle = `rgba(${this.tint[i]},${0.26 + 0.3 * k * (0.4 + lift) + 0.3 * lift * k})`;
-        g.lineWidth = Math.max(1.05, (1 + 1.6 * lift * k) * u); // never thinner than a pixel, or phones lose the quiet days
+        g.strokeStyle = `rgba(${this.tint[i]},${0.26 + 0.3 * k * (0.4 + lift) + 0.3 * lift * k + this.calm * (0.12 + 0.34 * k)})`;
+        g.lineWidth = Math.max(1.05, (1 + 1.6 * lift * k + 0.7 * this.calm * k) * u); // never thinner than a pixel, or phones lose the quiet days
         g.beginPath();
         for (let j = i; j <= end; j++) {
           const a = TOP + (j / STEPS) * TAU, d = this.radius(r, j);

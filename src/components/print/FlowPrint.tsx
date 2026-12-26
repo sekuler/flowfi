@@ -245,6 +245,7 @@ export default function FlowPrint({ of, wallet, onOpen, onConnect, onBring }: Pr
 
       <p className="ffp-foot">
         Once around is 100 days, starting at the top. The ring swells on active days, and every ray is one transaction: the bigger it is, the longer the ray.
+        The shape and colours of the quiet days come from the wallet's address.
         Everything comes from public data on Arc. No amounts are shown.{data?.partial ? " This wallet is very busy, so the print uses its first few thousand movements." : ""}
       </p>
     </section>
