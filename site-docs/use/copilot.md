@@ -57,4 +57,4 @@ Write the wallet name (such as ali.eth) or paste the address. The card shows the
 
 ## Ask your wallet
 
-On Home, Copilot also answers questions about tokens and the market, such as "How much USDC do I have?" or "Find my last transaction". The numbers come from real data sources (live market data, technical indicators computed from real price history, and token unlock schedules), never from the AI itself. The AI only writes the plain-language summary on top.
+On Home, Copilot also answers questions about tokens and the market, such as "How much USDC do I have?" or "Find my last transaction". The numbers come from real data sources (live market data and technical indicators computed from real price history), never from the AI itself. The AI only writes the plain-language summary on top.

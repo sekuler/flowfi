@@ -20,7 +20,7 @@ import { useAtEnd } from "./useAtEnd";
 // nothing is sent without the user's own wallet.
 const ANALYSIS_SECTION_HEADERS = new Set([
   "TIMEFRAME", "KEY LEVELS", "MULTI-TIMEFRAME INSIGHT", "WHAT TO WATCH",
-  "Tokenomics", "Token Vesting & Unlocks", "PRICE STABILITY", "STABILITY NOTE", "Supply",
+  "Tokenomics", "PRICE STABILITY", "STABILITY NOTE", "Supply",
   "TOP PROTOCOLS", "STABLECOINS", "ECOSYSTEM INSIGHT",
 ]);
 

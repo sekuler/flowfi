@@ -1,6 +1,6 @@
 # FlowFi Backend API
 
-Internal reference for FlowFi's serverless backend endpoints (Vercel functions under `/api`). All secrets (Anthropic, LI.FI, Alchemy, Etherscan, DropsTab and other API keys) live server-side only — none of them are exposed to the browser.
+Internal reference for FlowFi's serverless backend endpoints (Vercel functions under `/api`). All secrets (Anthropic, LI.FI, Alchemy, Etherscan and other API keys) live server-side only — none of them are exposed to the browser.
 
 ---
 
@@ -50,23 +50,6 @@ Real-time market data and technical analysis for any coin, computed server-side 
 `assetType` is either `"crypto_asset"` (normal technical analysis applies) or `"stablecoin"` (detected via CoinGecko category tags or low 30-day volatility — the frontend renders a different, stability-focused view instead of RSI/MACD/support-resistance, which would be misleading for a pegged asset).
 
 A `timeframes` entry is `null` when there isn't enough real historical data to compute it honestly (e.g. `1M` for most coins on the free tier) — never filled with a guess.
-
----
-
-## `GET /api/dropstab`
-
-Live token unlock/vesting data via the DropsTab Builders Program API.
-
-**Query params:**
-| Param | Required | Description |
-|---|---|---|
-| `coinSlug` | Yes | Coin identifier — matched against DropsTab's own `coinSlug` or `coinSymbol` fields (not necessarily the same as a CoinGecko id) |
-
-**How it works:** Our Builders Program tier only includes the general overview endpoint (`/tokenUnlocks`), not per-coin lookups. This endpoint fetches that overview in parallel batches of pages (up to ~101 pages) and searches for a match. No reliance on in-memory state persisting between requests — Vercel serverless instances aren't guaranteed to be warm/shared, so every request re-searches from scratch via parallel batches rather than a slow sequential crawl.
-
-**Rate limit:** 10 requests/minute per IP, via Upstash Redis — shared across every serverless instance, not an in-memory approximation. Skipped entirely (not approximated) if `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` aren't set.
-
-**Response:** DropsTab's raw item for the matched coin (allocations array with `tokenUnlockProgress` per allocation), or a 404 if not found in their tracked list. Not every project — especially fully-vested ones — is tracked.
 
 ---
 
@@ -139,5 +122,5 @@ Proxies the routing APIs behind FlowFi's bridge and swap (LI.FI, plus Relay, Eco
 ## Shared conventions
 
 - All secrets are read from `process.env.*` with **no `VITE_` prefix** — Vite bundles `VITE_`-prefixed env vars into client-side JS, so anything with that prefix is effectively public. Server-only secrets must never use it.
-- Endpoints backed by a shared, metered secret (Claude, market analysis, DropsTab, explorer, RPC, routing, prices) apply a per-IP rate limit via Upstash Redis. If Redis can't be reached, read-only endpoints keep serving and the AI endpoints refuse, so an outage never takes the site down or runs up the AI bill.
+- Endpoints backed by a shared, metered secret (Claude, market analysis, explorer, RPC, routing, prices) apply a per-IP rate limit via Upstash Redis. If Redis can't be reached, read-only endpoints keep serving and the AI endpoints refuse, so an outage never takes the site down or runs up the AI bill.
 - Errors return a JSON body `{ error: string }` with an appropriate HTTP status — never a bare crash or an HTML error page.

@@ -202,7 +202,6 @@ When you ask Copilot about a token, the figures come from these sources and are 
 | RSI, EMA, MACD, support/resistance | Computed server-side | Standard formulas on real historical OHLCV, not AI-generated |
 | Mainnet net-worth prices (EUR/USD via EURC, USYC, BTC via cirBTC) | [CoinGecko](https://coingecko.com) | A token with no live price is left out of the dollar total, not guessed |
 | Earn APY | Morpho and Aave V4 APIs | Variable, set by each protocol |
-| Token unlock/vesting schedules | Live data from the DropsTab API, with a curated fallback list cross-checked against [DeFiLlama](https://defillama.com) and official project docs | DropsTab is checked first |
 
 </details>
 

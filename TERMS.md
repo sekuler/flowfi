@@ -16,7 +16,7 @@ Nothing on FlowFi — including AI Copilot's summaries, market analysis, or any 
 
 ## Third-party services
 
-FlowFi integrates services it doesn't operate, such as LI.FI and Relay (mainnet routing), Circle (CCTP, Gateway), Morpho (Earn & Borrow), CoinGecko and DropsTab (market data), Anthropic (the AI models behind Copilot and market analysis), and Upstash (backend storage, caching and rate-limiting). Each has its own terms, and FlowFi isn't responsible for their availability, accuracy, or conduct.
+FlowFi integrates services it doesn't operate, such as LI.FI and Relay (mainnet routing), Circle (CCTP, Gateway), Morpho (Earn & Borrow), CoinGecko (market data), Anthropic (the AI models behind Copilot and market analysis), and Upstash (backend storage, caching and rate-limiting). Each has its own terms, and FlowFi isn't responsible for their availability, accuracy, or conduct.
 
 ## Your responsibility
 

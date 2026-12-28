@@ -4,55 +4,6 @@
 // for a short interpretive paragraph — it must not restate numbers that are
 // already shown deterministically above it.
 
-import { getTokenUnlockInfo, type TokenUnlockInfo } from "./tokenUnlocks";
-
-// Tries DropsTab's real, live unlock API first (any token they track, not
-// just our curated list). Falls back to null on any failure — 404 (token
-// not tracked by DropsTab) is expected and normal, not an error to surface.
-async function fetchLiveUnlockInfo(coinId: string): Promise<TokenUnlockInfo["unlockStatus"] | null> {
-  try {
-    const res = await fetch(`/api/dropstab?coinSlug=${encodeURIComponent(coinId)}`);
-    if (!res.ok) {
-      return null;
-    }
-    const data = await res.json();
-
-    // Real confirmed shape (2026-08-17): data.allocations[] each optionally
-    // has a tokenUnlockProgress object with nextTokenUnlockDate. Find the
-    // soonest upcoming one across all allocation categories.
-    const allocations: any[] = Array.isArray(data.allocations) ? data.allocations : [];
-    const upcoming = allocations
-      .filter((a) => a.tokenUnlockProgress?.nextTokenUnlockDate)
-      .sort((a, b) => new Date(a.tokenUnlockProgress.nextTokenUnlockDate).getTime() - new Date(b.tokenUnlockProgress.nextTokenUnlockDate).getTime());
-
-    if (upcoming.length > 0) {
-      const next = upcoming[0];
-      const progress = next.tokenUnlockProgress;
-      const lockedAmount = progress.lockedTokensAmount != null ? `${Number(progress.lockedTokensAmount).toLocaleString()} tokens still locked` : "amount unknown";
-      const lockedPct = progress.lockedTokensPercent != null ? `${progress.lockedTokensPercent}% of this allocation still locked` : "";
-      return {
-        type: "scheduled",
-        date: progress.nextTokenUnlockDate,
-        amount: `${next.name ?? "allocation"} — ${lockedAmount}`,
-        percentOfCirculating: lockedPct || "unknown",
-      };
-    }
-
-    // No allocation has a future date tracked — describe overall progress
-    // honestly instead of inventing a schedule.
-    if (typeof data.totalTokensUnlockedPercent === "number") {
-      return {
-        type: "no_fixed_schedule",
-        note: `${data.totalTokensUnlockedPercent}% of allocated tokens are already unlocked (DropsTab live data). No specific future unlock date is currently tracked for any allocation.`,
-      };
-    }
-
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 function fmt(n: number | null | undefined): string {
   if (n === null || n === undefined) return "—";
   return n.toLocaleString(undefined, { maximumFractionDigits: n < 1 ? 6 : 2 });
@@ -219,18 +170,6 @@ export async function getFormattedMarketAnalysis(question: string): Promise<stri
 
   out += `\nTokenomics\n${fmt(data.supply?.circulating)} circulating · ${data.supply?.max ? fmt(data.supply.max) + " max supply" : "uncapped supply"}\n`;
 
-  const liveUnlock = await fetchLiveUnlockInfo(coinId);
-  const curated = getTokenUnlockInfo(coinId);
-  const unlockStatus = liveUnlock ?? curated?.unlockStatus;
-  if (unlockStatus) {
-    const sourceNote = liveUnlock ? "live via DropsTab" : "manually curated";
-    if (unlockStatus.type === "scheduled") {
-      out += `\nToken Vesting & Unlocks (${sourceNote})\nUpcoming: ${unlockStatus.date}\n${unlockStatus.amount} · ${unlockStatus.percentOfCirculating}\n`;
-    } else if (unlockStatus.type === "no_fixed_schedule") {
-      out += `\nToken Vesting & Unlocks (${sourceNote})\nOngoing linear vesting (no single cliff date) — ${unlockStatus.note}\n`;
-    }
-  }
-
   out += `\n⚠️ Not financial advice. Always conduct your own research and make your own decisions.`;
 
   return out;
@@ -240,7 +179,7 @@ export async function getFormattedMarketAnalysis(question: string): Promise<stri
 // analysis (RSI/MACD/support-resistance/bullish-bearish scenarios) is
 // misleading for a price that's supposed to sit near a peg, so we don't
 // show it. We only show what's genuinely meaningful here: price stability,
-// trend/momentum in relative (not price-level) terms, supply, and unlocks.
+// trend/momentum in relative (not price-level) terms, and supply.
 // We deliberately do NOT claim to know APY, yield source, or redemption
 // mechanics — we have no reliable data source for those per-token, and
 // showing them without real data would mean fabricating.
@@ -260,18 +199,6 @@ async function formatStablecoinAnalysis(data: any): Promise<string> {
   if (insight) out += `\nSTABILITY NOTE\n${insight}\n`;
 
   out += `\nSupply\n${fmt(data.supply?.circulating)} circulating · ${data.supply?.max ? fmt(data.supply.max) + " max supply" : "uncapped supply"}\n`;
-
-  const liveUnlock2 = await fetchLiveUnlockInfo(data.coinId);
-  const curated = getTokenUnlockInfo(data.coinId);
-  const unlockStatus2 = liveUnlock2 ?? curated?.unlockStatus;
-  if (unlockStatus2) {
-    const sourceNote = liveUnlock2 ? "live via DropsTab" : "manually curated";
-    if (unlockStatus2.type === "scheduled") {
-      out += `\nToken Vesting & Unlocks (${sourceNote})\nUpcoming: ${unlockStatus2.date}\n${unlockStatus2.amount} · ${unlockStatus2.percentOfCirculating}\n`;
-    } else if (unlockStatus2.type === "no_fixed_schedule") {
-      out += `\nToken Vesting & Unlocks (${sourceNote})\nOngoing linear vesting (no single cliff date) — ${unlockStatus2.note}\n`;
-    }
-  }
 
   out += `\nNote: This looks like a stable-value asset, so standard technical analysis (RSI/MACD/support-resistance breakout scenarios) isn't shown — those tools are built for volatile assets and would be misleading here.\n`;
   out += `\n⚠️ Not financial advice. Always conduct your own research and make your own decisions.`;

@@ -23,7 +23,7 @@ FlowFi doesn't ask for your name, government ID, physical address, or payment ca
 | Circle | Gateway/CCTP transfer details | Operates Gateway and CCTP transfers |
 | LI.FI, Relay | Your wallet address and the transaction you're requesting (**Mainnet only**) | These are the actual bridge/swap providers your mainnet transaction routes through |
 | Morpho | Your wallet address (read from public data) | Vault and market data for Earn & Borrow |
-| CoinGecko, DropsTab | Nothing about you — these are one-way market-data lookups | Powers price/analysis features |
+| CoinGecko | Nothing about you — these are one-way market-data lookups | Powers price/analysis features |
 
 None of these third parties are chosen or controlled by FlowFi beyond the integration itself — each has its own privacy policy governing what it does with data once it has it.
 
