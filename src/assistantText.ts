@@ -10,5 +10,5 @@ I check the amounts there and sign in my own wallet.`;
 
 // The text for an agent that can run commands (Codex, Claude Code, Cursor): it sets up a Circle wallet of its own with the
 // user and then does the whole job, so no page opens. What it reads is skills/flowfi.
-export const AGENT_TEXT = `Set yourself up to use FlowFi for me, from your own Circle agent wallet. Read https://agent.flowfi.finance/agent.md and follow it step by step.
+export const AGENT_TEXT = `Set yourself up to use FlowFi for me, from your own Circle agent wallet. Read https://agent.flowfi.finance/agent.md and follow it step by step. This needs an app that runs commands on my own computer. If you are a normal chat, set nothing up: tell me so, and give me links the way https://agent.flowfi.finance/skill.md describes.
 From then on, when I write FlowFi, for example "FlowFi, 1 USDC to EURC", do the whole job yourself and tell me the result here. Show me the amounts and ask me once before you send.`;

@@ -2,14 +2,14 @@
 
 Write "FlowFi, 1 USDC to EURC" to an agent such as Codex, Claude Code or Cursor. It shows you both amounts, you say yes, and the result comes back into the chat. No page opens, because the agent signs with a small wallet of its own.
 
-This is for assistants that can run commands on your computer. In a normal chat, such as ChatGPT or Claude in the browser, use [a link](/use/ai-assistant) instead.
+This needs an app that runs on your own computer: Codex, Claude Code, Cursor or a similar one. A normal chat, such as ChatGPT, Claude or Grok in the browser or on the phone, has no place to keep a wallet, so it gives you [a link](/use/ai-assistant) instead.
 
 ## Start in one step
 
-Copy this text into your agent. In the app it is behind **Use with your AI** in the menu, under **Let it do the job**:
+Open the app and paste this text. In the app it is behind **Use with your AI** in the menu, under **Let it do the job**:
 
 ```text
-Set yourself up to use FlowFi for me, from your own Circle agent wallet. Read https://agent.flowfi.finance/agent.md and follow it step by step.
+Set yourself up to use FlowFi for me, from your own Circle agent wallet. Read https://agent.flowfi.finance/agent.md and follow it step by step. This needs an app that runs commands on my own computer. If you are a normal chat, set nothing up: tell me so, and give me links the way https://agent.flowfi.finance/skill.md describes.
 From then on, when I write FlowFi, for example "FlowFi, 1 USDC to EURC", do the whole job yourself and tell me the result here. Show me the amounts and ask me once before you send.
 ```
 

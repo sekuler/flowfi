@@ -47,13 +47,14 @@ function rpc({ method, params }) {
   return null;
 }
 const control = http.createServer(async (req, res) => {
+  if (req.method === "GET") return res.end("up"); // "can Circle be reached?"
   let raw = ""; for await (const c of req) raw += c; const body = JSON.parse(raw);
   res.end(JSON.stringify(req.url === "/circle" ? await circle(body).catch((e) => ({ code: 9, out: String(e) })) : { jsonrpc: "2.0", id: 1, result: rpc(body) }));
 });
 
 function flowfi(...args) {
   return new Promise((done) => {
-    const p = spawn(process.execPath, [join(linked, "scripts", "flowfi.mjs"), ...args], { env: { PATH: cli.path ?? `${bin}:${dirname(process.execPath)}`, HOME: home, FLOWFI_TEST_API: API, FLOWFI_TEST_RPC: `http://127.0.0.1:${CTL}` } });
+    const p = spawn(process.execPath, [join(linked, "scripts", "flowfi.mjs"), ...args], { env: { PATH: cli.path ?? `${bin}:${dirname(process.execPath)}`, HOME: home, FLOWFI_TEST_API: API, FLOWFI_TEST_RPC: `http://127.0.0.1:${CTL}`, FLOWFI_TEST_CIRCLE: `http://127.0.0.1:${cli.offline ? 1 : CTL}` } });
     let out = ""; p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d)); p.on("close", (code) => done({ code, out }));
   });
 }
@@ -84,6 +85,13 @@ test("status leads from an empty computer to Ready, one step at a time", async (
   const poor = await step(/the wallet needs USDC/, 0); assert.ok(poor.includes(W)); assert.doesNotMatch(poor, /Ready/); cli.balances = { [USDC]: 5123456n };
   assert.match(await step(/On Arc: 5\.1234 USDC\nCircle's limit on this wallet: 400 USDC/, 0), /Ready\.$/m);
   assert.equal(asked() + sent().length, 0, "looking costs nothing"); assert.ok(!ran.some((a) => a[0] === "terms"), "it never accepts the terms itself");
+});
+test("where Circle can't be reached, nothing is asked of the user", async () => {
+  const wrong = async (...args) => { const r = await flowfi(...args); assert.equal(r.code, 1); assert.match(r.out, /normal chat/); assert.match(r.out, /agent\.flowfi\.finance\/skill\.md/); assert.doesNotMatch(r.out, /npm install|terms accept|wallet login/); };
+  cli.offline = true; cli.path = dirname(process.execPath); await wrong("status"); delete cli.path;
+  cli.terms = false; await wrong("status"); await wrong("swap", "1", "USDC", "EURC"); cli.terms = true;
+  cli.login = null; await wrong("status"); assert.equal(asked(), 0);
+  cli.login = "VALID"; assert.match((await flowfi("status")).out, /Ready\.$/m, "a wallet that works isn't asked for the way out");
 });
 test("no job starts before the setup is done", async () => { cli.login = null; const r = await flowfi("swap", "1", "USDC", "EURC"); assert.equal(r.code, 1); assert.match(r.out, /email/); assert.equal(asked(), 0); });
 test("several wallets: the user chooses once", async () => {

@@ -9,8 +9,8 @@ FlowFi (https://flowfi.finance) is a DeFi app on Arc. It never holds funds or ke
 
 Pick one way:
 
-- **You are in a chat and have no wallet** (ChatGPT, Claude, Gemini, Grok and others): make a link. Free. Go to part 1.
-- **You can run commands on the user's computer** (Claude Code, Codex, Cursor and others), or control a wallet: do the whole job yourself, from your own wallet. 0.001 USDC per answer. Go to part 2.
+- **You are in a chat and have no wallet** (ChatGPT, Claude, Gemini, Grok and others): make a link. Free. Go to part 1. This is also your way if you can run commands, but only in a workspace of the chat service.
+- **You can run commands on the user's own computer** (Claude Code, Codex, Cursor and others), or control a wallet: do the whole job yourself, from your own wallet. 0.001 USDC per answer. Go to part 2.
 
 ## Rules for both
 

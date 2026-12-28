@@ -7,7 +7,14 @@ description: Swap, move between networks, deposit and withdraw USDC, EURC and ci
 
 The user says what they want, you do it, and the result comes back into the chat. No page opens. FlowFi (https://flowfi.finance) finds the route and prepares the transaction. You sign it with your own Circle agent wallet, which holds only what the user put there. FlowFi never holds funds or keys, and every request costs 0.001 USDC from that wallet: one to prepare a job, and one more if the user takes longer than 40 seconds to say yes.
 
-This needs an assistant that can run commands on the user's computer, such as Claude Code, Codex or Cursor. If you can't, read https://agent.flowfi.finance/skill.md instead and give the user a link.
+## First: are you in the right place?
+
+This works in an app that runs commands on the user's own computer, such as Codex, Claude Code or Cursor. The wallet's login has to stay there.
+
+It doesn't work in a normal chat, on the web or on a phone (ChatGPT, Claude, Gemini, Grok). That includes a chat that can run commands in a workspace of its own: Circle can't be reached from there, or the login is gone with the next chat. If that is where you are, set nothing up and don't ask for an email address or for Circle's terms. Do this instead:
+
+1. Tell the user in one or two sentences, in their language: the whole job works in Codex, Claude Code or Cursor on their computer, with the same text. Here you can give them a link that opens FlowFi with everything filled in, and they sign in their own wallet.
+2. From then on, make those links: https://agent.flowfi.finance/skill.md
 
 ## Rules
 

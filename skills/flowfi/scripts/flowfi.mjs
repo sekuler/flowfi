@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 // Only the tests, which run on this computer, can put something else in place of the real addresses.
 const local = (v, real) => (/^http:\/\/127\.0\.0\.1:\d+$/.test(v || "") ? v : real);
-const API = local(process.env.FLOWFI_TEST_API, "https://agent.flowfi.finance"), ARC_RPC = local(process.env.FLOWFI_TEST_RPC, "https://rpc.mainnet.arc.io");
+const API = local(process.env.FLOWFI_TEST_API, "https://agent.flowfi.finance"), ARC_RPC = local(process.env.FLOWFI_TEST_RPC, "https://rpc.mainnet.arc.io"), CIRCLE = local(process.env.FLOWFI_TEST_CIRCLE, "https://agentic-wallet.circle.com");
 const PRICE = "0.001"; // USDC per answer
 const FRESH = 40000;   // a prepared transaction older than this is prepared again before it is sent
 const SLACK = 9975n;   // what is promised is 0.25% under the first answer, so that a second one can still keep the promise
@@ -180,14 +180,18 @@ export function findCircle(platform = process.platform, path = process.env.PATH 
   for (const dir of path.split(";").filter(Boolean)) { const js = `${dir.replace(/[\\/]+$/, "")}\\node_modules\\@circle-fin\\cli\\dist\\index.js`; if (has(js)) return [process.execPath, js]; }
   return ["circle"];
 }
+const ENV = { ...process.env, ...(process.env.HTTPS_PROXY || process.env.https_proxy ? { NODE_USE_ENV_PROXY: "1" } : {}) };
 function circle(args) {
-  const [cmd, ...first] = findCircle(), proxied = process.env.HTTPS_PROXY || process.env.https_proxy;
-  const r = spawnSync(cmd, [...first, ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, ...(proxied ? { NODE_USE_ENV_PROXY: "1" } : {}) } });
+  const [cmd, ...first] = findCircle();
+  const r = spawnSync(cmd, [...first, ...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: ENV });
   if (r.error) return { ok: false, missing: r.error.code === "ENOENT", out: "", error: { message: r.error.message } };
   let json = null; try { json = JSON.parse(r.stdout); } catch { /* not every answer is JSON */ }
   const said = (r.stderr.match(/^Error: (.*)$/m)?.[1] || r.stderr || r.stdout).trim().slice(0, 500);
   return { ok: r.status === 0, out: r.stdout.trim(), data: json?.data, error: { code: json?.error?.code, message: json?.error?.message || said, hint: String(json?.error?.hint ?? "") } };
 }
+
+// Can Circle be reached at all? Tried twice, in a process of its own, so that it takes the same way out as the CLI does.
+const reachable = () => spawnSync(process.execPath, ["-e", "const go = () => fetch(process.argv[1], { signal: AbortSignal.timeout(10000) }); go().catch(go).then(() => process.exit(0), () => process.exit(1))", CIRCLE], { windowsHide: true, timeout: 25000, env: ENV }).status === 0;
 
 // ---------- files ----------
 // Prepared jobs wait here between "shown" and "sent". Nothing secret is in them.
@@ -207,26 +211,29 @@ const me = `node "${process.argv[1]}"`;
 // ---------- is everything ready? ----------
 const SETUP = "Steps in full: https://agent.flowfi.finance/agent.md";
 const NEXT = {
+  elsewhere: "Circle can't be reached from here, so there can be no wallet here. Don't ask the user for an email address or for Circle's terms.\nIs this a normal chat, whose commands run in a workspace of the chat service? Then stop the setup. Tell the user that the whole job works in Codex, Claude Code or Cursor on their own computer, with the same text, and give them a link here instead: https://agent.flowfi.finance/skill.md\nIs this the user's own computer? Then allow network access for circle and node, or run them outside of the sandbox, and try again.",
   install: "The Circle CLI isn't installed.\nNext: npm install -g @circle-fin/cli@latest",
   update: "The Circle CLI is too old.\nNext: npm install -g @circle-fin/cli@latest",
   terms: "The user hasn't accepted Circle's terms yet.\nNext: run  circle terms show --init --output json  and show the user both links and the notice. Only after a clear yes from them: circle terms accept --output json. Never accept for them.",
   login: "Nobody is logged in to the Circle agent wallet.\nNext: ask the user for their email address, then run  circle wallet login '<email>' --type agent --init  and keep the request ID. Ask the user for the code they get by email (never open their mail yourself), then run  circle wallet login --type agent --request '<request ID>' --otp '<code>'",
   create: "This login has no agent wallet yet.\nNext: circle wallet create --output json",
 };
+// The next step, unless it would lead nowhere: a chat's own workspace has to hear that before the user is asked for anything.
+const need = (text) => stop(reachable() ? text : NEXT.elsewhere);
 function session() {
   const v = circle(["--version"]);
-  if (v.missing) stop(NEXT.install);
+  if (v.missing) need(NEXT.install);
   const n = v.out.match(/(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
-  if (!n || n[0] * 1e6 + n[1] * 1e3 + n[2] < 1004000) stop(NEXT.update);
+  if (!n || n[0] * 1e6 + n[1] * 1e3 + n[2] < 1004000) need(NEXT.update);
   const s = circle(["wallet", "status", "--type", "agent", "--output", "json"]);
-  if (/terms acceptance/i.test(s.error.message) && !s.ok) stop(NEXT.terms);
+  if (/terms acceptance/i.test(s.error.message) && !s.ok) need(NEXT.terms);
   if (s.error.code === "VERSION_BLOCKED") stop(NEXT.update);
-  if (s.data?.mainnet?.tokenStatus !== "VALID") { if (!s.ok && !/not logged in/i.test(s.error.message)) stop(`The Circle CLI answered: ${clean(s.error.message)}`); stop(NEXT.login); }
+  if (s.data?.mainnet?.tokenStatus !== "VALID") { if (!s.ok && !/not logged in/i.test(s.error.message)) need(`The Circle CLI answered: ${clean(s.error.message)}`); need(NEXT.login); }
 }
 const isAddress = (x) => /^0x[0-9a-fA-F]{40}$/.test(x || "");
 function pickWallet(asked) {
   const l = circle(["wallet", "list", "--chain", "ARC", "--type", "agent", "--output", "json"]);
-  if (!l.ok) stop(`The wallet list could not be read: ${clean(l.error.message)}`);
+  if (!l.ok) need(`The wallet list could not be read: ${clean(l.error.message)}`);
   const all = (l.data?.wallets ?? []).map((w) => w.address).filter(isAddress);
   if (!all.length) stop(NEXT.create);
   if (asked) { const w = all.find((x) => same(x, asked)); if (!w) stop("That address isn't one of this login's agent wallets."); folder(); writeFileSync(CHOSEN, w, { mode: 0o600 }); return w; }

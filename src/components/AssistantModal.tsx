@@ -20,7 +20,7 @@ const WAYS = [
   {
     key: "agent", tab: "Let it do the job", who: "Codex, Claude Code, Cursor", text: AGENT_TEXT, button: "Copy for your agent", docs: "/use/ai-agent", sub: "From a Circle wallet of its own, 0.001 USDC per request. No page opens.",
     steps: [
-      ["Paste the text into your agent", "It has to be one that can run commands on your computer."],
+      ["Open Codex, Claude Code or Cursor", "The app on your computer. Paste the text there. A normal chat can only give you a link."],
       ["Answer its questions, once", "It sets up a Circle wallet with your email. Send it some USDC: only what the agent may use."],
       ["Say what you want", "“FlowFi, 1 USDC to EURC”. It shows the amounts, you say yes, and the result comes back into the chat."],
     ],
