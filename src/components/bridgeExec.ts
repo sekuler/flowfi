@@ -360,7 +360,8 @@ export type EcoQuote = {
   id?: string; expiresAt?: number; intentHash?: string | null;
   source?: { chainId?: number; token?: string; amount?: string; funder?: string };
   destination?: { chainId?: number; token?: string; amountOut?: string; minAmountOut?: string; recipient?: string };
-  steps?: { intents?: { intentHash?: string | null; role?: string }[] }[];
+  steps?: { estimatedDurationSec?: unknown; intents?: { intentHash?: string | null; role?: string }[] }[];
+  fees?: { amount?: string; token?: { chainId?: number; address?: string; decimals?: number | null } }[];
   execution?: { transaction?: { type?: string; chainId?: number; to?: string; data?: string; value?: string }; intent?: { reward?: { tokens?: { token: string; amount: string }[] } } };
 };
 export type EcoRequest = { fromChainId: number; fromToken: string; amount: string; funder: string; toChainId: number; toToken: string; recipient: string };
@@ -375,11 +376,33 @@ export function ecoBody(r: EcoRequest) {
   };
 }
 
+// Eco sometimes answers "rate limited, retry after 3 seconds" (429) for a moment, or a server error. Without a second try
+// its route, often the best one, was simply missing from the list. Asked once more, after the wait Eco names (3s at most).
+// An answer such as "chain not supported" is final. Null when there is no quote, or when `signal` says it isn't wanted.
+const ECO_WAIT_MS = 8000;
+export async function askEco(r: EcoRequest, signal?: AbortSignal): Promise<EcoQuote | null> {
+  for (let again = false; ; again = true) {
+    let wait = 1000, late = false;
+    const c = new AbortController(), stop = () => c.abort(); // AbortSignal.any is missing in older wallet browsers
+    signal?.addEventListener("abort", stop);
+    const timer = setTimeout(() => { late = true; stop(); }, ECO_WAIT_MS);
+    try {
+      const res = await fetch("/api/eco/v1/quotes", { method: "POST", signal: c.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(ecoBody(r)) });
+      const d = await res.json().catch(() => null);
+      if (res.ok) return d?.execution?.transaction ? (d as EcoQuote) : null;
+      if (res.status !== 429 && res.status < 500) return null;
+      if (typeof d?.retryAfterSeconds === "number" && d.retryAfterSeconds > 0) wait = Math.min(d.retryAfterSeconds, 3) * 1000;
+    } catch { /* no answer */ } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); }
+    if (again || late || signal?.aborted) return null;
+    await new Promise((ok) => setTimeout(ok, wait));
+    if (signal?.aborted) return null;
+  }
+}
+
 export async function freshEcoQuote(r: EcoRequest): Promise<EcoQuote> {
-  const res = await fetch("/api/eco/v1/quotes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ecoBody(r)) });
-  const d = await res.json().catch(() => null);
-  if (!res.ok || !d?.execution?.transaction) throw new Error("Eco could not quote this right now.");
-  return d as EcoQuote;
+  const q = await askEco(r);
+  if (!q) throw new Error("Eco could not quote this right now.");
+  return q;
 }
 
 // Eco's own chain list: the Portal contract each live chain uses.

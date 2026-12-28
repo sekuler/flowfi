@@ -7,7 +7,7 @@ import { setFlowfiEnv, buildFlowfiTx, FLOWFI_ROUTER, type FlowfiRouteQuote, type
 // FlowFi route in the app (Best price and the FlowFi Swap tab). The logic is in flowfiRouteCore.ts; this file gives it
 // the app's RPC client and FlowFi's server endpoints for Uniswap and LI.FI (which add the API keys), and sends the
 // swap from the user's wallet.
-export { flowfiRouteQuote, buildFlowfiTx, uniPlan, FLOWFI_ROUTER } from "./flowfiRouteCore";
+export { flowfiRouteQuote, buildFlowfiTx, uniPlan, FLOWFI_ROUTER, restSource, isResting, noAnswer } from "./flowfiRouteCore";
 export type { FlowfiRouteQuote, FTok, LegSource, KnownQuote } from "./flowfiRouteCore";
 
 const pc = createPublicClient({ chain: arcMainnet, transport: http() });

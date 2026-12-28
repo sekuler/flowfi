@@ -1,7 +1,7 @@
 import { createPublicClient, createWalletClient, custom, http, erc20Abi, formatUnits, parseUnits, type EIP1193Provider, type PublicClient } from "viem";
 import { arcMainnet, ARC_MAINNET_CHAIN_ID, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { receiptOrUnknown } from "./UnconfirmedTx";
-import { buildFlowfiTx, FLOWFI_ROUTER, type FlowfiRouteQuote } from "./flowfiRouteCore";
+import { buildFlowfiTx, FLOWFI_ROUTER, isResting, noAnswer, restSource, type FlowfiRouteQuote } from "./flowfiRouteCore";
 import { kyberFetch } from "./kyberApi";
 import { kyberMinOut, lifiMinOut, measureSwap, uniswapMinOut } from "./swapSafety";
 
@@ -41,6 +41,8 @@ export function setExecClient(c: PublicClient) { pc = c; } // tests
 
 // ---------- quotes ----------
 
+const DE1_WAIT_MS = 4000; // asked straight from the visitor's browser, where an antivirus program may hold it back
+
 export async function kyberQuote(from: SwapTok, to: SwapTok, amountIn: bigint): Promise<Quote | null> {
   try {
     const r = await kyberFetch(`/routes?tokenIn=${from.address}&tokenOut=${to.address}&amountIn=${amountIn}&gasInclude=true&excludeRFQSources=true`);
@@ -64,17 +66,22 @@ function de1Params(from: SwapTok, to: SwapTok, amountIn: bigint, gasPrice: bigin
 const de1Gas = () => client().getGasPrice().catch(() => 160000000000n);
 
 export async function de1Quote(from: SwapTok, to: SwapTok, amountIn: bigint): Promise<Quote | null> {
+  if (isResting("De¹")) return null;
   try {
     const gp = await de1Gas();
-    const r = await fetch(`${DE1_API}/quote?${de1Params(from, to, amountIn, gp)}`);
+    const r = await fetch(`${DE1_API}/quote?${de1Params(from, to, amountIn, gp)}`, { signal: AbortSignal.timeout(DE1_WAIT_MS) });
     const d = await r.json();
     if (!r.ok || d?.code !== 200 || !d?.data?.outAmount) return null;
     if (String(d.data.exchange).toLowerCase() !== DE1_ROUTER) return null;
     return { source: "De¹", out: BigInt(d.data.outAmount), raw: d.data };
-  } catch { return null; }
+  } catch (e) {
+    // Not asked again right away, here or by the FlowFi route, which would wait for it a second time.
+    if (noAnswer(e) || (e as { name?: string })?.name === "TimeoutError") restSource("De¹");
+    return null;
+  }
 }
 
-export async function lifiQuote(from: SwapTok, to: SwapTok, amountIn: bigint, fromAddress: string, toAddress?: string): Promise<Quote | null> {
+export async function lifiQuote(from: SwapTok, to: SwapTok, amountIn: bigint, fromAddress: string, toAddress?: string, signal?: AbortSignal): Promise<Quote | null> {
   try {
     const q = new URLSearchParams({
       fromChain: String(ARC_MAINNET_CHAIN_ID), toChain: String(ARC_MAINNET_CHAIN_ID),
@@ -83,7 +90,7 @@ export async function lifiQuote(from: SwapTok, to: SwapTok, amountIn: bigint, fr
     });
     if (toAddress) q.set("toAddress", toAddress);
     // Through FlowFi's server, which adds the LI.FI API key.
-    const r = await fetch(`/api/lifi-proxy/quote?${q}`, { headers: { "x-lifi-integrator": "flowfi" } });
+    const r = await fetch(`/api/lifi-proxy/quote?${q}`, { headers: { "x-lifi-integrator": "flowfi" }, signal });
     const d = await r.json();
     if (!r.ok || !d?.estimate?.toAmount || !d?.transactionRequest) return null;
     return { source: "LI.FI", out: BigInt(d.estimate.toAmount), raw: d };
@@ -92,10 +99,10 @@ export async function lifiQuote(from: SwapTok, to: SwapTok, amountIn: bigint, fr
 
 // Classic (onchain pool) routes only: the V2/V3/V4 protocol list keeps UniswapX orders out, so the result is
 // a normal transaction to the Universal Router that can be dry-run like the other sources.
-export async function uniQuote(from: SwapTok, to: SwapTok, amountIn: bigint, swapper: string): Promise<Quote | null> {
+export async function uniQuote(from: SwapTok, to: SwapTok, amountIn: bigint, swapper: string, signal?: AbortSignal): Promise<Quote | null> {
   try {
     const r = await fetch("/api/uniswap/quote", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json" }, signal,
       body: JSON.stringify({
         type: "EXACT_INPUT", amount: amountIn.toString(),
         tokenIn: from.address, tokenOut: to.address,

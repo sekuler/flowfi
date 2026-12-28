@@ -7,7 +7,7 @@ import { TOKEN_LOGO } from "./TokenIcon";
 import FlowFiMark from "./FlowFiMark";
 import OnTop from "./OnTop";
 import type { Route } from "@lifi/sdk";
-import { NothingSent, runLifi, runRelay, runRelayFrom, relayBody, relayMixedAllowed, freshRelayQuote, type RelayQuote, runEco, freshEcoQuote, ecoBody, estimateEcoGas, lifiRouteAllowed, relayQuoteAllowed, ecoQuoteAllowed, type ChainMeta, type ExecUpdate, type EcoRequest, type EcoQuote } from "./bridgeExec";
+import { NothingSent, runLifi, runRelay, runRelayFrom, relayBody, relayMixedAllowed, freshRelayQuote, type RelayQuote, runEco, freshEcoQuote, askEco, estimateEcoGas, lifiRouteAllowed, relayQuoteAllowed, ecoQuoteAllowed, type ChainMeta, type ExecUpdate, type EcoRequest, type EcoQuote } from "./bridgeExec";
 import { useSolanaWallet, useBitcoinWallet, listSolanaWallets, listBitcoinWallets, connectSolana, connectBitcoin, disconnectSolana, disconnectBitcoin, bitcoinWalletClient, type WalletOption } from "./multiWallets";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 import { SOURCE_CHAINS } from "./cctpSourceChains";
@@ -197,10 +197,9 @@ const ECO_LOGO = "/logos/eco.jpg";
 // (the token being sent or received); if any fee can't be priced, the fee stays unknown ("—") instead of a guess.
 async function ecoQuote(req: EcoRequest, priced: BToken[], signal: AbortSignal): Promise<RouteRow | null> {
   try {
-    const r = await fetch("/api/eco/v1/quotes", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(ecoBody(req)) });
-    const d = await r.json();
+    const d = await askEco(req, signal);
     const amt = d?.destination?.amountOut;
-    if (!r.ok || typeof amt !== "string" || !d?.execution?.transaction) return null;
+    if (!d || typeof amt !== "string") return null;
     // A quote that wouldn't pass the check at send time isn't shown at all (bridgeExec.ts).
     if (!(await ecoQuoteAllowed(d, req))) return null;
     return {

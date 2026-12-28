@@ -204,6 +204,64 @@ describe("relayQuoteAllowed", () => {
   });
 });
 
+describe("askEco", () => {
+  const req = { fromChainId: 8453, fromToken: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", amount: "1000000", funder: USER, toChainId: 5042, toToken: "0x3600000000000000000000000000000000000000", recipient: USER };
+  const GOOD = { destination: { amountOut: "999870" }, execution: { transaction: { to: PORTAL } } };
+  const BUSY = { status: 429, retryAfterSeconds: 3, code: "rate-limit-exceeded" };
+  /** Answers in order: [status, body], or "down" / "hangs". */
+  const eco = async (...answers: ([number, unknown] | "down" | "hangs")[]) => {
+    const asked: number[] = [];
+    vi.useFakeTimers({ now: 0 });
+    vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => {
+      asked.push(Date.now());
+      const a = answers[asked.length - 1];
+      if (a === "down") return Promise.reject(new TypeError("Failed to fetch"));
+      if (a === "hangs") return new Promise((_ok, no) => init.signal!.addEventListener("abort", () => no(new DOMException("aborted", "AbortError"))));
+      return Promise.resolve({ ok: a[0] === 200, status: a[0], json: async () => a[1] });
+    }));
+    const { askEco } = await load({});
+    const run = async (signal?: AbortSignal) => { let q: unknown = "waiting"; void askEco(req, signal).then((v) => (q = v)); await vi.advanceTimersByTimeAsync(12_000); return q; };
+    return { run, asked };
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it("waits as long as Eco says after a 429, and has the route then", async () => {
+    const { run, asked } = await eco([429, BUSY], [200, GOOD]);
+    expect(await run()).toEqual(GOOD);
+    expect(asked).toEqual([0, 3000]);
+  });
+  it.each([["a server error", [502, null]], ["no answer", "down"]] as const)("asks once more after %s", async (_n, first) => {
+    const { run, asked } = await eco(first as [number, unknown] | "down", [200, GOOD]);
+    expect(await run()).toEqual(GOOD);
+    expect(asked).toEqual([0, 1000]);
+  });
+  it("gives up after the second try", async () => {
+    const { run, asked } = await eco([429, BUSY], [429, BUSY]);
+    expect(await run()).toBeNull();
+    expect(asked).toHaveLength(2);
+  });
+  it("never waits longer than 3 seconds, whatever Eco says", async () => {
+    const { run, asked } = await eco([429, { retryAfterSeconds: 600 }], [200, GOOD]);
+    expect(await run()).toEqual(GOOD);
+    expect(asked[1]).toBe(3000);
+  });
+  it("takes a refusal as final, and a stalled answer too", async () => {
+    const no = await eco([422, { code: "chain-not-supported" }]);
+    expect(await no.run()).toBeNull();
+    expect(no.asked).toHaveLength(1);
+    const slow = await eco("hangs");
+    expect(await slow.run()).toBeNull();
+    expect(slow.asked).toHaveLength(1);
+  });
+  it("doesn't ask again once the user has typed another amount", async () => {
+    const { run, asked } = await eco([429, BUSY], [200, GOOD]);
+    const c = new AbortController();
+    setTimeout(() => c.abort(), 500);
+    expect(await run(c.signal)).toBeNull();
+    expect(asked).toHaveLength(1);
+  });
+});
+
 describe("ecoQuoteAllowed", () => {
   const req = {
     fromChainId: 8453,

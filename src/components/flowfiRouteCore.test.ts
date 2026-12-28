@@ -131,6 +131,9 @@ type World = {
   // Optional tampering of the simulator's measured balances.
   simOverride?: (r: SimResult) => SimResult;
   simCalls: number;
+  /** De¹ on this visitor's computer: "hangs" never answers, "blocked" is what an antivirus program makes of it. */
+  de1?: { quote?: "hangs" | "blocked"; swap?: "hangs" };
+  de1Asked: number;
 };
 type SimResult = {
   ok: boolean;
@@ -160,6 +163,7 @@ function freshWorld(): World {
     quote: {},
     real: {},
     simCalls: 0,
+    de1Asked: 0,
   };
 }
 
@@ -300,6 +304,10 @@ function installEnv() {
         }
       }
       if (url.hostname === "open-api.de1.exchange") {
+        world.de1Asked++;
+        const how = url.pathname.endsWith("/swap") ? world.de1?.swap : world.de1?.quote;
+        if (how === "blocked") throw new TypeError("Failed to fetch");
+        if (how === "hangs") return new Promise(() => {});
         const q = world.quote["De¹"];
         const amount = BigInt(url.searchParams.get("amountDecimals")!);
         if (!q) return json({}, false);
@@ -938,6 +946,52 @@ describe("flowfiRouteQuote", () => {
 });
 
 // ---------------------------------------------------------------- Agent API copy
+
+// The app shows its list after 8 seconds, with or without this route. In December 2026 it went missing for visitors whose
+// connection to De¹ was slow, because one source could use up all of that time.
+describe("a source that doesn't answer", () => {
+  const IN = 100_000_000n;
+  const inTime = async (p: Promise<FlowfiRouteQuote | null>) => {
+    let q: FlowfiRouteQuote | null | undefined;
+    void p.then((v) => (q = v));
+    await vi.advanceTimersByTimeAsync(7900);
+    return q;
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    world.quote = { KyberSwap: (a) => (a * 93n) / 100n, "De¹": (a) => (a * 94n) / 100n, Uniswap: (a) => (a * 92n) / 100n };
+  });
+
+  it.each(["hangs", "blocked"] as const)("De¹'s price %s: the route is shown in time, from the others", async (quote) => {
+    world.de1 = { quote };
+    const q = await inTime(flowfiRouteQuote(USDC, EURC, IN));
+    expect(q?.out).toBe(93_000_000n);
+    expect(q?.legs.map((l) => l.src)).toEqual(["KyberSwap"]);
+  });
+  it("De¹ gives a price but hangs while preparing: the route is still shown in time", async () => {
+    world.de1 = { swap: "hangs" };
+    const q = await inTime(flowfiRouteQuote(USDC, EURC, IN));
+    expect(q?.legs.map((l) => l.src)).toEqual(["KyberSwap"]);
+  });
+  it("isn't asked again for half a minute, and then it is", async () => {
+    world.de1 = { quote: "blocked" };
+    await inTime(flowfiRouteQuote(USDC, EURC, IN));
+    expect(world.de1Asked).toBe(1);
+    world.de1 = undefined;
+    await inTime(flowfiRouteQuote(USDC, EURC, IN));
+    expect(world.de1Asked).toBe(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    const q = await inTime(flowfiRouteQuote(USDC, EURC, IN));
+    expect(world.de1Asked).toBeGreaterThan(1);
+    expect(q?.legs.map((l) => l.src)).toEqual(["De¹"]);
+  });
+  it("having no route is an answer: it is asked again next time", async () => {
+    world.quote["De¹"] = undefined;
+    await inTime(flowfiRouteQuote(USDC, EURC, IN));
+    await inTime(flowfiRouteQuote(USDC, EURC, IN));
+    expect(world.de1Asked).toBe(2);
+  });
+});
 
 describe("Agent API", () => {
   it("runs the same route code: agent-api/flowfiRoute.mjs matches a fresh build of this module", async () => {

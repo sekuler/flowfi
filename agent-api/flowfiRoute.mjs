@@ -11,6 +11,17 @@ var UNI_ROUTER = "0x8702463e73f74d0b6765abceb314ef07acb92650";
 var SLIPPAGE_BPS = 50;
 var SPLITS = [2500n, 5000n, 7500n];
 var API_TIMEOUT_MS = 8e3;
+var SOURCE_WAIT_MS = 3e3;
+var CHECK_WAIT_MS = 3500;
+var within = (p, ms, late) => {
+  let t;
+  return Promise.race([p, new Promise((r) => {
+    t = setTimeout(() => {
+      late?.();
+      r(null);
+    }, ms);
+  })]).finally(() => clearTimeout(t));
+};
 var ROUTER_ABI = [
   { type: "function", name: "paused", stateMutability: "view", inputs: [], outputs: [{ name: "", type: "bool" }] },
   { type: "function", name: "allowed", stateMutability: "view", inputs: [{ name: "target", type: "address" }, { name: "spender", type: "address" }], outputs: [{ name: "", type: "bool" }] },
@@ -44,6 +55,7 @@ var env = null;
 function setFlowfiEnv(e) {
   env = e;
   routerState = null;
+  restUntil.clear();
 }
 var need = () => {
   if (!env) throw new Error("FlowFi route is not configured.");
@@ -57,6 +69,13 @@ var kyberDirect = (path, { method = "GET", body } = {}) => fetch(KYBER_API + pat
   headers: { ...body ? { "Content-Type": "application/json" } : {}, "x-client-id": "flowfi" }
 });
 var pc = new Proxy({}, { get: (_t, k) => need().client[k] });
+var REST_MS = 3e4;
+var restUntil = /* @__PURE__ */ new Map();
+var noAnswer = (e) => e instanceof TypeError && /fetch|network|load failed/i.test(e.message);
+var restSource = (src) => {
+  restUntil.set(src, Date.now() + REST_MS);
+};
+var isResting = (src) => (restUntil.get(src) ?? 0) > Date.now();
 var ROUTER_GAS = 120000n;
 var LEG_GAS_FALLBACK = 300000n;
 var toBig = (v) => typeof v === "string" && /^\d+$/.test(v) ? BigInt(v) : typeof v === "number" && Number.isFinite(v) ? BigInt(Math.round(v)) : void 0;
@@ -213,6 +232,10 @@ async function uniQuoteForRouter(from, to, amount) {
   return { out: BigInt(d.quote.output.amount), raw: d, gas: toBig(d.quote.gasUseEstimate) };
 }
 async function legQuote(src, from, to, amount, known) {
+  if (!known && isResting(src)) return null;
+  return within(askLeg(src, from, to, amount, known), SOURCE_WAIT_MS, () => restSource(src));
+}
+async function askLeg(src, from, to, amount, known) {
   try {
     if (src === "KyberSwap") {
       if (known) {
@@ -244,7 +267,8 @@ async function legQuote(src, from, to, amount, known) {
     const costs = Array.isArray(d.estimate.gasCosts) ? d.estimate.gasCosts : [];
     const units = costs.map((c) => toBig(c.estimate));
     return { src, amount, out: BigInt(d.estimate.toAmount), raw: d, gas: units.length && units.every((u) => u !== void 0) ? units.reduce((a, b) => a + b, 0n) : void 0 };
-  } catch {
+  } catch (e) {
+    if (noAnswer(e)) restSource(src);
     return null;
   }
 }
@@ -359,7 +383,7 @@ async function flowfiRouteQuote(from, to, amountIn, known = {}, wanted = () => t
     ...singles.map((s) => ({ out: s.out, legs: [s] }))
   ];
   const top = cands.slice(0, 5);
-  const reals = await Promise.all(top.map((c) => simulateRoute(c, from, to, amountIn)));
+  const reals = await Promise.all(top.map((c) => within(simulateRoute(c, from, to, amountIn), CHECK_WAIT_MS)));
   let best = null;
   const verified = {};
   top.forEach((c, i) => {
@@ -409,7 +433,7 @@ async function buildLeg(leg, from, to, lifiDiamond) {
     });
     return { target: UNI_ROUTER, data, out: leg.out, mode: MODE_TRANSFER };
   }
-  const q = await legQuote("LI.FI", from, to, leg.amount);
+  const q = await askLeg("LI.FI", from, to, leg.amount);
   const tr = q?.raw;
   if (!q || !tr?.transactionRequest || !lifiDiamond) throw new Error("LI.FI couldn't build its part of the route.");
   const t = tr.transactionRequest.to.toLowerCase();
@@ -446,6 +470,9 @@ export {
   SIM_ABI,
   buildFlowfiTx,
   flowfiRouteQuote,
+  isResting,
+  noAnswer,
+  restSource,
   setFlowfiEnv,
   uniPlan
 };

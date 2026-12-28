@@ -25,6 +25,14 @@ const SLIPPAGE_BPS = 50; // 0.5%
 const SPLITS = [2500n, 5000n, 7500n];
 // Every source request gives up after this, so a stalled API can't hold a quote or a paid Agent API request.
 const API_TIMEOUT_MS = 8000;
+// The app shows its list after 8 seconds, with this route or without it. So one slow source can't have all of that time:
+// it is left out after this long, and the route goes on with the others.
+const SOURCE_WAIT_MS = 3000;
+const CHECK_WAIT_MS = 3500;
+const within = <T,>(p: Promise<T>, ms: number, late?: () => void): Promise<T | null> => {
+  let t: ReturnType<typeof setTimeout>;
+  return Promise.race([p, new Promise<null>((r) => { t = setTimeout(() => { late?.(); r(null); }, ms); })]).finally(() => clearTimeout(t));
+};
 
 const ROUTER_ABI = [
   { type: "function", name: "paused", stateMutability: "view", inputs: [], outputs: [{ name: "", type: "bool" }] },
@@ -61,7 +69,7 @@ export type FlowfiEnv = {
   lifiDiamond: () => Promise<string | null>;
 };
 let env: FlowfiEnv | null = null;
-export function setFlowfiEnv(e: FlowfiEnv) { env = e; routerState = null; }
+export function setFlowfiEnv(e: FlowfiEnv) { env = e; routerState = null; restUntil.clear(); }
 const need = () => { if (!env) throw new Error("FlowFi route is not configured."); return env; };
 const kyber: KyberCall = (path, init = {}) => (need().kyber ?? kyberDirect)(path, init);
 const kyberDirect: KyberCall = (path, { method = "GET", body } = {}) => fetch(KYBER_API + path, {
@@ -72,6 +80,14 @@ const pc = new Proxy({} as PublicClient, { get: (_t, k) => (need().client as unk
 
 export type FTok = { address: string; decimals: number };
 export type LegSource = "KyberSwap" | "De¹" | "LI.FI" | "Uniswap";
+// A source that didn't answer at all (down, too slow, or blocked on the visitor's computer, as some antivirus programs do
+// with De¹) isn't asked again for half a minute, so the next lists don't wait for it. "No route" is an answer.
+const REST_MS = 30_000;
+const restUntil = new Map<LegSource, number>();
+/** What fetch throws when there was no answer at all (Chrome, Firefox, Safari and Node each word it their way). */
+export const noAnswer = (e: unknown) => e instanceof TypeError && /fetch|network|load failed/i.test(e.message);
+export const restSource = (src: LegSource) => { restUntil.set(src, Date.now() + REST_MS); };
+export const isResting = (src: LegSource) => (restUntil.get(src) ?? 0) > Date.now();
 type LegQuote = { src: LegSource; amount: bigint; out: bigint; raw: unknown; gas?: bigint };
 // gasUsd: estimated network cost of the whole router transaction, in $ (Arc gas is paid in USDC).
 // verified: what each single source really paid when run through the router (no fee is added there, so it is what a
@@ -254,6 +270,10 @@ async function uniQuoteForRouter(from: FTok, to: FTok, amount: bigint): Promise<
 
 // A quote for one leg, sized for the router. `known` is a full-amount quote the caller already has.
 async function legQuote(src: LegSource, from: FTok, to: FTok, amount: bigint, known?: KnownQuote): Promise<LegQuote | null> {
+  if (!known && isResting(src)) return null;
+  return within(askLeg(src, from, to, amount, known), SOURCE_WAIT_MS, () => restSource(src));
+}
+async function askLeg(src: LegSource, from: FTok, to: FTok, amount: bigint, known?: KnownQuote): Promise<LegQuote | null> {
   try {
     if (src === "KyberSwap") {
       if (known) { const rs = known.raw as { gas?: string }; return { src, amount, out: known.out, raw: known.raw, gas: toBig(rs?.gas) }; }
@@ -284,7 +304,10 @@ async function legQuote(src: LegSource, from: FTok, to: FTok, amount: bigint, kn
     const costs: { estimate?: unknown }[] = Array.isArray(d.estimate.gasCosts) ? d.estimate.gasCosts : [];
     const units = costs.map((c) => toBig(c.estimate));
     return { src, amount, out: BigInt(d.estimate.toAmount), raw: d, gas: units.length && units.every((u) => u !== undefined) ? units.reduce((a, b) => a! + b!, 0n) : undefined };
-  } catch { return null; }
+  } catch (e) {
+    if (noAnswer(e)) restSource(src);
+    return null;
+  }
 }
 
 // ---------- onchain check before showing a quote ----------
@@ -398,7 +421,7 @@ export async function flowfiRouteQuote(from: FTok, to: FTok, amountIn: bigint, k
   // Every candidate (at most the split and the 4 single sources) is run in parallel, so checking adds about one
   // round trip.
   const top = cands.slice(0, 5);
-  const reals = await Promise.all(top.map((c) => simulateRoute(c, from, to, amountIn)));
+  const reals = await Promise.all(top.map((c) => within(simulateRoute(c, from, to, amountIn), CHECK_WAIT_MS)));
   let best: FlowfiRouteQuote | null = null;
   const verified: Partial<Record<LegSource, bigint>> = {};
   top.forEach((c, i) => {
@@ -452,7 +475,7 @@ async function buildLeg(leg: LegQuote, from: FTok, to: FTok, lifiDiamond: string
     });
     return { target: UNI_ROUTER, data, out: leg.out, mode: MODE_TRANSFER };
   }
-  const q = await legQuote("LI.FI", from, to, leg.amount);
+  const q = await askLeg("LI.FI", from, to, leg.amount); // chosen already, so it gets the full time to answer
   const tr = q?.raw as { transactionRequest?: { to: string; data: `0x${string}`; value?: string }; estimate?: { approvalAddress?: string } } | undefined;
   if (!q || !tr?.transactionRequest || !lifiDiamond) throw new Error("LI.FI couldn't build its part of the route.");
   const t = tr.transactionRequest.to.toLowerCase();

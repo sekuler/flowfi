@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Swap and Bridge: the FlowFi route and Eco no longer go missing from the list for a moment. One price source that hangs or is blocked on the visitor's computer can't hold up the others anymore, and Eco is asked once more when it is briefly over its request limit.
 - Copilot: the large window on Home is as tall as what is in it, so a card fits on a small laptop screen without scrolling. A swap shows amounts such as 0.9356 EURC instead of six decimals.
 - Agent API: a request without parameters, and a `HEAD` request, get the payment terms (402) instead of 400 or 404. Another method than GET gets 405. What a client adds to its payment is no longer passed on to Circle.
 - Earn: Morpho's notice, shown once before the first action, now also comes before a deposit from another network or from Gateway.

@@ -5,6 +5,8 @@ import { byOut, de1Quote, kyberQuote, lifiQuote, uniQuote, QUOTE_ADDRESS, type Q
 // the same prices. `off`: sources left out because their real output was worse than their quote.
 
 const FLOWFI_WAIT_MS = 8000;
+// The list waits for every source, so none may take longer than this. Only the list: a swap being prepared isn't cut off.
+const QUOTE_WAIT_MS = 6000;
 
 export async function askQuotes({ from, to, amountIn, who, off = [], wanted = () => true, onDe1 }: {
   from: SwapTok; to: SwapTok; amountIn: bigint; who?: string; off?: readonly Source[]; wanted?: () => boolean;
@@ -15,8 +17,8 @@ export async function askQuotes({ from, to, amountIn, who, off = [], wanted = ()
   const res = await Promise.all([
     off.includes("KyberSwap") ? null : kyberQuote(from, to, amountIn),
     off.includes("De¹") ? null : de1Quote(from, to, amountIn),
-    off.includes("Uniswap") ? null : uniQuote(from, to, amountIn, me),
-    off.includes("LI.FI") ? null : lifiQuote(from, to, amountIn, me),
+    off.includes("Uniswap") ? null : uniQuote(from, to, amountIn, me, AbortSignal.timeout(QUOTE_WAIT_MS)),
+    off.includes("LI.FI") ? null : lifiQuote(from, to, amountIn, me, undefined, AbortSignal.timeout(QUOTE_WAIT_MS)),
   ]);
   if (!wanted()) return [];
   if (res[1]) onDe1?.(res[1].raw);
