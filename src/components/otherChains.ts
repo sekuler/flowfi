@@ -26,8 +26,10 @@ function readLast(key: string): OtherChains | null {
   } catch { return null; }
 }
 
-async function ask(key: string): Promise<OtherChains> {
-  const r = await fetch(`/api/zerion?address=${key}`, { signal: AbortSignal.timeout(20_000) });
+// The server keeps an answer for a minute or so. After a transfer, or when the user asks again, that is too old.
+const NEW_ENOUGH_S = 10;
+async function ask(key: string, again: boolean): Promise<OtherChains> {
+  const r = await fetch(`/api/zerion?address=${key}${again ? `&maxage=${NEW_ENOUGH_S}` : ""}`, { signal: AbortSignal.timeout(20_000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const d = (await r.json()) as Partial<OtherChains> | null;
   if (!d || typeof d.other !== "number" || !Number.isFinite(d.other) || !Array.isArray(d.chains)) throw new Error("Unexpected answer");
@@ -41,7 +43,7 @@ export function loadOtherChains(address: string, again = false): Promise<OtherCh
   const value = (async () => {
     try {
       // Most failures are a single missed beat, so it is asked once more before falling back.
-      const d = await ask(key).catch(async () => { await new Promise((r) => setTimeout(r, AGAIN_MS)); return ask(key); });
+      const d = await ask(key, again).catch(async () => { await new Promise((r) => setTimeout(r, AGAIN_MS)); return ask(key, again); });
       saveLast(key, d);
       return d;
     } catch (e) {

@@ -22,6 +22,13 @@ function readClient(): SDKClient {
 
 type Tok = { address: string; chainId: number; decimals: number; symbol: string };
 
+/** Like balancesOf, but a zero is in it too, and what couldn't be read is not. */
+export async function knownBalances(address: string, tokens: Tok[]): Promise<Record<string, bigint>> {
+  if (!tokens.length) return {};
+  const res = await getTokenBalances(readClient(), address, tokens as unknown as Token[]);
+  return Object.fromEntries(res.flatMap((t) => (typeof t.amount === "bigint" ? [[t.address.toLowerCase(), t.amount]] : [])));
+}
+
 // Non-zero balances, keyed by lowercase token address.
 export async function balancesOf(address: string, tokens: Tok[]): Promise<Record<string, bigint>> {
   if (!tokens.length) return {};

@@ -21,6 +21,9 @@ export type Follow =
 export type Stage = "sent" | "confirmed" | "sign" | "stuck" | "arrived" | "ended";
 export type Where = { tab: "mainnetbridge" | "mainnetswap" | "morphomainnet" | "gatewaymainnet" | "home"; /** Bridge tab, or the vault's key. */ part?: string };
 
+/** A coin whose balance a transfer changes on a network other than Arc. `address` null = the network's own coin. */
+export interface Touched { chainId: number; address: string | null; symbol: string; decimals: number; /** Dollars for one. */ price?: number; /** The network's name and picture. */ name?: string; icon?: string }
+
 export interface Activity {
   id: string;
   kind: "transfer" | "earn" | "swap" | "send" | "gateway" | "gateway-in" | "loan";
@@ -41,6 +44,8 @@ export interface Activity {
   dst?: string;
   follow?: Follow;
   open?: Where;
+  /** So the balances shown afterwards can be read from the network itself (freshBalances.ts). */
+  touched?: Touched[];
 }
 
 const KEEP_DONE = 20;
@@ -68,7 +73,12 @@ export function readActivities(owner: string, now = Date.now()): Activity[] {
   return all.filter((a) => now - (a.end ?? a.at) < (isOver(a) ? KEEP_DONE_MS : KEEP_OPEN_MS));
 }
 
+let movedAt = 0;
+/** When something was last sent or arrived. A balance read before that is out of date, however new it is. */
+export const lastMoveAt = () => movedAt;
+
 function write(owner: string, list: Activity[]) {
+  movedAt = Date.now();
   const sorted = [...list].sort((a, b) => b.at - a.at);
   const done = sorted.filter(isOver).slice(0, KEEP_DONE);
   try { localStorage.setItem(keyOf(owner), JSON.stringify(sorted.filter((a) => !isOver(a) || done.includes(a)))); } catch { /* only the list is lost */ }
@@ -91,14 +101,28 @@ export const noteArcTx = (owner: string, tx: string, a: Pick<Activity, "kind" | 
   noteActivity(owner, { ...a, id: tx, from: "Arc", src: `https://arc.etherscan.io/tx/${tx}`, follow: { by: "chain", chainId: 5042, tx } });
 
 /** Gateway credits a deposit without an id for it: it's there when the balance has grown by it. */
-export function noteGatewayDeposit(owner: string, d: { id: string; amount: string; token: string; from: string; domain: number; baseline: number; until: number; about: string }) {
+export function noteGatewayDeposit(owner: string, d: { id: string; amount: string; token: string; from: string; domain: number; baseline: number; until: number; about: string; touched?: Touched[] }) {
   // An earlier deposit from the same chain that isn't credited yet comes first.
   const ahead = readActivities(owner).flatMap((a) => (!isOver(a) && a.follow?.by === "gateway-in" && a.follow.token === d.token && a.follow.domain === d.domain ? [a.follow.want] : []));
   noteActivity(owner, {
     id: d.id, kind: "gateway-in", title: `${shortAmount(d.amount)} ${d.token}`, symbol: d.token, from: d.from, to: "your Gateway balance", via: "Circle Gateway", about: d.about,
-    follow: { by: "gateway-in", token: d.token, domain: d.domain, want: Math.max(d.baseline, ...ahead) + Number(d.amount) * 0.99, until: d.until }, open: { tab: "gatewaymainnet" },
+    follow: { by: "gateway-in", token: d.token, domain: d.domain, want: Math.max(d.baseline, ...ahead) + Number(d.amount) * 0.99, until: d.until }, open: { tab: "gatewaymainnet" }, ...(d.touched ? { touched: d.touched } : {}),
   });
 }
+
+const LATELY_MS = 15 * 60_000;
+const isTouched = (t: unknown): t is Touched => {
+  const x = t as Touched | null;
+  return !!x && Number.isSafeInteger(x.chainId) && Number.isSafeInteger(x.decimals) && x.decimals >= 0 && x.decimals <= 36 && typeof x.symbol === "string" && (x.address === null || /^0x[0-9a-fA-F]{40}$/.test(String(x.address)));
+};
+/** The coins of what was sent or arrived in the last quarter of an hour, each once. */
+export function touchedLately(list: Activity[], now = Date.now()): Touched[] {
+  const out = new Map<string, Touched>();
+  for (const a of list) if (now - (a.end ?? a.at) < LATELY_MS && Array.isArray(a.touched)) for (const t of a.touched) if (isTouched(t)) { const k = `${t.chainId}:${t.address?.toLowerCase()}`; if (!out.has(k)) out.set(k, t); }
+  return [...out.values()];
+}
+/** Changes when one of them is sent or arrives. Empty when there is none. */
+export const movesLately = (list: Activity[], now = Date.now()) => list.filter((a) => now - (a.end ?? a.at) < LATELY_MS && a.touched?.length).map((a) => `${a.id}:${isOver(a) ? "over" : "way"}`).join();
 
 /** Moves a line on. A final stage is never taken back, and an arrival is announced once. */
 export function moveActivity(owner: string, id: string, to: Partial<Pick<Activity, "stage" | "note" | "dst" | "title">>) {

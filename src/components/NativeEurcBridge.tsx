@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createWalletClient, createPublicClient, custom, http, encodeFunctionData, encodePacked, parseUnits, formatUnits, formatEther, zeroAddress } from "viem";
 import type { EIP1193Provider, Chain } from "viem";
 import { mainnet, base, avalanche, worldchain, ink } from "viem/chains";
@@ -160,6 +160,8 @@ export default function NativeEurcBridge({ address, provider, prefill, onMove }:
     if (hash && arrived) arriveActivity(address, hash, arcHash && `https://arc.etherscan.io/tx/${arcHash}`);
     else if (hash) dropActivity(address, hash);
   }
+  // The token's address on the network it is sent from, once Circle's service has named it.
+  const onSource = useRef<{ of: string; token: string } | null>(null);
   // The bell follows it from here, also when this page is left.
   function noteSent(hash: string, idx: number, amt: string, key: TokenKey) {
     const s = SOURCES[idx], url = s.chain.blockExplorers?.default.url, { symbol } = TOKENS[key];
@@ -167,6 +169,7 @@ export default function NativeEurcBridge({ address, provider, prefill, onMove }:
       id: hash, kind: "transfer", title: `${shortAmount(amt)} ${symbol}`, symbol, from: s.name, to: "Arc", via: "Circle CCTP",
       about: fast ? "10–20 sec" : s.stdWait.replace("~", "about "), src: url && `${url.replace(/\/+$/, "")}/tx/${hash}`,
       follow: { by: "circle", domain: s.domain, tx: hash }, open: { tab: "mainnetbridge", part: "eurc" },
+      ...(onSource.current?.of === `${idx}|${key}` ? { touched: [{ chainId: s.chain.id, address: onSource.current.token, symbol, decimals: TOKENS[key].decimals, name: s.name }] } : {}),
     });
   }
 
@@ -189,6 +192,7 @@ export default function NativeEurcBridge({ address, provider, prefill, onMove }:
       try {
         const pc = createPublicClient({ chain: SOURCES[srcIdx].chain, transport: http() });
         const token = await pc.readContract({ address: CCTS, abi: SERVICE_ABI, functionName: "resolveTokenAddress", args: [TOKENS[tokenKey].id] });
+        onSource.current = { of: `${srcIdx}|${tokenKey}`, token };
         const raw = await pc.readContract({ address: token, abi: ERC20_ABI, functionName: "balanceOf", args: [address as `0x${string}`] });
         if (!cancelled) setBalance(formatUnits(raw, TOKENS[tokenKey].decimals));
       } catch { if (!cancelled) setBalance(null); }

@@ -7,7 +7,7 @@ import { arcMainnet } from "../chains";
 import { ChainLogo, TokenLogo, type ChainKey } from "./AssetLogos";
 import type { Chat } from "./copilotDeal";
 import { watchSends } from "./flowmap/watchSends";
-import { CHAINS, DECIMALS, TOKEN_LIST, chainsFor, type GToken } from "./gatewayChains";
+import { CHAINS, DECIMALS, TOKEN_LIST, chainsFor, type GChain, type GToken } from "./gatewayChains";
 import { useIsMobile } from "../useIsMobile";
 import { UnifiedBalanceKit } from "@circle-fin/unified-balance-kit";
 import { createKitAdapter } from "../kitAdapter";
@@ -261,6 +261,9 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
 
   const total = bal ? Object.values(bal).reduce((s, x) => s + x.available, 0) : 0;
 
+  /** The token in the wallet on that network, for the balances shown afterwards. */
+  const onChain = (c: GChain) => (c.tokens[token] ? [{ chainId: c.chain.id, address: c.tokens[token]!, symbol: token, decimals: DECIMALS[token], price: token === "USDC" ? 1 : undefined, name: c.name }] : []);
+
   async function deposit() {
     if (!owner) return;
     const amountRaw = parseUnits(depAmount.trim(), dec);
@@ -270,7 +273,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
     const track = () => {
       const id = `gateway-${Date.now()}`, eta = Date.now() + (dep.slow ? 20 * 60000 : 60000), baseline = bal?.[dep.key]?.available ?? 0;
       saveArriving({ chain: dep.key, amount: Number(depAmount), eta, baseline, token, id });
-      noteGatewayDeposit(owner, { id, amount: depAmount.trim(), token, from: dep.name, domain: dep.domain, baseline, until: eta + 15 * 60000, about: dep.slow ? "about 20 min" : "under a minute" });
+      noteGatewayDeposit(owner, { id, amount: depAmount.trim(), token, from: dep.name, domain: dep.domain, baseline, until: eta + 15 * 60000, about: dep.slow ? "about 20 min" : "under a minute", touched: onChain(dep) });
     };
     try {
       if (USE_KIT) {
@@ -387,7 +390,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
 
       noteActivity(owner, {
         id: transferId, kind: "gateway", title: `${shortAmount(tAmount)} ${token}`, symbol: token, from: "Gateway", to: to.name, via: "Circle Gateway", about: "under a minute",
-        follow: { by: "gateway", id: transferId }, open: { tab: "gatewaymainnet" },
+        follow: { by: "gateway", id: transferId }, open: { tab: "gatewaymainnet" }, touched: toEvm ? onChain(toEvm) : [],
       });
       setTaken(true);
       setTMsg(`Circle is delivering your ${token} on ${to.name}...`);

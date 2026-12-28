@@ -151,6 +151,7 @@ export function usePostMint<P extends Sent>(o: { owner: `0x${string}`; provider:
     noteActivity(owner, {
       ...kind.line(p, c), id: p.burnTx, from: c.name, via: "Circle CCTP", about: c.fastTransfer ? "under a minute" : "15–20 min",
       src: c.chain.blockExplorers && `${c.chain.blockExplorers.default.url.replace(/\/+$/, "")}/tx/${p.burnTx}`, follow: { by: "circle", domain: c.domain, tx: p.burnTx },
+      touched: [{ chainId: c.chain.id, address: c.usdc, symbol: "USDC", decimals: 6, price: 1, name: c.name, icon: c.logo }],
     });
   }
   // It arrived while this page said that it hadn't.

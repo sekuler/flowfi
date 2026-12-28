@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { emptyPositions, loadPositions, type Positions } from "./positions";
+import { movesLately, useActivities } from "../activity";
+import { freshen } from "./freshBalances";
 import { loadOtherChains, type OtherChains } from "./otherChains";
 import { afterWhileVisible } from "./whileUsed";
 
@@ -88,6 +90,10 @@ const NO_PRICES: Prices = { btc: null, eur: null, usyc: null, eth: null, tokens:
 /** Wait before asking again for a number that didn't arrive: 20 s, 40 s, 80 s, 160 s, then every 5 minutes. */
 export const retryDelay = (tries: number) => Math.min(300_000, 20_000 * 2 ** tries);
 const OTHER_TRIES = 3;
+/** After a move the coins it touched are read again at these moments: a node can be a few seconds behind. */
+const REREAD_MS = [0, 5000, 20_000];
+/** By then Zerion knows of it too, and can be asked for everything else. */
+const ZERION_KNOWS_MS = 100_000;
 const OTHER_WAIT_MS = 4000; // the total waits this long for the other chains, so it doesn't jump right after appearing
 
 /** Prices of the tokens in "Trending on Arc" (DexScreener), asked for only when the wallet holds one of them. */
@@ -132,17 +138,38 @@ export function usePortfolio(address: string, balances: MainnetBalances) {
   // The other chains come from Zerion and can take a few seconds. Without them the total still shows, and says what's missing.
   const [other, setOther] = useState<{ of: string; data: OtherChains | null; waited: boolean } | null>(null);
   const [otherTry, setOtherTry] = useState(0);
+  const [afterMove, setAfterMove] = useState(0);
+  const newest = useRef<{ of: string; data: OtherChains } | null>(null);
   useEffect(() => {
     if (!address) return;
     let cancelled = false;
     const waited = setTimeout(() => { if (!cancelled) setOther((o) => (o?.of === address ? o : { of: address, data: null, waited: true })); }, OTHER_WAIT_MS);
-    loadOtherChains(address, askedAgain > 0).catch(() => null).then((data) => {
+    loadOtherChains(address, askedAgain > 0 || afterMove > 0).then((d) => freshen(address, d)).catch(() => null).then((data) => {
       clearTimeout(waited);
-      if (!cancelled) setOther({ of: address, data, waited: false });
+      if (cancelled) return;
+      if (data) newest.current = { of: address, data };
+      setOther({ of: address, data, waited: false });
     });
     return () => { cancelled = true; clearTimeout(waited); };
     // Its own counter and not `retry`: the automatic retries of a missing Arc number must not spend Zerion's daily allowance.
-  }, [address, askedAgain, otherTry]);
+  }, [address, askedAgain, otherTry, afterMove]);
+  // Something was sent or has arrived, on this page or on another one: what it touched is read from the network at once.
+  const moved = movesLately(useActivities(address));
+  useEffect(() => {
+    if (!address || !moved) return;
+    let cancelled = false;
+    const read = async () => {
+      const last = newest.current;
+      if (last?.of !== address) return; // still loading: that answer is read again as well
+      const data = await freshen(address, last.data);
+      if (cancelled || newest.current !== last || data === last.data) return;
+      newest.current = { of: address, data };
+      setOther({ of: address, data, waited: false });
+    };
+    const timers = REREAD_MS.map((ms) => setTimeout(read, ms));
+    const stop = afterWhileVisible(() => setAfterMove((n) => n + 1), ZERION_KNOWS_MS);
+    return () => { cancelled = true; timers.forEach(clearTimeout); stop(); };
+  }, [address, moved]);
   const otherHere = other?.of === address ? other : null;
   const otherChains = otherHere?.data ?? null;
   // No answer, or only the last known one: asked again after 1, 2 and 4 minutes, then left to Try again.

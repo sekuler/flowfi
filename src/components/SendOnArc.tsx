@@ -287,6 +287,7 @@ export default function SendOnArc({ address, provider, prefill, start, chat: Car
       noteActivity(address, {
         id: h, kind: "send", title: `Send ${shortAmount(amount)} ${token.symbol} to ${whom}`, symbol: token.symbol, from: net.name,
         src: `${explorer}/tx/${h}`, follow: { by: "chain", chainId: net.chain.id, tx: h }, open: { tab: "home" },
+        touched: [{ chainId: net.chain.id, address: isNativeTok(token) ? null : token.address, symbol: token.symbol, decimals: token.decimals, name: net.name }],
       });
       const r = await receiptOrUnknown(pc, h);
       if (r.status === "reverted") throw new Error("The transfer reverted onchain. Nothing was sent.");

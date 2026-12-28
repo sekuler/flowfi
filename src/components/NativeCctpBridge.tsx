@@ -253,6 +253,7 @@ export default function NativeCctpBridge({ address, provider, prefill, onMove }:
       id: hash, kind: "transfer", title: `${shortAmount(amt)} USDC`, symbol: "USDC", from: c.name, to: "Arc", via: "Circle CCTP",
       about: PREFER_FAST && c.fastTransfer ? FAST_WAIT_LABEL : STANDARD_WAIT[c.key]?.label, src: url && `${url.replace(/\/+$/, "")}/tx/${hash}`,
       follow: { by: "circle", domain: c.domain, tx: hash, ...(forwarded ? {} : { sign: true }) }, open: { tab: "mainnetbridge", part: "cctp" },
+      touched: [{ chainId: c.chain.id, address: c.usdc, symbol: "USDC", decimals: 6, price: 1, name: c.name, icon: c.logo }],
     });
   }
 

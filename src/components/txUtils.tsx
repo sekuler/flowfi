@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowUpRight, ArrowDownLeft, Repeat, Link2, ShieldCheck, Route as RouteIcon, PiggyBank, HandCoins } from "lucide-react";
 import { decodeFunctionData, parseAbi } from "viem";
 import { VAULTS, MORPHO_BLUE, VAULT_ABI, AAVE_SPOKE_ABI, MORPHO_ABI } from "./morpho";
+import { lastMoveAt } from "../activity";
 import { contactNameFor } from "../contacts";
 import { knownContract } from "../arcContracts";
 import { USDC_ADDRESS, EURC_ADDRESS, USYC_ADDRESS, CIRBTC_ADDRESS } from "../contracts";
@@ -667,15 +668,15 @@ const otherChainsCache = new Map<string, { at: number; p: Promise<Tx[]> }>();
 function fetchOtherChains(address: string): Promise<Tx[]> {
   const key = address.toLowerCase();
   const hit = otherChainsCache.get(key);
-  if (hit && Date.now() - hit.at < 60_000) return hit.p;
-  const p = loadOtherChains(address);
+  if (hit && hit.at > lastMoveAt() && Date.now() - hit.at < 60_000) return hit.p;
+  const p = loadOtherChains(address, Date.now() - lastMoveAt() < 5 * 60_000);
   otherChainsCache.set(key, { at: Date.now(), p });
   p.catch(() => { if (otherChainsCache.get(key)?.p === p) otherChainsCache.delete(key); });
   return p;
 }
 
-async function loadOtherChains(address: string): Promise<Tx[]> {
-  const r = await fetch(`/api/zerion?kind=tx&address=${address}`);
+async function loadOtherChains(address: string, justMoved: boolean): Promise<Tx[]> {
+  const r = await fetch(`/api/zerion?kind=tx&address=${address}${justMoved ? "&maxage=10" : ""}`);
   if (!r.ok) throw new Error(`Zerion returned ${r.status}`);
   const d = await r.json();
   const out: Tx[] = [];

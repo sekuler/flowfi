@@ -16,8 +16,6 @@ interface Move { id: number; plan: Plan; path: SheetEnd[]; icon: string | null }
 type Stage = "open" | "busy" | "sent" | "landing" | "landed";
 
 const LANDED_MS = 7000;
-// The other networks come from Zerion through a cache of up to 90 seconds; asked earlier, the old balances would come back.
-const OTHER_NETWORKS_MS = 95_000;
 const still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function pathOf(plan: Plan, places: Place[]): SheetEnd[] {
@@ -79,18 +77,13 @@ export default function HomeMap({ address, provider, onConnect, header, holdings
     }
   };
 
-  // Balances again once it has arrived; the other networks a little later.
+  // Balances again once it has arrived. usePortfolio.ts reads the other networks when the transfer is noted as arrived.
   const reload = useRef(onReload);
   useEffect(() => { reload.current = onReload; });
-  const between = move ? move.path.some((p) => p.kind === "network") : false;
   const landed = stage === "landed";
   useEffect(() => {
-    if (!landed) return;
-    reload.current();
-    if (!between) return;
-    const t = setTimeout(() => reload.current(), OTHER_NETWORKS_MS);
-    return () => clearTimeout(t);
-  }, [landed, between]);
+    if (landed) reload.current();
+  }, [landed]);
   useEffect(() => {
     if (!landed || next || !away) return;
     const t = setTimeout(end, LANDED_MS);

@@ -214,6 +214,10 @@ module.exports = async function handler(req, res) {
     // by Zerion (only_non_trash); only fungible token movements are kept, with short, plain fields.
     const auth = { Accept: 'application/json', Authorization: 'Basic ' + Buffer.from(zKey + ':').toString('base64') };
     const addr = address.toLowerCase();
+    // ?maxage=<seconds>: right after a transfer the page asks for an answer no older than that. Those aren't kept by the CDN either.
+    const asked = /^\d{1,2}$/.test(String(req.query.maxage ?? '')) ? Math.min(60, Number(req.query.maxage)) : null;
+    const keepMs = (asked ?? 60) * 1000;
+    const cacheControl = asked === null ? 'public, s-maxage=60, stale-while-revalidate=30' : 'no-store';
     const zFail = (label, error) => {
       if (error instanceof ZerionError) console.error(label, error.status, error.body);
       else console.error(label, error?.message);
@@ -221,7 +225,7 @@ module.exports = async function handler(req, res) {
     };
     if (req.query.kind === 'tx') {
       try {
-        const body = await zerionCached(`tx:${addr}`, 60 * 1000, async () => {
+        const body = await zerionCached(`tx:${addr}`, keepMs, async () => {
           // Transactions first, then the chain list (usually already in memory), so they never go out together.
           const d = await zerionJson(`https://api.zerion.io/v1/wallets/${addr}/transactions/?currency=usd&page[size]=40&filter[trash]=only_non_trash`, auth);
           const chains = await zerionChains(auth);
@@ -257,19 +261,19 @@ module.exports = async function handler(req, res) {
           }
           return { txs };
         });
-        res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=30');
+        res.setHeader('Cache-Control', cacheControl);
         return res.status(200).json(body);
       } catch (error) {
         return zFail('zerion tx upstream', error);
       }
     }
     try {
-      const body = await zerionCached(`pos:${addr}`, 60 * 1000, async () => {
+      const body = await zerionCached(`pos:${addr}`, keepMs, async () => {
         const d = await zerionJson(`https://api.zerion.io/v1/wallets/${addr}/positions/?filter[positions]=no_filter&filter[trash]=only_non_trash&currency=usd`, auth);
         // Then the chain list (usually already in memory): chain ids for the map on Home.
         return summarize(d?.data, await zerionChains(auth));
       });
-      res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=30');
+      res.setHeader('Cache-Control', cacheControl);
       return res.status(200).json(body);
     } catch (error) {
       return zFail('zerion upstream', error);

@@ -13,7 +13,7 @@ import { ARC_MAINNET_CHAIN_ID } from "../chains";
 import { SOURCE_CHAINS } from "./cctpSourceChains";
 import { BITCOIN, SOLANA, type RelayDeposit } from "./relaySafety";
 import { trackRelay } from "../txTracking";
-import { arriveActivity, dropActivity, moveActivity, noteActivity, shortAmount } from "../activity";
+import { arriveActivity, dropActivity, lastMoveAt, moveActivity, noteActivity, shortAmount, type Touched } from "../activity";
 import { flowfiRouteQuote, runFlowfiRoute, type FlowfiRouteQuote } from "./flowfiRoute";
 import { gasReserve } from "./gasReserve";
 import { linksOf, type Chat } from "./copilotDeal";
@@ -507,6 +507,11 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
     let relayId: string | undefined;
     const what = `${shortAmount(formatUnits(amountIn, fromToken.decimals))} ${fromToken.symbol}`;
     const oneChain = fromToken.chainId === toToken.chainId;
+    // Whose balances change, as far as they are this wallet's (Solana and Bitcoin have wallets of their own).
+    const side = (t: BToken, c: BChain | undefined, who: string): Touched[] => (!address || !same(who, address) ? [] : [{
+      chainId: t.chainId, address: same(t.address, NATIVE) || same(t.address, c?.nativeToken?.address ?? "") ? null : t.address, symbol: t.symbol, decimals: t.decimals, price: num(t.priceUSD), name: c?.name, icon: c?.logoURI,
+    }]);
+    const touched = [...side(fromToken, fromC, fromAddr), ...side(tok, dstChain, to)];
     const follow = (u: ExecUpdate) => {
       if (u.sent && u.hash && relayId && u.follow?.by === "relay") trackRelay(u.hash, fromToken.chainId, fromAddr, relayId, Card && "any-bridge");
       if (!u.sent || !u.hash || !address) return;
@@ -514,7 +519,7 @@ export default function AnyRouteBridge({ address, provider, prefill, toPick, onC
       noteActivity(address, {
         id: line, kind: oneChain ? "swap" : "transfer", title: oneChain ? `Swap ${what} to ${toToken.symbol}` : what, symbol: fromToken.symbol, logo: /^(https:|\/)/.test(fromToken.logoURI ?? "") ? fromToken.logoURI : undefined,
         from: fromC?.name, to: toC?.name, via: sel.source === "flowfi" ? "FlowFi" : sel.name, about: sel.secs !== undefined && sel.secs >= 1 ? `about ${fmtTime(sel.secs)}` : undefined,
-        src: u.explorer, open: { tab: "mainnetbridge", part: "lifi" }, ...(u.follow ? { follow: u.follow } : {}),
+        src: u.explorer, open: { tab: "mainnetbridge", part: "lifi" }, touched, ...(u.follow ? { follow: u.follow } : {}),
       });
     };
     // Each progress update: shown as the current status and kept as a line on the transfer screen.
@@ -1005,7 +1010,7 @@ async function readBalances(chain: BChain, tokens: BToken[], address: string): P
   // Kept for a minute per wallet and chain, so reopening the picker is instant.
   const ck = `${chain.id}|${address.toLowerCase()}`;
   const hit = balCache.get(ck);
-  if (hit && Date.now() - hit.at < 60_000) return hit.bals;
+  if (hit && hit.at > lastMoveAt() && Date.now() - hit.at < 60_000) return hit.bals;
   const bals = await balancesOf(address, tokens);
   balCache.set(ck, { at: Date.now(), bals });
   return bals;

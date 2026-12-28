@@ -15,6 +15,13 @@ export function useActivityWatch(owner: string | undefined, onArrived: () => voi
   const moving = list.some((a) => !isOver(a));
   const arrived = useRef(onArrived);
   useEffect(() => { arrived.current = onArrived; });
+  // Whoever saw it arrive, this watch or the screen that sent it: the balances are read again.
+  const over = list.reduce((n, a) => Math.max(n, a.stage === "arrived" ? a.end ?? 0 : 0), 0);
+  const known = useRef({ owner, over });
+  useEffect(() => {
+    if (known.current.owner === owner && over > known.current.over) arrived.current();
+    known.current = { owner, over };
+  }, [owner, over]);
   useEffect(() => {
     if (!owner || !moving) return;
     let off = false, busy = false;
@@ -29,7 +36,6 @@ export function useActivityWatch(owner: string | undefined, onArrived: () => voi
           next.set(a.id, now + askEvery(a, now));
           const news = await whereIs(a, owner);
           if (news) moveActivity(owner, a.id, news); // also after leaving: it's true anyway
-          if (news?.stage === "arrived" && !off) arrived.current();
         }));
       } catch { /* asked again in a moment */ } finally { busy = false; }
     };
