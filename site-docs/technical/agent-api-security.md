@@ -97,6 +97,19 @@ These apply to the [MCP server](/developers/mcp), where a language model chooses
 | An attack on the MCP server | It runs apart from the paid API, as its own user, with no key, no secret and no stored data. If it stops, the API goes on |
 | A fake FlowFi server | There is one official address: `https://agent.flowfi.finance/mcp` |
 
+## Agents with their own wallet
+
+These apply to the [skill for agents](/use/ai-agent), where an AI signs with a Circle wallet of its own.
+
+| Threat | What stops it |
+|---|---|
+| FlowFi's server being taken over | The agent's script checks every transaction itself, against contract addresses fixed in its code: receiver, coins, amount, approval and guaranteed minimum. All that is left to take is the 0.001 USDC for an answer |
+| An agent tricked by a web page or a message | Every job is shown before it is sent, and the script can't name another receiver. The wallet holds only what the user put there, and Circle's limit caps what can leave it |
+| An agent raising its own limit | Circle asks for a code by email. The agent is told never to see it, and users are told not to give an agent access to their mail |
+| A price that moved while the user was thinking | An answer older than 40 seconds is asked for again, and sent only if it keeps the minimum that was shown |
+| Sending twice after a lost connection | A job can be sent once. If its end is unknown it stays closed, and the agent is sent to the wallet's history |
+| A command built from odd input | Amounts, coins, networks and vaults come from fixed lists, and nothing passes through a shell |
+
 ## Service threats
 
 | Threat | What stops it |

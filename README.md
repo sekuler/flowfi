@@ -39,7 +39,9 @@ The app also has sending and batch payments, a portfolio across chains, history,
 
 **From ChatGPT or Claude:** [copy one text into a chat](https://docs.flowfi.finance/use/ai-assistant), say what you want, and get a link that opens FlowFi with everything filled in. Free, and you sign in your own wallet.
 
-**For AI agents:** the [Agent API](https://agent.flowfi.finance) and its [MCP server](https://docs.flowfi.finance/developers/mcp) prepare the same swaps, transfers and deposits for an agent's own wallet, for 0.001 USDC per request.
+**From Codex, Claude Code or Cursor:** [copy one text into your agent](https://docs.flowfi.finance/use/ai-agent). It sets up a small Circle wallet of its own, shows you the amounts, and finishes the job in the chat.
+
+**For developers:** the [Agent API](https://agent.flowfi.finance) and its [MCP server](https://docs.flowfi.finance/developers/mcp) prepare the same swaps, transfers and deposits for an agent's own wallet, for 0.001 USDC per request.
 
 <p align="center">
   <a href="https://flowfi.finance/live"><img src="./screenshots/10-live-map.jpg" alt="FlowFi live map: USDC moving between Arc and other chains" width="100%" /></a>

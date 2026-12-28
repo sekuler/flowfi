@@ -76,10 +76,11 @@ Send `approval.tx` first if present, wait for it to confirm, then send `tx`.
 
 ### With a Circle agent wallet
 
-`circleCli` holds the steps as [Circle CLI](https://developers.circle.com/agent-stack/circle-cli/command-reference) commands (version 1.2.3 or newer). A complete agent that pays, checks the answer and sends the swap is in the repository: [`circle-swap.mjs`](https://github.com/sekuler/flowfi/blob/main/agent-api/examples/circle-swap.mjs).
+`circleCli` holds the steps as [Circle CLI](https://developers.circle.com/agent-stack/circle-cli/command-reference) commands (version 1.4.0 or newer). A complete agent that pays, checks the answer and sends it is in the repository: [`flowfi.mjs`](https://github.com/sekuler/flowfi/blob/main/skills/flowfi/scripts/flowfi.mjs). It is also what [AI agents use](/use/ai-agent).
 
 ```bash
-node circle-swap.mjs 0xYourAgentWallet USDC EURC 10
+node flowfi.mjs swap 10 USDC EURC   # shows the amounts and a number
+node flowfi.mjs send <number>       # signs and sends it
 ```
 
 For an agent that runs unattended, set limits on the wallet itself: a transfer limit, and a contract allowlist with the token and the [routers](/technical/agent-api-security#check-it-yourself).
@@ -119,10 +120,10 @@ Moves a token between Arc and another chain, from the agent's wallet to the same
 | `next` | With `swapTo`: the swap to request once the funds are delivered |
 | `expiresAt` | EURC and cirBTC: send the transfer before this time. Later it reverts and nothing moves |
 
-A complete agent is in the repository: [`circle-bridge.mjs`](https://github.com/sekuler/flowfi/blob/main/agent-api/examples/circle-bridge.mjs).
+With a Circle agent wallet, [`flowfi.mjs`](https://github.com/sekuler/flowfi/blob/main/skills/flowfi/scripts/flowfi.mjs) does all of it and follows the transfer until it has arrived.
 
 ```bash
-node circle-bridge.mjs 0xYourAgentWallet USDC base arc 10
+node flowfi.mjs bridge 10 USDC base arc
 ```
 
 ## `GET /v1/bridge/status`
@@ -178,12 +179,12 @@ Deposits USDC on Arc into a vault, from the agent's wallet. Paid: 0.001 USDC via
 
 Takes USDC out of a vault, to the wallet that owns the deposit. Paid: 0.001 USDC via x402. Same parameters; `amount` can also be `all`. The response has one step, `receive` (the USDC that arrives) and `left` (what stays in the vault).
 
-A complete agent is in the repository: [`circle-earn.mjs`](https://github.com/sekuler/flowfi/blob/main/agent-api/examples/circle-earn.mjs).
+With a Circle agent wallet, [`flowfi.mjs`](https://github.com/sekuler/flowfi/blob/main/skills/flowfi/scripts/flowfi.mjs) does all of it.
 
 ```bash
-node circle-earn.mjs vaults
-node circle-earn.mjs deposit 0xYourAgentWallet galaxy-usdc 10
-node circle-earn.mjs withdraw 0xYourAgentWallet galaxy-usdc all
+node flowfi.mjs vaults
+node flowfi.mjs deposit 10 galaxy
+node flowfi.mjs withdraw all galaxy
 ```
 
 ## `GET /health`

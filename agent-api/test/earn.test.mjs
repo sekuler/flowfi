@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { decodeFunctionData, encodeFunctionData, parseAbiItem, maxUint256 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { harness } from "./harness.mjs";
-import { refuseEarn } from "../examples/circle-earn.mjs";
+import { refuse, VAULTS as SCRIPT_VAULTS } from "../../skills/flowfi/scripts/flowfi.mjs";
 import { VAULTS, WARNING, VAULT_ABI, AAVE_ABI } from "../earn.mjs";
 
 const h = harness(18404), { get, sign, calls } = h;
@@ -126,15 +126,16 @@ test("positions are limited for everybody together", async () => {
   await fresh(); const codes = await Promise.all(Array.from({ length: 260 }, () => get(`/v1/earn/position?wallet=${SOMEONE}`).then((r) => r.status))); assert.equal(codes.filter((c) => c === 200).length, 240); assert.ok(codes.includes(429)); await fresh();
 });
 
-// ---------- the example agent ----------
-test("example agent: accepts the real answers, refuses tampered ones", async () => {
+// ---------- the agent's script ----------
+test("the agent's script accepts the real answers and refuses tampered ones", async () => {
+  assert.deepEqual(Object.values(SCRIPT_VAULTS).map((v) => [v.id, v.at.toLowerCase()]), Object.entries(VAULTS).map(([id, v]) => [id, v.address.toLowerCase()]));
   set({ deposit: "500000000" });
   for (const vault of IDS) for (const [action, amount] of [["deposit", "100"], ["withdraw", "100"], ["withdraw", "all"]]) {
-    const { account, body } = await ask(action, { vault, amount }), want = { action, wallet: account.address, vault, amount }; assert.equal(refuseEarn(body, want), null, `${vault} ${action} ${amount}`);
+    const { account, body } = await ask(action, { vault, amount }), check = (c) => refuse(action, c, { vault: vault.replace("-usdc", ""), amount }, account.address); assert.equal(check(body), null, `${vault} ${action} ${amount}`);
     const last = (f) => (c) => f(c.steps.at(-1).tx), owner = body.steps.at(-1).tx.args.length - 1;
     for (const f of [(c) => (c.wallet = SOMEONE), (c) => (c.steps = []), last((t) => (t.to = SOMEONE)), last((t) => (t.from = SOMEONE)), last((t) => (t.chainId = 1)), last((t) => (t.value = "1")), last((t) => (t.args[owner] = SOMEONE)), last((t) => (t.function = "transfer(address,uint256)")),
-      (c) => c.steps.unshift({ step: "approve", tx: { ...c.steps[0].tx, to: USDC, function: "approve(address,uint256)", args: [SOMEONE, "1"] } }), ...(action === "deposit" ? [(c) => (c.steps[0].tx.args[1] = "100000001"), last((t) => (t.args[owner - 1] = "100000001"))] : [])]) {
-      const c = structuredClone(body); f(c); assert.ok(refuseEarn(c, want), `${vault} ${action}: ${f}`);
+      (c) => c.steps.unshift({ step: "approve", tx: { ...c.steps[0].tx, to: USDC, function: "approve(address,uint256)", args: [SOMEONE, "1"] } }), ...(action === "deposit" ? [(c) => (c.steps[0].tx.args[1] = "100000001"), (c) => (c.steps[0].tx.args[0] = SOMEONE), (c) => (c.steps[0].tx.to = SOMEONE), last((t) => (t.args[owner - 1] = "100000001"))] : [])]) {
+      const c = structuredClone(body); f(c); assert.ok(check(c), `${vault} ${action}: ${f}`);
     }
   }
 });

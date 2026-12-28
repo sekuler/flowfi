@@ -36,6 +36,7 @@ export const sidebar = [
       { text: "Flow Print", link: "/use/flow-print" },
       { text: "Copilot", link: "/use/copilot" },
       { text: "ChatGPT and Claude", link: "/use/ai-assistant" },
+      { text: "AI agents", link: "/use/ai-agent" },
     ],
   },
   {

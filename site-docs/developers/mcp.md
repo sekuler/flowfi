@@ -62,7 +62,7 @@ Then ask, for example:
 The free tools need nothing. The prepare tools cost 0.001 USDC per answer, paid with [x402](https://www.x402.org) from the wallet that will use the transaction, on Arc or Base.
 
 - **An agent with an x402 MCP client** pays by itself: the tool returns the payment terms, the client signs, and the call is repeated with the payment in `_meta["x402/payment"]`. The receipt comes back in `_meta["x402/payment-response"]`.
-- **An assistant that can run commands**, with a [Circle agent wallet](https://developers.circle.com), gets the same answer with the `circle services pay` command that the tool shows.
+- **An assistant that can run commands**, with a [Circle agent wallet](https://developers.circle.com), gets the same answer with the `circle services pay` command that the tool shows. To have the whole job done, use the [skill for agents](/use/ai-agent) instead.
 - **An assistant without a wallet** uses `create_link`. Its user signs on [flowfi.finance](https://flowfi.finance), for free.
 
 ## Before you sign

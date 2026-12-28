@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { encodeFunctionData, parseAbiItem } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { harness, sleep } from "./harness.mjs";
-import { refuse } from "../examples/circle-swap.mjs";
+import { refuse } from "../../skills/flowfi/scripts/flowfi.mjs";
 
 const h = harness(18402), { set, calls, sign, get, raw } = h;
 const Q = "/v1/quote?from=USDC&to=EURC&amount=100", Q2 = "/v1/quote?from=USDC&to=EURC&amount=500";
@@ -118,11 +118,16 @@ test("swap: function + args and calldata are the same transaction, from the take
     for (const tx of [r.body.approval.tx, r.body.tx]) { assert.equal(encode(tx), tx.data); assert.equal(tx.from, r.account.address); }
   }
 });
-test("example agent: accepts the real answer, refuses a tampered one", async () => {
-  const { account, body } = await swap(); const ask = { wallet: account.address, from: "EURC", amount: "100" };
-  assert.equal(refuse(body, ask), null);
-  const bad = (f) => { const c = structuredClone(body); f(c); return refuse(c, ask); };
-  for (const f of [(c) => (c.tx.to = SOMEONE), (c) => (c.taker = SOMEONE), (c) => (c.tx.from = SOMEONE), (c) => (c.approval.tx.args[1] = "999999999999"), (c) => (c.approval.tx.args[0] = SOMEONE), (c) => (c.approval.tx.to = SOMEONE), (c) => (c.tx.value = "1")]) assert.ok(bad(f), f.toString());
+test("the agent's script accepts the real answer of every source and refuses a tampered one", async () => {
+  for (const mock of [{}, { kyberData: { min: "1" } }]) { // KyberSwap, then LI.FI
+    set(mock); const { account, body } = await swap(), input = { from: "EURC", to: "USDC", amount: "100" }, check = (c, i = input) => refuse("swap", c, i, account.address);
+    assert.equal(check(body), null, body.source); const kyber = body.source === "KyberSwap", who = (c, x) => (kyber ? (c.tx.args[0][3][6] = x) : (c.tx.args[3] = x)), least = (c, x) => (kyber ? (c.tx.args[0][3][8] = x) : (c.tx.args[4] = x));
+    for (const f of [(c) => (c.tx.to = SOMEONE), (c) => (c.taker = SOMEONE), (c) => (c.tx.from = SOMEONE), (c) => (c.tx.chainId = 1), (c) => (c.tx.value = "1"), (c) => (c.approval.tx.args[1] = "999999999999"), (c) => (c.approval.tx.args[0] = SOMEONE), (c) => (c.approval.tx.to = SOMEONE), (c) => (c.approval.tx.function = "transfer(address,uint256)"),
+      (c) => who(c, SOMEONE), (c) => least(c, "1"), (c) => (c.minOut = "1"), (c) => (c.expectedOut = "2000"), (c) => (c.tx.function = "approve(address,uint256)"), (c) => (c.tx.args = []), (c) => delete c.tx, () => null, (c) => (kyber ? (c.tx.args[0][3][9] = "1") : (c.tx.args[5] = [])), (c) => (kyber ? (c.tx.args[0][3][1] = SOMEONE) : (c.tx.args[5].at(-1)[3] = SOMEONE))]) {
+      const c = structuredClone(body), r = f(c); assert.ok(check(r === null ? null : c), `${body.source}: ${f}`);
+    }
+    for (const i of [{ ...input, amount: "101" }, { ...input, to: "cirBTC" }, { ...input, from: "USDC", to: "EURC" }]) assert.ok(check(body, i), JSON.stringify(i));
+  }
 });
 test("swap: Circle CLI commands hold only quoted plain values and send from the taker", async () => {
   const r = await swap(); assert.equal(r.body.circleCli.length, 2);

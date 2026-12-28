@@ -1,6 +1,7 @@
 // How agents and marketplaces find out what this API does before they pay: openapi.json (served as it is), skill.md and
-// llms.txt for assistants, and the description that travels inside every 402 answer. The last one is made from
-// openapi.json, so the two can't say different things.
+// llms.txt for assistants, agent.md for agents with a wallet of their own, and the description that travels inside every 402
+// answer. The last one is made from openapi.json, so the two can't say different things.
+// skill.md is called assistants.md here: a second file of that name would be installed in place of skills/flowfi.
 import { readFileSync } from "node:fs";
 
 const read = (name) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
@@ -11,8 +12,11 @@ const spec = JSON.parse(OPENAPI);
 export const PAGES = {
   "/": ["text/html; charset=utf-8", read("landing.html")],
   "/openapi.json": ["application/json", OPENAPI],
-  "/skill.md": ["text/markdown; charset=utf-8", read("skill.md")],
-  "/llms.txt": ["text/plain; charset=utf-8", read("skill.md")],
+  "/skill.md": ["text/markdown; charset=utf-8", read("assistants.md")],
+  "/llms.txt": ["text/plain; charset=utf-8", read("assistants.md")],
+  // The skill for agents with their own Circle wallet, and its script, exactly as they are installed from the repository.
+  "/agent.md": ["text/markdown; charset=utf-8", read("../skills/flowfi/SKILL.md")],
+  "/flowfi.mjs": ["text/javascript; charset=utf-8", read("../skills/flowfi/scripts/flowfi.mjs")],
 };
 
 // Options that loosen a limit are in openapi.json for whoever looks for them. They aren't put in front of every caller.

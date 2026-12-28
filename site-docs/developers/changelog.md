@@ -10,6 +10,7 @@ What changed on FlowFi, newest first.
 
 ## December 2026
 
+- **Your AI agent does it.** Paste one text into Codex, Claude Code or Cursor, write "FlowFi, 1 USDC to EURC", and the result comes back into the chat, from a small Circle wallet of the agent's own. [Details](/use/ai-agent)
 - **The Copilot does it.** Type "swap 100 USDC to EURC", "bring 50 USDC from Base to Arc", "deposit 20 USDC into Galaxy" or "withdraw 10 USDC from Gateway to Base", see both amounts and confirm in your wallet, without leaving the chat. English and Turkish. [Details](/use/copilot)
 - **Send to a name.** Type "send 5 USDC to ali.eth" in the Copilot, or enter the name in Send. You see the full address before you sign. [Details](/use/send)
 - **Earn from your Gateway balance.** Deposit USDC from your Gateway balance into an Arc Morpho vault with one signature and no network fee. [Details](/use/earn-from-another-chain#from-your-gateway-balance)

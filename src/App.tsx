@@ -217,7 +217,7 @@ function AppInner() {
   const [wallet, setWallet] = useState<WalletInfo | null>(null);
   const [guestMode, setGuestMode] = useState(OPENED.tab !== "home");
   const [showConnectModal, setShowConnectModal] = useState(false);
-  const [showAssistant, setShowAssistant] = useState(false); // "Use from ChatGPT"
+  const [showAssistant, setShowAssistant] = useState(false); // "Use with your AI"
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth <= 860);
   // Short screens (laptops): tighter page header so the main action fits without scrolling.
@@ -764,7 +764,7 @@ function AppInner() {
                   <div className="ff-side-group">Resources</div>
                   <button type="button" className="ff-side-row" onClick={() => { setMobileMenuOpen(false); setShowAssistant(true); }}>
                     <i><MessageSquareText size={17} strokeWidth={1.8} /></i>
-                    <span style={{ flex: 1 }}>Use from ChatGPT</span>
+                    <span style={{ flex: 1 }}>Use with your AI</span>
                   </button>
                   <a href={docsLink("/")} target="_blank" rel="noopener noreferrer" className="ff-side-row ff-side-docs">
                     <i><BookOpen size={17} strokeWidth={1.8} /></i>

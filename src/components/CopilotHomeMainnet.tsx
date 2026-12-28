@@ -43,7 +43,7 @@ interface Props {
   /** Reads the wallet balances again. */
   onRetry: () => void;
   onNavigate: (tab: CopilotTab | "mainnethistory" | "dashboardmainnet" | "print") => void;
-  /** Opens "Use from ChatGPT". */
+  /** Opens "Use with your AI". */
   onAssistant: () => void;
   provider?: EIP1193Provider;
 }

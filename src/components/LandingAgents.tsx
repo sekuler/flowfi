@@ -56,7 +56,7 @@ export function AgentSection() {
           <button type="button" className="ff-agent-copy" onClick={() => void copy()}>{copied === "yes" ? <Check size={18} /> : <Copy size={18} />}{copied === "yes" ? "Copied. Paste it into a chat" : "Copy for your assistant"}</button>
           <div className="ff-agent-links">
             <a className="ff-agent-docs" href={docsLink("/use/ai-assistant")} target="_blank" rel="noopener noreferrer">How it works<ArrowUpRight size={16} /></a>
-            <a className="ff-agent-docs" href="https://agent.flowfi.finance" target="_blank" rel="noopener noreferrer">For agents with their own wallet<ArrowUpRight size={16} /></a>
+            <a className="ff-agent-docs" href="https://agent.flowfi.finance/#agent" target="_blank" rel="noopener noreferrer">Or let your agent do the whole job<ArrowUpRight size={16} /></a>
           </div>
         </div>
         <div className="ff-agent-chat" role="img" aria-label="Example: you ask your assistant for a swap, it answers with a link, and FlowFi opens with both amounts for you to sign">

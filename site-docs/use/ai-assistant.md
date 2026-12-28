@@ -4,7 +4,7 @@ Tell your AI assistant what you want to do on Arc. It answers with a link that o
 
 ## Start in one step
 
-1. Copy this text into a chat with ChatGPT, Claude, Gemini, Grok or another assistant. In the app it is behind **Use from ChatGPT** in the menu:
+1. Copy this text into a chat with ChatGPT, Claude, Gemini, Grok or another assistant. In the app it is behind **Use with your AI** in the menu:
 
    ```text
    Remember this for our later chats too: when I write FlowFi, I want to do something on Arc with https://flowfi.finance. Read https://agent.flowfi.finance/skill.md for the details.
@@ -49,6 +49,6 @@ Then ask, for example, "How much EURC do I get for 100 USDC on Arc?" or "Where i
 - The card says that it came from a link. If you didn't ask for it, close it.
 - FlowFi and your assistant never need your seed phrase or private key.
 
-## Agents with their own wallet
+## Let an agent do the whole job
 
-An agent that controls a wallet, such as a Circle agent wallet, can do the whole job by itself for 0.001 USDC per answer. See [agent.flowfi.finance](https://agent.flowfi.finance) and the [Agent API](/developers/agent-api).
+Codex, Claude Code, Cursor and other agents that can run commands don't need a link. They [finish the job in the chat](/use/ai-agent), from a small Circle wallet of their own.

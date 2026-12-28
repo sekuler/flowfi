@@ -21,7 +21,7 @@ test("the price is the same everywhere", async () => {
   assert.equal(Number(PRICE_USDC) * 1e6, Number(PRICE_ATOMIC));
   assert.equal((await (await ask("/health")).json()).priceUsdc, PRICE_USDC);
   const docs = new URL("../../site-docs/", import.meta.url), pages = readdirSync(docs, { recursive: true }).map(String).filter((f) => f.endsWith(".md") && !f.includes("node_modules") && !f.includes("changelog") && !f.endsWith("releases.md")).map((f) => `site-docs/${f}`);
-  for (const f of ["agent-api/openapi.json", "agent-api/landing.html", "agent-api/skill.md", "agent-api/examples/circle-swap.mjs", "agent-api/examples/circle-bridge.mjs", "agent-api/examples/circle-earn.mjs", "agent-mcp/tools.mjs", "src/components/LandingAgents.tsx", "README.md", "site-docs/.vitepress/theme/HomePage.vue", ...pages])
+  for (const f of ["agent-api/openapi.json", "agent-api/landing.html", "agent-api/assistants.md", "skills/flowfi/SKILL.md", "skills/flowfi/scripts/flowfi.mjs", "src/assistantText.ts", "src/components/AssistantModal.tsx", "agent-mcp/tools.mjs", "src/components/LandingAgents.tsx", "README.md", "site-docs/.vitepress/theme/HomePage.vue", ...pages])
     for (const [, sum] of readFileSync(new URL(`../../${f}`, import.meta.url), "utf8").matchAll(/(0\.0+1)\d* USDC/g)) assert.equal(sum, PRICE_USDC, f);
 });
 

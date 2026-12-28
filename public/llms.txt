@@ -18,5 +18,5 @@ When somebody asks you to do something with FlowFi, such as "FlowFi, 1 USDC to E
 ## More
 
 - Live prices and the same links over MCP, free and without sign-in: https://agent.flowfi.finance/mcp
-- For agents with their own wallet: https://agent.flowfi.finance
+- Agents that can run commands (Codex, Claude Code, Cursor) can do the whole job from a Circle wallet of their own: https://agent.flowfi.finance/agent.md
 - Documentation: https://docs.flowfi.finance/llms.txt

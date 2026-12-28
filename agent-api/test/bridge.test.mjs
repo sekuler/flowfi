@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { decodeFunctionData, encodeFunctionData, parseAbiItem } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { harness } from "./harness.mjs";
-import { refuseBridge } from "../examples/circle-bridge.mjs";
-import { TOKEN_MESSENGER, TRANSFER_SERVICE, MESSAGE_TRANSMITTER, ASSETS } from "../bridge.mjs";
+import { refuse, CHAINS as SCRIPT_CHAINS, TOKENS } from "../../skills/flowfi/scripts/flowfi.mjs";
+import { TOKEN_MESSENGER, TRANSFER_SERVICE, MESSAGE_TRANSMITTER, ASSETS, CHAINS } from "../bridge.mjs";
 
 const h = harness(18403), { get, sign, calls } = h;
 const SOMEONE = "0x8F10B468b06c6FD214B65F87778827F7D113f996", CIRCLE_PROXY = "0x60806040527f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc54600090819081906001600160a01b0316368280378136915af43d82803e15604b573d90f35b3d90fdfea2646970667358221220650cc30e881978f05f788b6d2cfdb625c944d94a994887b12c56720fcef320a664736f6c63430008180033";
@@ -38,15 +38,21 @@ for (const [token, from, to, chainId] of [["USDC", "arc", "base", 5042], ["EURC"
     if (token !== "USDC") { const { args } = decodeFunctionData({ abi: [TRANSFER], data: t.data }); assert.equal(args[3], r.account.address.toLowerCase()); assert.equal(args[6][1], r.account.address); assert.equal(args[7], false); }
     for (const c of r.body.circleCli) assert.match(c, new RegExp(`^circle wallet execute( '[A-Za-z0-9(),.\\[\\]"_-]*')+ --contract 0x[0-9a-fA-F]{40} --address ${r.account.address} --chain (ARC|BASE|ETH|ARB)( --amount [0-9.]+)?$`));
   });
-test("example agent: accepts the real answer, refuses a tampered one", async () => {
-  for (const [token, from, to] of [["USDC", "arc", "base"], ["EURC", "base", "arc"], ["cirBTC", "arc", "ethereum"]]) {
-    const { account, body } = await ask({ token, from, to, amount: "0.5" }); const want = { wallet: account.address, token, from, to, amount: "0.5" };
-    assert.equal(refuseBridge(body, want), null);
-    const last = (f) => (c) => f(c.steps.at(-1).tx), r = token === "USDC" ? 2 : 3;
-    for (const f of [(c) => (c.wallet = SOMEONE), last((t) => (t.to = SOMEONE)), last((t) => (t.from = SOMEONE)), last((t) => (t.chainId = 1337)), last((t) => (t.args[r] = r === 2 ? `0x${"0".repeat(24)}${SOMEONE.slice(2)}` : SOMEONE)), last((t) => (t.args[r - 1] = "7")), last((t) => (t.args[r - 2] = "99999999999")), (c) => (c.steps[0].tx.args[1] = "99999999999999")]) {
-      const c = structuredClone(body); f(c); assert.ok(refuseBridge(c, want), `${token}: ${f}`);
+test("the agent's script accepts the real answer and refuses a tampered one", async () => {
+  for (const [token, from, to] of [["USDC", "arc", "base"], ["USDC", "arbitrum", "arc"], ["EURC", "base", "arc"], ["cirBTC", "arc", "ethereum"]]) {
+    const { account, body } = await ask({ token, from, to, amount: "0.5" }), input = { token, from, to, amount: "0.5" }, check = (c, i = input) => refuse("bridge", c, i, account.address);
+    assert.equal(check(body), null, `${token} ${from} ${to}`);
+    const last = (f) => (c) => f(c.steps.at(-1).tx), usdc = token === "USDC", r = usdc ? 2 : 3;
+    for (const f of [(c) => (c.wallet = SOMEONE), (c) => (c.steps = []), last((t) => (t.to = SOMEONE)), last((t) => (t.from = SOMEONE)), last((t) => (t.chainId = 1337)), last((t) => (t.args[r] = usdc ? `0x${"0".repeat(24)}${SOMEONE.slice(2)}` : SOMEONE)), last((t) => (t.args[r - 1] = "7")), last((t) => (t.args[r - 2] = "99999999999")), last((t) => (t.value = "123456789")), (c) => (c.receiveAtLeast = "0.4999999"),
+      (c) => (c.steps[0].tx.args[1] = "99999999999999"), (c) => (c.steps[0].tx.args[0] = SOMEONE), (c) => (c.steps[0].tx.to = SOMEONE), (c) => (c.steps[0].tx.function = "transfer(address,uint256)"), ...(usdc ? [last((t) => (t.args[5] = "400000")), last((t) => (t.args[3] = SOMEONE)), last((t) => (t.args[7] = "0x1234"))] : [last((t) => (t.args[6][1] = SOMEONE)), last((t) => (t.args[0] = `0x${"11".repeat(32)}`)), (c) => (c.fee.amount = "9")])]) {
+      const c = structuredClone(body); f(c); assert.ok(check(c), `${token} ${from}: ${f}`);
     }
+    assert.ok(check(body, { ...input, amount: "0.6" })); assert.ok(check(body, { ...input, from: to, to: from }));
   }
+});
+test("the agent's script knows the same networks, coins and contracts as the API", () => {
+  for (const [k, c] of Object.entries(CHAINS)) assert.deepEqual([c.name, c.id, String(c.domain), c.cli, c.gas], [SCRIPT_CHAINS[k].name, SCRIPT_CHAINS[k].id, SCRIPT_CHAINS[k].domain, SCRIPT_CHAINS[k].cli, SCRIPT_CHAINS[k].gas]);
+  for (const a of Object.values(ASSETS)) { const t = TOKENS[a.symbol]; assert.deepEqual([t.decimals, t.on, t.id, t.manager], [a.decimals, a.on, a.id, a.manager], a.symbol); }
 });
 test("the two-step answers point at the next request", async () => {
   const r = await ask({ swapTo: "EURC" }); assert.match(r.body.next.request, /^\/v1\/swap\?from=USDC&to=EURC&amount=99\.97475&taker=0x/);

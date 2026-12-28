@@ -4,7 +4,7 @@ The FlowFi Agent API gives AI agents the best swap price on Arc, a ready-to-sign
 
 - **Base URL:** `https://agent.flowfi.finance`
 - **OpenAPI spec:** [`/openapi.json`](https://agent.flowfi.finance/openapi.json)
-- **Instructions for agents:** [`/skill.md`](https://agent.flowfi.finance/skill.md)
+- **Instructions for agents:** [`/agent.md`](https://agent.flowfi.finance/agent.md) for a Circle agent wallet, from setup to result, and [`/skill.md`](https://agent.flowfi.finance/skill.md) for everybody else
 - **Status:** [`/health`](https://agent.flowfi.finance/health) (free)
 
 ## Endpoints
@@ -96,6 +96,7 @@ The API does not rank vaults, gives no advice and offers no borrowing.
 
 ## Next
 
+- [Let your AI agent do the whole job](/use/ai-agent): ready to use with Codex, Claude Code and Cursor
 - [Use FlowFi from ChatGPT or Claude](/use/ai-assistant): free, for people without an agent wallet
 - [MCP server](/developers/mcp): the same API as tools for an AI assistant
 - [API reference](/developers/api-reference): parameters and response fields

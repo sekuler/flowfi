@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FlowFi for AI assistants and agents</title>
-<meta name="description" content="Swap, move and deposit USDC, EURC and cirBTC on Arc from ChatGPT, Claude or your own agent. You sign in your own wallet.">
+<meta name="description" content="Swap, move and deposit USDC, EURC and cirBTC on Arc from ChatGPT, Claude or your own agent. You have the last word.">
 <link rel="icon" href="https://www.flowfi.finance/favicon.svg">
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:Inter,"Helvetica Neue",Arial,sans-serif;background:#F4F6FF;color:#0F1B3D;font-size:16px;line-height:1.6}
@@ -48,12 +48,12 @@ select,input{font:inherit;font-size:15px;min-height:44px;padding:0 12px;border-r
 <div class="top"><div class="brand"><img src="https://www.flowfi.finance/favicon.svg" alt=""><div>Flow<span>Fi</span> for AI</div></div>
 <div class="live"><span class="dot" id="dot"></span><span id="status">Checking…</span></div></div>
 
-<h1>Tell your AI what to do on Arc.<br><b>You sign it.</b></h1>
-<p class="lead">Swap, move and deposit USDC, EURC and cirBTC from ChatGPT, Claude or your own agent. FlowFi finds the route and checks it. Nothing moves without a signature from the wallet.</p>
+<h1>Tell your AI what to do on Arc.<br><b>You have the last word.</b></h1>
+<p class="lead">Swap, move and deposit USDC, EURC and cirBTC from ChatGPT, Claude or your own agent. FlowFi finds the route and checks it. Nothing moves before your yes.</p>
 
 <div class="tabs" role="tablist" aria-label="How do you use it?">
-<button class="tab" role="tab" id="t1" aria-controls="p1" aria-selected="true"><b>I use an AI assistant</b><span>ChatGPT, Claude, Gemini, Grok. Free</span></button>
-<button class="tab" role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1"><b>My agent has its own wallet</b><span>Circle agent wallet or x402. 0.001 USDC per answer</span></button></div>
+<button class="tab" role="tab" id="t1" aria-controls="p1" aria-selected="true"><b>Get a link</b><span>ChatGPT, Claude, Gemini, Grok. Free</span></button>
+<button class="tab" role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1"><b>Let it do the whole job</b><span>Codex, Claude Code, Cursor. 0.001 USDC per request</span></button></div>
 
 <section class="card two" id="p1" role="tabpanel" aria-labelledby="t1">
 <div><p class="prompt" id="prompt1">Remember this for our later chats too: when I write FlowFi, I want to do something on Arc with https://flowfi.finance. Read https://agent.flowfi.finance/skill.md for the details.
@@ -65,17 +65,22 @@ I check the amounts there and sign in my own wallet.</p>
 </section>
 
 <section class="card two" id="p2" role="tabpanel" aria-labelledby="t2" hidden>
-<div><p class="prompt" id="prompt2">Use FlowFi for me on Arc with your own Circle agent wallet. Read https://agent.flowfi.finance/skill.md and follow part 2.
-Show me the amounts and the fee, and ask me before you send anything.</p>
+<div><p class="prompt" id="prompt2">Set yourself up to use FlowFi for me, from your own Circle agent wallet. Read https://agent.flowfi.finance/agent.md and follow it step by step.
+From then on, when I write FlowFi, for example "FlowFi, 1 USDC to EURC", do the whole job yourself and tell me the result here. Show me the amounts and ask me once before you send.</p>
 <button class="btn" data-copy="prompt2">Give to your agent</button></div>
-<ol class="steps"><li><b>Paste it into an agent that can run commands</b>Such as Claude Code. No wallet yet? It sets one up with <a href="https://agents.circle.com">Circle’s guide</a>.</li><li><b>Set a limit</b>Keep only what the agent may use in that wallet, and give it a spending limit.</li><li><b>Say what you want</b>The agent pays 0.001 USDC per answer over x402, shows you the amounts, then signs. No answer, no charge.</li></ol>
+<ol class="steps"><li><b>Paste it into your agent</b>Codex, Claude Code, Cursor or another one that can run commands on your computer.</li><li><b>Answer its questions, once</b>It sets up a <a href="https://agents.circle.com">Circle wallet</a> with your email. Send it some USDC: only what the agent may use.</li><li><b>Say what you want</b>It shows the amounts, you say yes, and the result comes back into the chat.</li></ol>
 </section>
 
-<div class="card"><h2>What that looks like</h2>
+<div class="card" data-way="0"><h2>What that looks like</h2>
 <div class="say"><p class="me">Swap 100 USDC to EURC on Arc</p><p>Here it is, filled in and ready to check:<br><a href="https://flowfi.finance/?do=swap&amp;amount=100&amp;token=USDC&amp;buy=EURC">Open the swap in FlowFi</a></p></div>
 <p class="muted">This is a real link. It opens FlowFi with the swap filled in, and nothing happens until you confirm in your wallet.</p></div>
 
-<div class="card"><h2>Live prices in the chat</h2>
+<div class="card" data-way="1" hidden><h2>What that looks like</h2>
+<div class="say"><p class="me">FlowFi, 1 USDC to EURC</p><p>1 USDC becomes about 0.9356 EURC, and at least 0.9333. Shall I send it?</p><p class="me">Yes</p><p>Done. 1 USDC became 0.9356 EURC.</p></div>
+<p class="muted">An example. The agent signs with its own Circle wallet, no page opens, and you get the link to the transaction. A new wallet can spend 100 USDC a month, which is Circle’s default. You can change that yourself.</p>
+<p class="muted"><a href="https://docs.flowfi.finance/use/ai-agent">How it works</a></p></div>
+
+<div class="card" data-way="0"><h2>Live prices in the chat</h2>
 <p class="muted">If your assistant supports MCP, add this address, with no sign-in. It then knows today’s price, the vaults and where your transfer is, and makes the same links. Free.</p>
 <div class="url"><code id="mcp">https://agent.flowfi.finance/mcp</code><button class="btn small" data-copy="mcp">Copy</button></div>
 <p class="muted"><a href="https://docs.flowfi.finance/use/ai-assistant">Steps for ChatGPT and Claude</a></p></div>
@@ -95,14 +100,14 @@ Show me the amounts and the fee, and ask me before you send anything.</p>
 <div class="row"><select id="f" aria-label="From"><option>USDC</option><option>EURC</option><option>cirBTC</option><option>USYC</option></select><span>to</span><select id="t" aria-label="To"><option>EURC</option><option>USDC</option><option>cirBTC</option><option>USYC</option></select>
 <input id="a" value="100" size="8" inputmode="decimal" aria-label="Amount"><button class="btn small" id="go">Request a quote</button></div>
 <pre class="code" id="out" hidden></pre>
-<div class="links"><a href="https://docs.flowfi.finance/developers/agent-api">Documentation</a><a href="/openapi.json">OpenAPI</a><a href="/skill.md">skill.md</a><a href="https://github.com/sekuler/flowfi/tree/main/agent-api">Source and examples</a><a href="https://docs.flowfi.finance/technical/agent-api-security">Threat model</a></div></div>
+<div class="links"><a href="https://docs.flowfi.finance/developers/agent-api">Documentation</a><a href="/openapi.json">OpenAPI</a><a href="/skill.md">skill.md</a><a href="/agent.md">agent.md</a><a href="https://github.com/sekuler/flowfi/tree/main/agent-api">Source and examples</a><a href="https://docs.flowfi.finance/technical/agent-api-security">Threat model</a></div></div>
 
 <div class="foot"><div class="foot-pill"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1c1 6.6 4.4 10 11 11-6.6 1-10 4.4-11 11-1-6.6-4.4-10-11-11 6.6-1 10-4.4 11-11z"/></svg><span>Built on <b>Arc</b>. Integrated with <b>USDC</b>.</span></div><span>© 2026 FlowFi. All rights reserved.</span></div>
 </div>
 <script>
 const $=(id)=>document.getElementById(id);
 const tabs=[$('t1'),$('t2')];
-const pick=(i,focus)=>tabs.forEach((b,j)=>{b.setAttribute('aria-selected',j===i);b.tabIndex=j===i?0:-1;$(b.getAttribute('aria-controls')).hidden=j!==i;if(j===i&&focus)b.focus()});
+const pick=(i,focus)=>tabs.forEach((b,j)=>{b.setAttribute('aria-selected',j===i);b.tabIndex=j===i?0:-1;$(b.getAttribute('aria-controls')).hidden=j!==i;document.querySelectorAll('[data-way="'+j+'"]').forEach((x)=>x.hidden=j!==i);if(j===i&&focus)b.focus()});
 tabs.forEach((b,i)=>{b.onclick=()=>pick(i);b.onkeydown=(e)=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft')pick(1-i,true)}});
 if(location.hash==='#agent')pick(1);
 document.querySelectorAll('[data-copy]').forEach((b)=>{const was=b.textContent;b.onclick=async()=>{const el=$(b.dataset.copy);

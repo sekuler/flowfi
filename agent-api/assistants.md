@@ -10,7 +10,7 @@ FlowFi (https://flowfi.finance) is a DeFi app on Arc. It never holds funds or ke
 Pick one way:
 
 - **You are in a chat and have no wallet** (ChatGPT, Claude, Gemini, Grok and others): make a link. Free. Go to part 1.
-- **You control a wallet and can run commands** (for example a Circle agent wallet): use the API. 0.001 USDC per answer. Go to part 2.
+- **You can run commands on the user's computer** (Claude Code, Codex, Cursor and others), or control a wallet: do the whole job yourself, from your own wallet. 0.001 USDC per answer. Go to part 2.
 
 ## Rules for both
 
@@ -51,15 +51,11 @@ Without MCP you have no live prices: say that FlowFi shows the exact amounts whe
 
 ## Part 2: an agent with its own wallet
 
-Every paid answer costs 0.001 USDC over x402, on Arc or Base. An answer that can't be given is not charged. The API returns unsigned transactions for the wallet that pays; it can't send anything.
+**You can run commands on the user's computer?** Read https://agent.flowfi.finance/agent.md and follow it. It sets up a Circle agent wallet with the user, keeps itself for later chats, and does the whole job with one script that makes every check for you.
 
-1. **Wallet.** No wallet yet? Circle's guide sets one up: https://agents.circle.com/skills/setup.md. Suggest a wallet that holds only what the user wants the agent to use, with a spending limit (`circle wallet limit`).
-2. **Ask the API** with the wallet's own address as `taker`. Always GET:
+**You have another wallet that can pay over x402?** Ask the API yourself. Every answer costs 0.001 USDC, on Arc or Base, and one that can't be given is not charged. The API returns unsigned transactions for the wallet that pays; it can't send anything.
 
-   ```bash
-   circle services pay 'https://agent.flowfi.finance/v1/swap?from=USDC&to=EURC&amount=100&taker=<wallet>' \
-     -X GET --address '<wallet>' --chain ARC --max-amount 0.001 --output json
-   ```
+1. **Ask** with the wallet's own address as `taker`. Always GET, on `https://agent.flowfi.finance`:
 
    | Job | Request |
    |---|---|
@@ -70,17 +66,9 @@ Every paid answer costs 0.001 USDC over x402, on Arc or Base. An answer that can
    | Withdraw | `/v1/earn/withdraw?vault=galaxy-usdc&amount=all&taker=<wallet>` |
    | Free: vaults, a wallet's deposits, a transfer | `/v1/earn`, `/v1/earn/position?wallet=<wallet>`, `/v1/bridge/status?from=base&tx=<hash>&wallet=<wallet>` |
 
-3. **Check it.** The transaction has to come from `<wallet>`, on the right chain, for the amount you asked for. An approval has to be for exactly that amount. The only contracts it may call are listed at https://docs.flowfi.finance/technical/agent-api-security.
-4. **Show the user** the amount, the least that arrives and the fee, and get a clear yes.
-5. **Send it** within about a minute: first the approval if there is one, then the rest, in order. Wait for each to confirm.
-
-   ```bash
-   circle wallet execute '<tx.function>' <tx.args...> --contract '<tx.to>' --address '<wallet>' --chain ARC --output json
-   ```
-
-   If `tx.value` isn't `0`, pass it with `--amount` in whole coins.
-
-Steps 2 to 5 are ready as scripts that make every check for you: `circle-swap.mjs`, `circle-bridge.mjs` and `circle-earn.mjs` in https://github.com/sekuler/flowfi/tree/main/agent-api/examples. Without `--yes` they stop after showing the amounts.
+2. **Check it.** The transaction has to come from `<wallet>`, on the right chain, for the amount you asked for, and pay out to `<wallet>`. An approval has to be for exactly that amount, to the contract that is called next. The only contracts it may call are listed at https://docs.flowfi.finance/technical/agent-api-security.
+3. **Show the user** the amount, the least that arrives and the fee, and get a clear yes.
+4. **Send it** within about a minute: first the approval if there is one, then the rest, in order. Wait for each to confirm.
 
 If the API answers 503 after a payment, repeat the same request with the same payment. Don't pay again. If a transaction was sent and you don't know how it ended, look it up before you do anything else. Never send it twice.
 

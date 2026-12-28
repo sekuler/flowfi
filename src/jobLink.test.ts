@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error -- plain JavaScript that runs on the server
 import { ACTIONS, COINS, createLink, NETWORKS, PLACES, SITE } from "../agent-mcp/link.mjs";
-import { ASSISTANT_TEXT } from "./assistantText";
+import { AGENT_TEXT, ASSISTANT_TEXT } from "./assistantText";
 import { CHAT_TOKENS } from "./copilotCommand";
 import { NETS, type Read } from "./copilotMoves";
 import { VAULTS } from "./components/morpho";
@@ -76,9 +76,10 @@ describe("the assistant's side makes the same links", () => {
   it("the text to copy is the same everywhere", () => {
     const flat = (s: string) => s.replaceAll("&amp;", "&").replace(/\s+/g, " ");
     for (const file of ["agent-api/landing.html", "site-docs/use/ai-assistant.md"]) expect(flat(readFileSync(file, "utf8")), file).toContain(flat(ASSISTANT_TEXT));
+    for (const file of ["agent-api/landing.html", "site-docs/use/ai-agent.md"]) expect(flat(readFileSync(file, "utf8")), file).toContain(flat(AGENT_TEXT));
   });
   it("the links written for people and assistants work, and none of them needs a question", () => {
-    for (const file of ["agent-api/skill.md", "agent-api/landing.html", "src/assistantText.ts", "public/llms.txt", "index.html", "site-docs/use/ai-assistant.md"]) {
+    for (const file of ["agent-api/assistants.md", "agent-api/landing.html", "src/assistantText.ts", "public/llms.txt", "index.html", "site-docs/use/ai-assistant.md"]) {
       const links = [...readFileSync(file, "utf8").replaceAll("&amp;", "&").matchAll(/https:\/\/flowfi\.finance\/\?do=[\w=&.-]+/g)].map((m) => m[0]);
       expect(links.length, file).toBeGreaterThan(0);
       for (const l of links) { const j = readJob(new URL(l).searchParams); expect(j !== null && j !== "invalid" && ("swap" in j.read || "move" in j.read), `${file}: ${l}`).toBe(true); }
