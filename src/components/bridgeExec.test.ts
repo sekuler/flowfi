@@ -167,6 +167,18 @@ describe("relayQuoteAllowed", () => {
       ),
     ).toBe(true);
   });
+  it("leaves out a bridge deposit whose order pays someone else", async () => {
+    const { relayQuoteAllowed } = await load({ relay: RELAY_CHAINS });
+    const req = { fromChainId: 1, toChainId: 8453, fromToken: USDC, toToken: BASE_USDC, amountIn: 1_000_000n, user: USER, recipient: USER };
+    const quote = { steps: [{ kind: "transaction", data: { to: RELAY_ROUTER, data: withOrder("0x12"), value: "0", chainId: 1 } }], ...relayOrder(EVIL, BASE_USDC) };
+    expect(await relayQuoteAllowed(quote, req)).toBe(false);
+  });
+  it("leaves out a bridge deposit whose calldata doesn't carry the order id", async () => {
+    const { relayQuoteAllowed } = await load({ relay: RELAY_CHAINS });
+    const req = { fromChainId: 1, toChainId: 8453, fromToken: USDC, toToken: BASE_USDC, amountIn: 1_000_000n, user: USER, recipient: USER };
+    const quote = { steps: [{ kind: "transaction", data: { to: RELAY_ROUTER, data: "0x12", value: "0", chainId: 1 } }], ...relayOrder(USER, BASE_USDC) };
+    expect(await relayQuoteAllowed(quote, req)).toBe(false);
+  });
   it("leaves out a route with a transaction to an unknown address", async () => {
     const { relayQuoteAllowed } = await load({ relay: RELAY_CHAINS });
     const bad = {

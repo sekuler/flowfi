@@ -8,7 +8,6 @@ import { trackLifiRoute } from "../txTracking";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 import type { Follow } from "../activity";
 import { BITCOIN, classifyRelayTx, isNative, parseRelayChains, readApprove, RELAY_STATUS, relayChainId, relayCurrency, relayOrderFor, relayTxsOk, SOLANA, solanaDeposit, type RelayChainInfo, type RelayDeposit, type RelayTx, type SolanaInstruction } from "./relaySafety";
-import { LIFI_PINNED_DIAMONDS, RELAY_PINNED_OTHER, RELAY_PINNED_TARGETS, RELAY_PINNED_WRAPPED } from "./bridgeContracts";
 
 // Sends the route picked in FlowFi's own bridge list (AnyRouteBridge).
 // Safety: every transaction must go to a contract the source itself publishes for that chain
@@ -43,24 +42,10 @@ export function explorerTx(chain: ChainMeta | undefined, hash: string) {
 
 // ---------- known contracts ----------
 
-// Keeps only the addresses that appear in both the live list and the recorded set (bridgeContracts.ts), so a server
-// can never introduce a contract of its own. An address the live list adds that isn't recorded yet is left out and
-// logged, so a genuine provider rotation is noticed rather than trusted.
-function pinned(live: Iterable<string>, recorded: ReadonlySet<string>, label: string): Set<string> {
-  const kept = new Set<string>();
-  const unknown: string[] = [];
-  for (const a of live) {
-    if (recorded.has(a)) kept.add(a);
-    else unknown.push(a);
-  }
-  if (unknown.length) console.info(`[FlowFi] ${label}: address in the live list but not recorded yet, left out:`, unknown);
-  return kept;
-}
-
 let lifiDiamonds: Promise<Set<string>> | null = null;
 function loadLifiDiamonds(): Promise<Set<string>> {
   lifiDiamonds ??= fetch("/api/lifi-proxy/chains?chainTypes=EVM").then((r) => r.json())
-    .then((d) => pinned((d?.chains ?? []).map((c: { diamondAddress?: string }) => c.diamondAddress).filter(Boolean).map(lc), LIFI_PINNED_DIAMONDS, "LI.FI diamond"))
+    .then((d) => new Set<string>((d?.chains ?? []).map((c: { diamondAddress?: string }) => c.diamondAddress).filter(Boolean).map(lc)))
     .catch(() => { lifiDiamonds = null; return new Set<string>(); });
   return lifiDiamonds;
 }
@@ -81,25 +66,9 @@ let relayChains: Promise<Map<number, RelayChainInfo>> | null = null;
 // Relay's own chain list: its contracts (router, approval proxy, receiver, ...), depository and solver addresses,
 // and the wrapped native token, per chain.
 function loadRelayChains(): Promise<Map<number, RelayChainInfo>> {
-  relayChains ??= fetch("/api/relay/chains").then((r) => r.json()).then(parseRelayChains).then(pinRelayChains)
+  relayChains ??= fetch("/api/relay/chains").then((r) => r.json()).then(parseRelayChains)
     .catch(() => { relayChains = null; return new Map<number, RelayChainInfo>(); });
   return relayChains;
-}
-
-// Every target, spender and wrapped-native address Relay offers is narrowed to the recorded set (bridgeContracts.ts),
-// so a transaction is only ever sent to a Relay contract FlowFi has recorded, whatever the live list returns.
-function pinRelayChains(map: Map<number, RelayChainInfo>): Map<number, RelayChainInfo> {
-  for (const [id, info] of map) {
-    map.set(id, {
-      ...info,
-      contracts: pinned(info.contracts, RELAY_PINNED_TARGETS, "Relay contract"),
-      spenders: pinned(info.spenders, RELAY_PINNED_TARGETS, "Relay spender"),
-      wrappedNative: pinned(info.wrappedNative, RELAY_PINNED_WRAPPED, "Relay wrapped-native"),
-      depository: info.depository && RELAY_PINNED_OTHER.has(info.depository) ? info.depository : undefined,
-      vault: info.vault && RELAY_PINNED_OTHER.has(info.vault) ? info.vault : undefined,
-    });
-  }
-  return map;
 }
 
 // ---------- wallet helpers ----------
