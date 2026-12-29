@@ -7,7 +7,8 @@ import { getSolanaWallet, bitcoinWalletClient } from "./multiWallets";
 import { trackLifiRoute } from "../txTracking";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 import type { Follow } from "../activity";
-import { BITCOIN, classifyRelayTx, isNative, parseRelayChains, readApprove, RELAY_STATUS, relayChainId, relayCurrency, relayOrderFor, relayTxsOk, SOLANA, solanaDeposit, type RelayChainInfo, type RelayDeposit, type RelayRequest, type RelayTx, type SolanaInstruction } from "./relaySafety";
+import { BITCOIN, classifyRelayTx, isNative, parseRelayChains, readApprove, RELAY_STATUS, relayChainId, relayCurrency, relayOrderFor, relayTxsOk, SOLANA, solanaDeposit, type RelayChainInfo, type RelayDeposit, type RelayTx, type SolanaInstruction } from "./relaySafety";
+import { LIFI_PINNED_DIAMONDS, RELAY_PINNED_OTHER, RELAY_PINNED_TARGETS, RELAY_PINNED_WRAPPED } from "./bridgeContracts";
 
 // Sends the route picked in FlowFi's own bridge list (AnyRouteBridge).
 // Safety: every transaction must go to a contract the source itself publishes for that chain
@@ -42,10 +43,24 @@ export function explorerTx(chain: ChainMeta | undefined, hash: string) {
 
 // ---------- known contracts ----------
 
+// Keeps only the addresses that appear in both the live list and the recorded set (bridgeContracts.ts), so a server
+// can never introduce a contract of its own. An address the live list adds that isn't recorded yet is left out and
+// logged, so a genuine provider rotation is noticed rather than trusted.
+function pinned(live: Iterable<string>, recorded: ReadonlySet<string>, label: string): Set<string> {
+  const kept = new Set<string>();
+  const unknown: string[] = [];
+  for (const a of live) {
+    if (recorded.has(a)) kept.add(a);
+    else unknown.push(a);
+  }
+  if (unknown.length) console.info(`[FlowFi] ${label}: address in the live list but not recorded yet, left out:`, unknown);
+  return kept;
+}
+
 let lifiDiamonds: Promise<Set<string>> | null = null;
 function loadLifiDiamonds(): Promise<Set<string>> {
   lifiDiamonds ??= fetch("/api/lifi-proxy/chains?chainTypes=EVM").then((r) => r.json())
-    .then((d) => new Set<string>((d?.chains ?? []).map((c: { diamondAddress?: string }) => c.diamondAddress).filter(Boolean).map(lc)))
+    .then((d) => pinned((d?.chains ?? []).map((c: { diamondAddress?: string }) => c.diamondAddress).filter(Boolean).map(lc), LIFI_PINNED_DIAMONDS, "LI.FI diamond"))
     .catch(() => { lifiDiamonds = null; return new Set<string>(); });
   return lifiDiamonds;
 }
@@ -66,9 +81,25 @@ let relayChains: Promise<Map<number, RelayChainInfo>> | null = null;
 // Relay's own chain list: its contracts (router, approval proxy, receiver, ...), depository and solver addresses,
 // and the wrapped native token, per chain.
 function loadRelayChains(): Promise<Map<number, RelayChainInfo>> {
-  relayChains ??= fetch("/api/relay/chains").then((r) => r.json()).then(parseRelayChains)
+  relayChains ??= fetch("/api/relay/chains").then((r) => r.json()).then(parseRelayChains).then(pinRelayChains)
     .catch(() => { relayChains = null; return new Map<number, RelayChainInfo>(); });
   return relayChains;
+}
+
+// Every target, spender and wrapped-native address Relay offers is narrowed to the recorded set (bridgeContracts.ts),
+// so a transaction is only ever sent to a Relay contract FlowFi has recorded, whatever the live list returns.
+function pinRelayChains(map: Map<number, RelayChainInfo>): Map<number, RelayChainInfo> {
+  for (const [id, info] of map) {
+    map.set(id, {
+      ...info,
+      contracts: pinned(info.contracts, RELAY_PINNED_TARGETS, "Relay contract"),
+      spenders: pinned(info.spenders, RELAY_PINNED_TARGETS, "Relay spender"),
+      wrappedNative: pinned(info.wrappedNative, RELAY_PINNED_WRAPPED, "Relay wrapped-native"),
+      depository: info.depository && RELAY_PINNED_OTHER.has(info.depository) ? info.depository : undefined,
+      vault: info.vault && RELAY_PINNED_OTHER.has(info.vault) ? info.vault : undefined,
+    });
+  }
+  return map;
 }
 
 // ---------- wallet helpers ----------
@@ -218,13 +249,24 @@ function relayItems(step: RelayStep): RelayItem[] {
 // Route list check (before the Relay route is shown): every transaction in the quote must pass the same check
 // runRelay applies when sending. Routes needing a step FlowFi can't send (e.g. a signature) are left out too.
 // If Relay's chain list can't be loaded right now the route is still shown, and runRelay checks it before sending.
-export async function relayQuoteAllowed(quote: { steps?: RelayStep[] }, req: RelayRequest): Promise<boolean> {
+export async function relayQuoteAllowed(quote: { steps?: RelayStep[] }, req: RelayDeposit): Promise<boolean> {
   const known = await loadRelayChains();
   if (!known.size) return true;
   const txs = relayTxs(quote);
-  const ok = !!txs && relayTxsOk(txs, (id) => known.get(id), req);
+  const ok = !!txs && relayTxsOk(txs, (id) => known.get(id), req) && depositGoesToUser(quote, txs, req, (id) => known.get(id));
   if (!ok) console.info("[FlowFi] Relay route left out by the safety check", txs?.map((t) => ({ chainId: t.chainId, to: t.to, selector: t.data.slice(0, 10) })));
   return ok;
+}
+
+// A bridge deposit (a transaction to one of Relay's own contracts) is only sent when the quote carries an order that
+// pays this wallet alone, in the asset shown, at least the amount shown — and the deposit's own calldata carries that
+// order's id. So an answer can't keep an honest-looking order beside a deposit that delivers somewhere else: the id
+// ties the two together. A same-chain wrap / unwrap carries no order and is checked by its own rule instead.
+function depositGoesToUser(quote: { steps?: RelayStep[] }, txs: RelayTx[], d: RelayDeposit, infoOf: (id: number) => RelayChainInfo | undefined): boolean {
+  const deposits = txs.filter((t) => classifyRelayTx(t, infoOf(t.chainId), d) === "relay");
+  if (!deposits.length) return true;
+  const order = relayOrderFor(quote, d);
+  return !!order && deposits.every((t) => lc(t.data).includes(order.slice(2)));
 }
 
 /** What a quote still asks the wallet to send, or null when it needs a step FlowFi can't send (a signature, for example). */
@@ -263,7 +305,7 @@ export async function freshRelayQuote(d: RelayDeposit, publicKey?: string) {
 
 // Returns true once Relay confirms delivery (or a same-chain wrap/unwrap is confirmed onchain); false when there is
 // no status to follow.
-export async function runRelay(quote: { steps: RelayStep[] }, req: RelayRequest, provider: EIP1193Provider, address: string, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void): Promise<boolean> {
+export async function runRelay(quote: { steps: RelayStep[] }, req: RelayDeposit, provider: EIP1193Provider, address: string, chains: ChainMeta[], onUpdate: (u: ExecUpdate) => void): Promise<boolean> {
   const known = await loadRelayChains();
   const byId = new Map(chains.map((c) => [c.id, c]));
   let statusEndpoint: string | undefined;
@@ -271,9 +313,10 @@ export async function runRelay(quote: { steps: RelayStep[] }, req: RelayRequest,
   let lastChain: ChainMeta | undefined;
   let wrapConfirmed = false;
 
-  // The whole quote first: nothing is signed when a later step of it wouldn't be sent.
+  // The whole quote first: nothing is signed when a later step of it wouldn't be sent, or the deposit isn't tied to an
+  // order that pays this wallet.
   const all = relayTxs(quote);
-  if (all && !relayTxsOk(all, (id) => known.get(id), req)) {
+  if (all && (!relayTxsOk(all, (id) => known.get(id), req) || !depositGoesToUser(quote, all, req, (id) => known.get(id)))) {
     // Shown in the browser console so a blocked route can be diagnosed from a screenshot of it.
     console.warn("[FlowFi] Relay transaction blocked by the safety check", all.map((t) => ({ chainId: t.chainId, to: t.to, selector: t.data.slice(0, 10) })));
     throw new Error(SAFETY_STOP);

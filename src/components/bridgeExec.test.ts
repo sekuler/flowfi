@@ -16,7 +16,14 @@ const WETH = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
 const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 const BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const DIAMOND = "0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae";
-const RELAY_ROUTER = "0xaaaa6d4f3a7a6f4b1b2b3b4b5b6b7b8b9b0b1b2b";
+const RELAY_ROUTER = "0x0729e2a4716d9f7dd17858d5d504426d228697f7"; // Relay's recorded erc20Router (bridgeContracts.ts)
+// A Relay order that pays only `who`, in `currency`, at least `min` — and its id, to embed in the deposit calldata.
+const ORDER_ID = `0x${"cd".repeat(32)}`;
+const relayOrder = (who: string, currency: string, min = "1") => ({
+  protocol: { v2: { orderId: ORDER_ID, orderData: { inputs: [{ payment: {}, refunds: [{ recipient: who }] }], output: { payments: [{ recipient: who, currency, minimumAmount: min }], calls: [] } } } },
+  details: { currencyOut: { minimumAmount: min } },
+});
+const withOrder = (data: string) => `${data}${ORDER_ID.slice(2)}`; // the deposit calldata carries the order id
 const PORTAL = "0xec000769a73b70e16f361a442292500b3bcf4a85"; // ECO_PORTAL in bridgeExec.ts
 const EVIL = "0x000000000000000000000000000000000000bad1";
 const USER = "0x000077d4cad5a94a505caea8d5a5c4c4eff969da";
@@ -107,6 +114,8 @@ describe("relayQuoteAllowed", () => {
     fromToken: NATIVE,
     toToken: WETH,
     amountIn: 1_597_000_000_000_000n,
+    user: USER,
+    recipient: USER,
   };
   const wrapQuote = {
     steps: [
@@ -140,6 +149,8 @@ describe("relayQuoteAllowed", () => {
       fromToken: USDC,
       toToken: BASE_USDC,
       amountIn: 1_000_000n,
+      user: USER,
+      recipient: USER,
     };
     expect(
       await relayQuoteAllowed(
@@ -147,9 +158,10 @@ describe("relayQuoteAllowed", () => {
           steps: [
             {
               kind: "transaction",
-              data: { to: RELAY_ROUTER, data: "0x12", value: "0", chainId: 1 },
+              data: { to: RELAY_ROUTER, data: withOrder("0x12"), value: "0", chainId: 1 },
             },
           ],
+          ...relayOrder(USER, BASE_USDC),
         },
         req,
       ),
@@ -374,7 +386,8 @@ describe("sending", () => {
   const STATUS = `/intents/status/v3?requestId=0x${"12".repeat(32)}`;
 
   describe("Relay", () => {
-    const req = { fromChainId: 8453, toChainId: 1, fromToken: BASE_USDC, toToken: USDC, amountIn: 1_000_000n };
+    const req = { fromChainId: 8453, toChainId: 1, fromToken: BASE_USDC, toToken: USDC, amountIn: 1_000_000n, user: USER, recipient: USER };
+    const order = relayOrder(USER, USDC);
     const step = (to: string, data: string, value = "0", endpoint?: string) => ({ kind: "transaction", items: [{ status: "incomplete", data: { to, data, value, chainId: 8453 }, ...(endpoint ? { check: { endpoint } } : {}) }] });
     it("asks for nothing at all when a later step wouldn't be sent", async () => {
       const { runRelay } = await load(LISTS), w = wallet();
@@ -389,7 +402,7 @@ describe("sending", () => {
     });
     it("sends an honest quote, and follows it only at Relay's status address", async () => {
       const { runRelay } = await load(LISTS), w = wallet(), follow: unknown[] = [];
-      const quote = (endpoint: string) => ({ steps: [step(BASE_USDC, approve(DEPOSITORY, 1_000_000n)), step(DEPOSITORY, "0x12", "0", endpoint)] });
+      const quote = (endpoint: string) => ({ steps: [step(BASE_USDC, approve(DEPOSITORY, 1_000_000n)), step(DEPOSITORY, withOrder("0x12"), "0", endpoint)], ...order });
       expect(await runRelay(quote("/../stats?x=1"), req, w.provider, USER, CHAIN, (u) => { if (u.sent) follow.push(u.follow); })).toBe(false);
       expect(w.sent.map((t) => t.to)).toEqual([BASE_USDC, DEPOSITORY]);
       expect(follow).toEqual([{ by: "chain", chainId: 8453, tx: `0x${"ab".repeat(32)}` }]);
