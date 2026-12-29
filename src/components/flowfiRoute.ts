@@ -76,7 +76,7 @@ export async function runFlowfiRoute(
 
   // What really arrived: the router's transfer of the output token to the user.
   const got = parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: receipt.logs })
-    .filter((l) => same(l.address, to.address) && same(l.args.to, me))
+    .filter((l) => same(l.address, to.address) && same(l.args.from, FLOWFI_ROUTER) && same(l.args.to, me))
     .reduce((s, l) => s + l.args.value, 0n);
   onStatus("Swap confirmed", txLink(hash));
   return { hash, out: got > 0n ? got : simOut };

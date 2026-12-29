@@ -44,7 +44,7 @@ test("the agent's script accepts the real answer and refuses a tampered one", as
     assert.equal(check(body), null, `${token} ${from} ${to}`);
     const last = (f) => (c) => f(c.steps.at(-1).tx), usdc = token === "USDC", r = usdc ? 2 : 3;
     for (const f of [(c) => (c.wallet = SOMEONE), (c) => (c.steps = []), last((t) => (t.to = SOMEONE)), last((t) => (t.from = SOMEONE)), last((t) => (t.chainId = 1337)), last((t) => (t.args[r] = usdc ? `0x${"0".repeat(24)}${SOMEONE.slice(2)}` : SOMEONE)), last((t) => (t.args[r - 1] = "7")), last((t) => (t.args[r - 2] = "99999999999")), last((t) => (t.value = "123456789")), (c) => (c.receiveAtLeast = "0.4999999"),
-      (c) => (c.steps[0].tx.args[1] = "99999999999999"), (c) => (c.steps[0].tx.args[0] = SOMEONE), (c) => (c.steps[0].tx.to = SOMEONE), (c) => (c.steps[0].tx.function = "transfer(address,uint256)"), ...(usdc ? [last((t) => (t.args[5] = "400000")), last((t) => (t.args[3] = SOMEONE)), last((t) => (t.args[7] = "0x1234"))] : [last((t) => (t.args[6][1] = SOMEONE)), last((t) => (t.args[0] = `0x${"11".repeat(32)}`)), (c) => (c.fee.amount = "9")])]) {
+      (c) => (c.steps[0].tx.args[1] = "99999999999999"), (c) => (c.steps[0].tx.args[0] = SOMEONE), (c) => (c.steps[0].tx.to = SOMEONE), (c) => (c.steps[0].tx.function = "transfer(address,uint256)"), ...(usdc ? [last((t) => (t.args[5] = "400000")), last((t) => (t.args[3] = SOMEONE)), last((t) => (t.args[7] = "0x1234")), last((t) => (t.args[6] = "0")), last((t) => (t.args[5] = String(BigInt(t.args[5]) - 1n))), (c) => (c.fee.amount = "0.000001"), (c) => (c.fee.token = "EURC")] : [last((t) => (t.args[6][1] = SOMEONE)), last((t) => (t.args[0] = `0x${"11".repeat(32)}`)), (c) => (c.fee.amount = "9"), (c) => (c.fee.token = "DAI"), last((t) => (t.args[5] = "0")), last((t) => (t.args[7] = true)), last((t) => (t.args[8] = "0x12"))])]) {
       const c = structuredClone(body); f(c); assert.ok(check(c), `${token} ${from}: ${f}`);
     }
     assert.ok(check(body, { ...input, amount: "0.6" })); assert.ok(check(body, { ...input, from: to, to: from }));
@@ -88,6 +88,7 @@ test("a Circle agent wallet can send from a chain where it has never sent before
   set({ native }); assert.match((await ask({})).body.error, /gas/);
 });
 test("a wallet the token refuses is stopped", async () => { set({ blocked: ["arc"] }); assert.equal((await ask({})).status, 400); unpaid(); });
+test("when that can't be read, no transfer is prepared", async () => { for (const chain of ["arc", "base"]) { set({ blockedDown: chain }); const r = await ask({}); assert.equal(r.status, 503, JSON.stringify(r.body)); unpaid(); } });
 test("a taker that isn't the payer is refused, unless asked for", async () => {
   const r = await ask({}, { taker: SOMEONE }); assert.equal(r.status, 400); assert.match(r.body.error, /allowOtherTaker/); unpaid();
   assert.equal((await ask({ allowOtherTaker: "true" }, { taker: SOMEONE })).status, 200);

@@ -1,6 +1,6 @@
 // Fake chains and Circle's transfer API (Iris) for the /v1/bridge tests. Used by mock.mjs when the config has "bridge".
 // c.bridge: { code: { chain: hex }, owners: { chain: [..] }, impl, balances: { "chain:token": units }, native: { chain: wei },
-//             revert: true, refusesUsdcFee: true, blocked: [chain], fee, iris: "down" | "junk", message: {...} }
+//             revert: true, refusesUsdcFee: true, blocked: [chain], blockedDown: chain, fee, iris: "down" | "junk", message: {...} }
 import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, erc20Abi, parseAbi, numberToHex } from "viem";
 import { SIM_ABI } from "../flowfiRoute.mjs";
 import { ASSETS, CHAINS, TRANSFER_SERVICE } from "../bridge.mjs";
@@ -30,6 +30,7 @@ export function bridgeRpc(chain, m, c, settled) {
   }
   try {
     const { functionName, args } = decodeFunctionData({ abi: VIEWS, data: tx.data });
+    if (functionName === "isBlacklisted" && b.blockedDown === chain) return { error: { code: -32000, message: "down" } };
     if (functionName === "isBlacklisted") return { result: uint(b.blocked?.includes(chain) ? 1 : 0) };
     if (functionName === "getOwners") return b.owners?.[chain] ? { result: encodeAbiParameters([{ type: "address[]" }], [b.owners[chain]]) } : revert;
     if (functionName === "getThreshold") return { result: uint(1) };

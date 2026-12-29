@@ -29,6 +29,7 @@
 const { Redis } = require('@upstash/redis');
 const { createPublicClient, http, getAddress, isHash, isAddress, keccak256, stringToHex, toFunctionSelector } = require('viem');
 const chains = require('viem/chains');
+const clientIp = require('./clientIp');
 const { ID, PRINT_KEEP, norm, lifiKey, relayKey, printKey } = require('./statsProof');
 
 const MAX_AGE_SECONDS = Number(process.env.STATS_MAX_AGE_SECONDS) || 30 * 60;
@@ -678,10 +679,6 @@ async function summary({ days = 30 } = {}) {
 async function exportLog(limit) {
   const rows = await store.lrange('stats:log', 0, Math.max(0, Math.min(limit, LOG_KEEP) - 1));
   return rows.map((r) => (typeof r === 'string' ? JSON.parse(r) : r));
-}
-
-function clientIp(req) {
-  return req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
 }
 
 // Test hook only: swap the RPC client for a stub.

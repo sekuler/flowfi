@@ -7,7 +7,7 @@ import { getSolanaWallet, bitcoinWalletClient } from "./multiWallets";
 import { trackLifiRoute } from "../txTracking";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 import type { Follow } from "../activity";
-import { APPROVE_SELECTOR, BITCOIN, classifyRelayTx, parseRelayChains, relayChainId, relayCurrency, relayOrderFor, SOLANA, solanaDeposit, type RelayChainInfo, type RelayDeposit, type RelayRequest, type SolanaInstruction } from "./relaySafety";
+import { BITCOIN, classifyRelayTx, isNative, parseRelayChains, readApprove, RELAY_STATUS, relayChainId, relayCurrency, relayOrderFor, relayTxsOk, SOLANA, solanaDeposit, type RelayChainInfo, type RelayDeposit, type RelayRequest, type RelayTx, type SolanaInstruction } from "./relaySafety";
 
 // Sends the route picked in FlowFi's own bridge list (AnyRouteBridge).
 // Safety: every transaction must go to a contract the source itself publishes for that chain
@@ -15,6 +15,9 @@ import { APPROVE_SELECTOR, BITCOIN, classifyRelayTx, parseRelayChains, relayChai
 // One exception for Relay: a same-chain wrap/unwrap of the native token goes straight to the wrapped-native contract
 // Relay lists for that chain, and only as an exact deposit()/withdraw(amount) (relaySafety.ts).
 // Token approvals are checked the same way: the token must be the one being sent and the spender a known contract.
+// And whatever a source answers, no transaction may approve or carry more than the amount the user typed (plus, for LI.FI,
+// the fee in the network's own coin that the picked route showed). LI.FI's and Relay's lists of contracts come from their own
+// servers, like the quotes, so this is what still holds if one of those is broken into.
 
 export type ChainMeta = { id: number; name: string; chainType?: string; metamask?: { chainId?: string; chainName?: string; nativeCurrency?: { name: string; symbol: string; decimals: number }; rpcUrls?: string[]; blockExplorerUrls?: string[] } };
 /** `sent`: the transfer itself (not an approval) has left the wallet; `follow` says how to see where it is (activity.ts). */
@@ -100,6 +103,28 @@ async function currentChain(provider: EIP1193Provider, byId: Map<number, ChainMe
 
 // ---------- LI.FI ----------
 
+// Networks whose own coin is a token too (LI.FI's chain list, Dec 29, 2026): some bridges take it as the transaction's own
+// value, without an approval. `unit`: how much of the value one unit of the token is.
+const COIN_AND_TOKEN: Record<number, { address: string; unit: bigint }> = {
+  [ARC_MAINNET_CHAIN_ID]: { address: "0x3600000000000000000000000000000000000000", unit: 10n ** 12n }, // USDC
+  988: { address: "0x779ded0c9e1022225f8e0630b35a9b54be713736", unit: 10n ** 12n }, // USDT0 on Stable
+  42220: { address: "0x471ece3750da237f93b8e339c536989b8978a438", unit: 1n }, // CELO
+};
+type NativeCost = { amount?: string; included?: boolean; token?: { address?: string; chainId?: number } };
+type ShownStep = { action: { fromChainId: number; fromToken: { address: string }; fromAmount: string }; estimate?: { feeCosts?: NativeCost[] } };
+/** The most of a network's own coin a LI.FI transaction may carry: the amount being sent when it is that coin, and the
+ *  bridge fees paid on top that the picked route showed. Fees move, so those have 30% room, as Circle's have. */
+export function lifiMostValue(steps: ShownStep[], chainId: number): bigint {
+  const i = steps.findIndex((s) => s.action.fromChainId === chainId), step = steps[i];
+  if (!step) return 0n;
+  const whole = (v: unknown) => (/^\d+$/.test(String(v)) ? BigInt(String(v)) : 0n);
+  const fees = (step.estimate?.feeCosts ?? []).filter((f) => f.included === false && isNative(f.token?.address ?? "") && (f.token?.chainId ?? chainId) === chainId).reduce((t, f) => t + whole(f.amount), 0n);
+  const { address } = step.action.fromToken, amount = whole(step.action.fromAmount), both = COIN_AND_TOKEN[chainId];
+  const own = isNative(address) ? amount : both?.address === lc(address) ? amount * both.unit : 0n;
+  // A second step sends on what the first one really brought, which can be a little more than was planned.
+  return (i > 0 ? (own * 11n) / 10n : own) + (fees * 13n) / 10n;
+}
+
 // Arc and Solana go through FlowFi's own proxy (api/rpc-proxy.js): Arc's RPC doesn't answer browsers, and Solana's needs a
 // key that must stay on the server. LI.FI adds its public RPCs for every other chain.
 export function lifiRpcUrls(): Record<number, string[]> {
@@ -133,6 +158,7 @@ export async function runLifi(route: Route, evm: { provider: EIP1193Provider; ad
     ],
   });
 
+  let approved = false;
   const done = await executeRoute(client, route, {
     updateTransactionRequestHook: async (tx) => {
       // LI.FI's SDK runs this hook for every chain. Solana (base64) and Bitcoin (PSBT) transactions carry no
@@ -143,11 +169,14 @@ export async function runLifi(route: Route, evm: { provider: EIP1193Provider; ad
       if (!diamonds.size) for (const d of await loadLifiDiamonds()) diamonds.add(d);
       const to = lc(tx.to ?? "");
       if (tx.requestType === "approve") {
-        const data = (tx.data ?? "").toLowerCase();
-        const spender = data.startsWith(APPROVE_SELECTOR) ? `0x${data.slice(34, 74)}` : "";
-        if (to !== fromToken || !diamonds.has(spender)) throw new Error(SAFETY_STOP);
-      } else if (!diamonds.has(to)) {
-        throw new Error(SAFETY_STOP);
+        const a = readApprove(tx.data ?? "");
+        if (!a || to !== fromToken || !diamonds.has(a.spender) || a.amount > BigInt(route.fromAmount)) throw new Error(SAFETY_STOP);
+        approved = true;
+      } else {
+        const chainId = tx.chainId ?? route.fromChainId, value = BigInt(tx.value ?? 0);
+        if (!diamonds.has(to) || value > lifiMostValue(route.steps as ShownStep[], chainId)) throw new Error(SAFETY_STOP);
+        // Either approved or sent along, never both: together they would be twice the amount.
+        if (value > 0n && approved && COIN_AND_TOKEN[chainId]) throw new Error(SAFETY_STOP);
       }
       return {};
     },
@@ -192,18 +221,24 @@ function relayItems(step: RelayStep): RelayItem[] {
 export async function relayQuoteAllowed(quote: { steps?: RelayStep[] }, req: RelayRequest): Promise<boolean> {
   const known = await loadRelayChains();
   if (!known.size) return true;
+  const txs = relayTxs(quote);
+  const ok = !!txs && relayTxsOk(txs, (id) => known.get(id), req);
+  if (!ok) console.info("[FlowFi] Relay route left out by the safety check", txs?.map((t) => ({ chainId: t.chainId, to: t.to, selector: t.data.slice(0, 10) })));
+  return ok;
+}
+
+/** What a quote still asks the wallet to send, or null when it needs a step FlowFi can't send (a signature, for example). */
+function relayTxs(quote: { steps?: RelayStep[] }): RelayTx[] | null {
+  const list: RelayTx[] = [];
   for (const step of quote.steps ?? []) {
     for (const item of relayItems(step)) {
       if (item.status === "complete") continue;
-      if (step.kind !== "transaction" || !item.data?.to || !item.data.chainId) return false;
+      if (step.kind !== "transaction" || !item.data?.to || !item.data.chainId) return null;
       const { to, data = "0x", value = "0", chainId } = item.data;
-      if (!classifyRelayTx({ to, data, value, chainId }, known.get(chainId), req)) {
-        console.info("[FlowFi] Relay route left out by the safety check", { chainId, to, selector: data.slice(0, 10) });
-        return false;
-      }
+      list.push({ to, data, value, chainId });
     }
   }
-  return true;
+  return list;
 }
 
 /** Relay's quote request. `recipient` is needed only when the two sides use different kinds of addresses. */
@@ -236,19 +271,23 @@ export async function runRelay(quote: { steps: RelayStep[] }, req: RelayRequest,
   let lastChain: ChainMeta | undefined;
   let wrapConfirmed = false;
 
+  // The whole quote first: nothing is signed when a later step of it wouldn't be sent.
+  const all = relayTxs(quote);
+  if (all && !relayTxsOk(all, (id) => known.get(id), req)) {
+    // Shown in the browser console so a blocked route can be diagnosed from a screenshot of it.
+    console.warn("[FlowFi] Relay transaction blocked by the safety check", all.map((t) => ({ chainId: t.chainId, to: t.to, selector: t.data.slice(0, 10) })));
+    throw new Error(SAFETY_STOP);
+  }
   for (const step of quote.steps) {
     for (const item of relayItems(step)) {
       if (item.status === "complete") continue;
       if (step.kind !== "transaction" || !item.data?.to || !item.data.chainId) throw new Error("This Relay route needs a signature step FlowFi doesn't support yet. Pick another route.");
       const { to, data = "0x", value = "0", chainId } = item.data;
       const kind = classifyRelayTx({ to, data, value, chainId }, known.get(chainId), req);
-      if (!kind) {
-        // Shown in the browser console so a blocked route can be diagnosed from a screenshot of it.
-        console.warn("[FlowFi] Relay transaction blocked by the safety check", { chainId, to, selector: data.slice(0, 10) });
-        throw new Error(SAFETY_STOP);
-      }
+      if (!kind) throw new Error(SAFETY_STOP);
       const isApprove = kind === "approve";
       const isWrap = kind === "wrap" || kind === "unwrap";
+      const status = RELAY_STATUS.test(item.check?.endpoint ?? "") ? item.check!.endpoint! : undefined;
 
       const chain = byId.get(chainId);
       if (!chain) throw new Error("Unknown chain in the Relay route.");
@@ -260,7 +299,7 @@ export async function runRelay(quote: { steps: RelayStep[] }, req: RelayRequest,
       });
       lastHash = hash; lastChain = chain;
       onUpdate({ text: isApprove ? "Approving..." : isWrap ? (kind === "wrap" ? "Wrapping..." : "Unwrapping...") : "Sending...", hash, explorer: explorerTx(chain, hash),
-        ...(isApprove ? {} : { sent: true, follow: item.check?.endpoint ? { by: "relay", path: item.check.endpoint } : { by: "chain", chainId, tx: hash } }) });
+        ...(isApprove ? {} : { sent: true, follow: status ? { by: "relay", path: status } : { by: "chain", chainId, tx: hash } }) });
       // Every RPC LI.FI lists for this chain, with fallback (Arc: FlowFi's own proxy).
       const rpcs = chain.id === ARC_MAINNET_CHAIN_ID ? [rpcUrl(chain)!] : (chain.metamask?.rpcUrls ?? []);
       if (rpcs.length) {
@@ -270,7 +309,7 @@ export async function runRelay(quote: { steps: RelayStep[] }, req: RelayRequest,
         if (isWrap && r?.status === "success") wrapConfirmed = true;
       }
       if (isWrap) continue;
-      if (item.check?.endpoint) statusEndpoint = item.check.endpoint;
+      if (status) statusEndpoint = status;
     }
   }
 
@@ -296,7 +335,6 @@ async function relayArrives(endpoint: string, also?: () => Promise<void>): Promi
   return false;
 }
 
-const RELAY_STATUS = /^\/intents\/status\/v3\?requestId=0x[0-9a-fA-F]{64}$/;
 /** The single deposit a quote from Solana or Bitcoin may ask for, checked (relaySafety.ts, relayBitcoin.ts). Null when it asks for anything else. */
 async function relayDeposit(quote: RelayQuote, d: RelayDeposit, info: RelayChainInfo | undefined): Promise<{ path: string; instructions?: SolanaInstruction[]; psbt?: string } | null> {
   const items = quote.steps?.flatMap((st) => relayItems(st).map((item) => ({ kind: st.kind, ...item }))) ?? [];
@@ -405,7 +443,12 @@ export async function freshEcoQuote(r: EcoRequest): Promise<EcoQuote> {
   return q;
 }
 
-// Eco's own chain list: the Portal contract each live chain uses.
+// Eco's Portal, the same contract on every EVM chain (docs.eco.com, and Eco's own chain list). Written here, not only read
+// from Eco's API, so an answer from that API can't choose where the user's tokens go. If Eco
+// ever moves it, Eco's routes stop being offered here until the new address has been checked and written down.
+export const ECO_PORTAL = "0xec000769a73b70e16f361a442292500b3bcf4a85";
+
+// Eco's own chain list: which chains are live, and the Portal it names there.
 let ecoPortals: Promise<Map<number, string>> | null = null;
 function loadEcoPortals(): Promise<Map<number, string>> {
   ecoPortals ??= fetch("/api/eco/v1/chains").then((r) => r.json()).then((d) => {
@@ -452,15 +495,20 @@ export async function estimateEcoGas(q: EcoQuote, req: EcoRequest, chain: ChainM
 }
 
 // The quote must be exactly what was asked (chains, tokens, amount, wallets), the transaction must go to Eco's Portal,
-// and the only token it may take is the one being sent.
+// the only token it may take is the one being sent, in all no more of it than was typed, and it carries the network's own
+// coin only when that coin is what is being sent.
 function ecoQuoteOk(q: EcoQuote, req: EcoRequest, portal: string | undefined): boolean {
   const tx = q.execution?.transaction;
-  const ok = !!tx && !!portal && tx.type === "evm" && tx.chainId === req.fromChainId && !!tx.to && lc(tx.to) === portal && !!tx.data
+  const ok = !!tx && portal === ECO_PORTAL && tx.type === "evm" && tx.chainId === req.fromChainId && !!tx.to && lc(tx.to) === portal && !!tx.data
     && q.source?.chainId === req.fromChainId && lc(q.source?.token ?? "") === lc(req.fromToken) && q.source?.amount === req.amount
     && lc(q.source?.funder ?? "") === lc(req.funder)
     && q.destination?.chainId === req.toChainId && lc(q.destination?.token ?? "") === lc(req.toToken) && lc(q.destination?.recipient ?? "") === lc(req.recipient);
   const rewardTokens = q.execution?.intent?.reward?.tokens ?? [];
-  return ok && !rewardTokens.some((t) => lc(t.token) !== lc(req.fromToken));
+  try {
+    const most = BigInt(req.amount), value = BigInt(tx?.value ?? "0");
+    const takes = rewardTokens.map((t) => (lc(t.token) === lc(req.fromToken) ? BigInt(t.amount) : -1n));
+    return ok && takes.every((v) => v >= 0n) && takes.reduce((a, b) => a + b, 0n) <= most && value >= 0n && value <= (isNative(req.fromToken) ? most : 0n);
+  } catch { return false; } // not a number
 }
 
 // Route list check (before the Eco route is shown): the same rule runEco enforces when sending. If Eco's chain list

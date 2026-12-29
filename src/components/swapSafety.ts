@@ -4,7 +4,8 @@ import { SIMULATOR_CODE, SIM_ABI } from "./flowfiRouteCore";
 // Checks on a swap transaction that an outside API built, before the user is asked to sign anything (Best price swap).
 // Two questions, answered without trusting that API:
 //  1. What does the transaction itself guarantee? Read back from its calldata: who receives the output, how much is
-//     spent, and the minimum below which the router reverts. Anything that can't be read exactly is refused.
+//     spent, and the minimum below which the router reverts. Anything that can't be read exactly is refused. Which
+//     contracts a route goes through inside the router isn't compared with a list: agent-api/calldata.mjs says why.
 //  2. What does it really do right now? The transaction is run on live state from the user's own address, and the
 //     change in the user's balances is measured, instead of believing the amount a router reports.
 
@@ -51,6 +52,22 @@ export function lifiMinOut(data: Hex, from: STok, to: STok, amountIn: bigint, me
     if (!steps.length || !same(receiver, me)) return null;
     if (!same(steps[0].sendingAssetId, from.address) || steps[0].fromAmount !== amountIn || !same(steps[steps.length - 1].receivingAssetId, to.address)) return null;
     return minOut;
+  } catch { return null; }
+}
+
+// De¹'s router has the layout of an OpenOcean exchange. Read from its own swaps on Arc and tried there (Dec 29, 2026): the
+// same swap with a higher minimum reverts with "Return amount is not enough".
+export const DE1_ABI = parseAbi([
+  "struct Desc { address srcToken; address dstToken; address srcReceiver; address dstReceiver; uint256 amount; uint256 minReturnAmount; uint256 guaranteedAmount; uint256 flags; address referrer; bytes permit; }",
+  "struct Call { uint256 target; uint256 gasLimit; uint256 value; bytes data; }",
+  "function swap(address caller, Desc desc, Call[] calls) payable returns (uint256)",
+]);
+export function de1MinOut(data: Hex, from: STok, to: STok, amountIn: bigint, me: string): bigint | null {
+  try {
+    const { args: [, d] } = decodeFunctionData({ abi: DE1_ABI, data });
+    if (!same(d.srcToken, from.address) || !same(d.dstToken, to.address) || !same(d.dstReceiver, me)) return null;
+    if (d.amount !== amountIn || (d.flags & PARTIAL_FILL) !== 0n || d.permit !== "0x") return null;
+    return d.minReturnAmount;
   } catch { return null; }
 }
 

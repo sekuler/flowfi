@@ -10,6 +10,7 @@
 // spends the key's quota on anything else.
 const { Ratelimit } = require('@upstash/ratelimit');
 const { allow } = require('./_lib/allow');
+const clientIp = require('./_lib/clientIp');
 const { handleFlows } = require('./_lib/flows');
 const { summarize } = require('./_lib/zerionPositions');
 const { noteLifi, noteRelay } = require('./_lib/statsProof');
@@ -18,6 +19,7 @@ const { Redis } = require('@upstash/redis');
 const LIFI_ORIGIN = 'https://li.quest/v1';
 
 // [method, path]. A trailing "/" means "this prefix plus one more segment" (e.g. /gas/suggestion/5042).
+// /advanced/stepTransaction is asked by LI.FI's SDK (executeRoute) for every transaction it is about to have signed.
 const ALLOWED = [
   ['GET', '/chains'], ['GET', '/tokens'], ['GET', '/token'], ['GET', '/tools'],
   ['GET', '/connections'], ['GET', '/quote'], ['GET', '/quote/toAmount'], ['GET', '/status'],
@@ -189,7 +191,7 @@ module.exports = async function handler(req, res) {
     return res.status(503).json({ message: 'Service temporarily unavailable.' });
   }
   if (ratelimit) {
-    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+    const ip = clientIp(req);
     if (!(await allow(ratelimit, ip))) return res.status(429).json({ message: 'Too many requests. Please slow down.' });
   }
 
@@ -206,7 +208,7 @@ module.exports = async function handler(req, res) {
     const address = String(req.query.address || '');
     if (method !== 'GET' || !/^0x[0-9a-fA-F]{40}$/.test(address)) return res.status(400).json({ message: 'A wallet is required.' });
     if (!zKey) return res.status(503).json({ message: 'Not configured.' });
-    const zIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+    const zIp = clientIp(req);
     if (!(await allow(zerionIpLimit, zIp))) return res.status(429).json({ message: 'Too many requests. Please slow down.' });
     if (!(await allow(zerionGlobalLimit, 'all'))) return res.status(503).json({ message: 'Unavailable.' });
     // ?kind=tx: the wallet's transactions on every chain except Arc (History and Dashboard read Arc from Arc's
@@ -217,6 +219,8 @@ module.exports = async function handler(req, res) {
     // ?maxage=<seconds>: right after a transfer the page asks for an answer no older than that. Those aren't kept by the CDN either.
     const asked = /^\d{1,2}$/.test(String(req.query.maxage ?? '')) ? Math.min(60, Number(req.query.maxage)) : null;
     const keepMs = (asked ?? 60) * 1000;
+    // 'public' on purpose: a wallet's balances and transactions are public onchain, the address is in the URL, and the
+    // answer is the same for everybody who asks. Nothing in it depends on who asks.
     const cacheControl = asked === null ? 'public, s-maxage=60, stale-while-revalidate=30' : 'no-store';
     const zFail = (label, error) => {
       if (error instanceof ZerionError) console.error(label, error.status, error.body);

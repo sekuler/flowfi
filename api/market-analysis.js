@@ -19,6 +19,7 @@
 
 const { Ratelimit } = require("@upstash/ratelimit");
 const { allow, allowStrict } = require('./_lib/allow');
+const clientIp = require("./_lib/clientIp");
 const { Redis } = require("@upstash/redis");
 const { acquireLock, releaseLock, waitForValue } = require("./_lib/singleFlight");
 const { askClaude } = require("./_lib/ai");
@@ -74,7 +75,8 @@ const aiBudgetOk = async (ip) => (await allowStrict(ipAiLimit, ip)) && (await al
 async function serveCached(res, key, cached, ttl, ip, makeInsight) {
   if (!cached.needsInsight) return res.status(200).json({ ...cached, cached: true });
   const lockKey = `market-insight:${key}`;
-  if (await acquireLock(redis, lockKey, 30)) {
+  const mine = await acquireLock(redis, lockKey, 30);
+  if (mine) {
     try {
       if (await aiBudgetOk(ip)) {
         const insight = await makeInsight(cached);
@@ -85,7 +87,7 @@ async function serveCached(res, key, cached, ttl, ip, makeInsight) {
         }
       }
     } finally {
-      await releaseLock(redis, lockKey);
+      await releaseLock(redis, lockKey, mine);
     }
   }
   return res.status(200).json({ ...cached, cached: true });
@@ -316,7 +318,8 @@ async function handleArcChain(req, res, ip) {
   const cached = await getCached(cacheKey);
   if (cached) return serveCached(res, cacheKey, cached, CHAIN_CACHE_SECONDS, ip, makeInsight);
   const lockKey = `market:${cacheKey}`;
-  if (!(await acquireLock(redis, lockKey, 45))) {
+  const mine = await acquireLock(redis, lockKey, 45);
+  if (!mine) {
     const ready = await waitForValue(() => getCached(cacheKey), 6000);
     if (ready) return res.status(200).json({ ...ready, cached: true });
     return res.status(503).json({ error: "Arc data is being prepared. Please try again in a moment." });
@@ -331,7 +334,7 @@ async function handleArcChain(req, res, ip) {
     console.error("arc chain analysis error:", err?.message);
     return res.status(502).json({ error: "Arc ecosystem data is unavailable right now." });
   } finally {
-    await releaseLock(redis, lockKey);
+    await releaseLock(redis, lockKey, mine);
   }
 }
 
@@ -396,7 +399,7 @@ module.exports = async function handler(req, res) {
   // Fixed list and fixed cache key: every request is served from the same 60s cache, so no rate limit needed.
   if (req.query.topic === "trending") return handleTrending(res);
   if (req.query.topic === "arc-tvl") {
-    const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || "unknown";
+    const ip = clientIp(req);
     if (!(await allow(ratelimit, ip))) return res.status(429).json({ error: "Too many analysis requests. Please wait a moment." });
     if (!redis && process.env.NODE_ENV === "production") return res.status(503).json({ error: "Service temporarily unavailable." });
     return handleArcChain(req, res, ip);
@@ -404,7 +407,7 @@ module.exports = async function handler(req, res) {
   const coinId = typeof req.query.coinId === "string" ? req.query.coinId.trim().toLowerCase() : "";
   if (!COIN_ID_RE.test(coinId)) return res.status(400).json({ error: "Missing or invalid coinId query parameter" });
 
-  const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || "unknown";
+  const ip = clientIp(req);
   if (ratelimit) {
     const success = await allow(ratelimit, ip);
     if (!success) return res.status(429).json({ error: "Too many analysis requests. Please wait a moment." });
@@ -419,7 +422,8 @@ module.exports = async function handler(req, res) {
   if (cached) return serveCached(res, coinId, cached, CACHE_TTL_SECONDS, ip, makeCoinInsight);
 
   const lockKey = `market:${coinId}`;
-  if (!(await acquireLock(redis, lockKey, 45))) {
+  const mine = await acquireLock(redis, lockKey, 45);
+  if (!mine) {
     const ready = await waitForValue(() => getCached(coinId), 6000);
     if (ready) return res.status(200).json({ ...ready, cached: true });
     return res.status(503).json({ error: "This analysis is being prepared. Please try again in a moment." });
@@ -528,7 +532,7 @@ module.exports = async function handler(req, res) {
     console.error("market-analysis error:", err?.message);
     return res.status(500).json({ error: "Market analysis is unavailable right now." });
   } finally {
-    await releaseLock(redis, lockKey);
+    await releaseLock(redis, lockKey, mine);
   }
 };
 

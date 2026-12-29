@@ -1,6 +1,10 @@
 // Reads the swap transaction a source built and returns the minimum output that transaction itself enforces onchain,
 // or null if it isn't exactly the swap that was asked for. The dry run shows what a transaction pays right now;
 // this shows what it is still guaranteed to pay when it lands later. Anything that can't be read is never returned.
+// The contracts a route goes through inside the router (callTarget, callTo, approveTo) aren't compared with a list: they
+// change with every route, and the routers themselves hold the line. KyberSwap measures what the receiver got and reverts
+// below minReturnAmount ("Return amount is not enough"); LI.FI's diamond only calls contracts it has approved
+// (ContractCallNotAllowed) and has a minimum too. Both tried on Arc with such a target that keeps the input (Dec 29, 2026).
 import { decodeFunctionData, parseAbi } from "viem";
 
 // KyberSwap MetaAggregationRouterV2

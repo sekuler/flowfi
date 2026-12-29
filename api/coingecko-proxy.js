@@ -11,6 +11,7 @@
 // trip a 429 on its own even before considering multiple users.
 const { Redis } = require('@upstash/redis');
 const { allow } = require('./_lib/allow');
+const clientIp = require('./_lib/clientIp');
 const { Ratelimit } = require('@upstash/ratelimit');
 
 const COINGECKO_ORIGIN = 'https://api.coingecko.com/api/v3';
@@ -62,7 +63,7 @@ module.exports = async function handler(req, res) {
     return res.status(503).json({ error: 'Service temporarily unavailable.' });
   }
   if (ratelimit) {
-    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+    const ip = clientIp(req);
     if (!(await allow(ratelimit, ip))) return res.status(429).json({ error: 'Too many price requests. Please slow down.' });
   }
 

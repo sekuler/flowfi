@@ -74,6 +74,10 @@ for (const vault of IDS) test(`${vault}: part and everything, only to the wallet
   const { functionName, args } = read(vault, all.body.steps[0].tx); assert.equal(functionName, aave ? "withdraw" : "redeem"); assert.deepEqual(args.slice(1), aave ? [maxUint256, w] : [w, w]);
   assert.equal(all.body.receive, "500"); assert.equal(all.body.left, "0"); assert.equal(all.body.warning, WARNING); assert.equal(encode(all.body.steps[0].tx), all.body.steps[0].tx.data);
 });
+test("a number is built as that number, also when it is everything", async () => {
+  for (const vault of IDS) { set({ deposit: "100000000" }); const r = await ask("withdraw", { vault }), aave = vault === "aave-usdc"; assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.left, "0");
+    const { functionName, args } = read(vault, r.body.steps[0].tx); assert.equal(functionName, "withdraw"); assert.equal(args[aave ? 1 : 0], 100000000n); }
+});
 test("no deposit, or less than asked for", async () => { refused(await ask("withdraw"), 400, /no deposit/); set({ deposit: "50000000" }); refused(await ask("withdraw"), 400, /worth 50 USDC.*amount=all/); });
 test("money that is lent out: says how much can leave now", async () => {
   for (const vault of IDS) { set({ deposit: "500000000", free: "300000000" }); refused(await ask("withdraw", { vault, amount: "all" }), 409, /About 250 USDC can be withdrawn now/); }
@@ -137,5 +141,7 @@ test("the agent's script accepts the real answers and refuses tampered ones", as
       (c) => c.steps.unshift({ step: "approve", tx: { ...c.steps[0].tx, to: USDC, function: "approve(address,uint256)", args: [SOMEONE, "1"] } }), ...(action === "deposit" ? [(c) => (c.steps[0].tx.args[1] = "100000001"), (c) => (c.steps[0].tx.args[0] = SOMEONE), (c) => (c.steps[0].tx.to = SOMEONE), last((t) => (t.args[owner - 1] = "100000001"))] : [])]) {
       const c = structuredClone(body); f(c); assert.ok(check(c), `${vault} ${action}: ${f}`);
     }
+    // A number never lets everything go, and "all" is only what takes everything (audit of Dec 28, 2026: N3).
+    if (action === "withdraw") { const other = structuredClone(body), t = other.steps[0].tx; other.steps[0].tx = (await ask("withdraw", { vault, amount: amount === "all" ? "100" : "all" }, { account })).body.steps[0].tx; assert.notDeepEqual(other.steps[0].tx, t); assert.ok(check(other), `${vault}: ${amount}`); }
   }
 });

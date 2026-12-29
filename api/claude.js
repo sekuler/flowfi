@@ -19,6 +19,7 @@
 const { Ratelimit } = require("@upstash/ratelimit");
 const { Redis } = require("@upstash/redis");
 const { allowStrict } = require('./_lib/allow');
+const clientIp = require('./_lib/clientIp');
 const { askClaude } = require('./_lib/ai');
 
 const MAX_TEXT_CHARS = 1000;
@@ -130,7 +131,7 @@ module.exports = async function handler(req, res) {
   const ctx = context && typeof context === "object" && !Array.isArray(context) ? context : {};
 
   if (ratelimit) {
-    const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || "unknown";
+    const ip = clientIp(req);
     if (!(await allowStrict(ratelimit, ip))) return res.status(429).json({ error: "Too many requests — please wait a moment and try again." });
     if (!(await allowStrict(dailyLimit, ip))) return res.status(429).json({ error: "You've used today's free AI questions. Please come back tomorrow." });
     if (!(await allowStrict(globalLimit, "all"))) return res.status(429).json({ error: "The AI assistant is busy today. Please try again tomorrow." });

@@ -7,6 +7,12 @@
 //   - LI.FI routes: FlowFi's proxy keeps for which address, on which chain, LI.FI prepared a transaction;
 //   - direct Relay routes: the number of the quote that is being sent, with its dollar amount.
 // Anything else isn't lost: the stats page lists it, and the owner can add it.
+//
+// What this does and doesn't stop. Every counted transaction is real and is read from the chain, LI.FI or Relay: no amount
+// can be made up. What can't be told for sure is where it was signed. FlowFi has no accounts, so whatever the app can say
+// to these addresses before a transaction, somebody else's script can say too, a word handed out by the server included.
+// That is accepted for a private figure that nobody is paid from. Anything that gives value for volume must not be built
+// on it. ('x-flowfi-send' only tells the quote that is sent from the ones that are looked at; it isn't a secret.)
 const DAY = 86400;
 const PRINT_KEEP = 3 * DAY;
 const LIFI_KEEP = 60 * DAY; // LI.FI's own list is only read when the stats page is opened

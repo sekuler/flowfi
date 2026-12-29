@@ -27,6 +27,7 @@
 // personal_*/txpool_*/miner_* namespaces, which nothing in this app calls,
 // are blocked outright. Same allowlist and rate limit apply to both networks.
 const { Ratelimit } = require('@upstash/ratelimit');
+const clientIp = require('./_lib/clientIp');
 const { Redis } = require('@upstash/redis');
 
 const ARC_TESTNET_RPC_URL = process.env.ARC_RPC_URL || 'https://rpc.testnet.arc.io';
@@ -177,7 +178,6 @@ if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) 
   console.warn('api/rpc-proxy.js: UPSTASH_REDIS_REST_URL/TOKEN not set — rate limiting is OFF (dev only).');
 }
 
-const callerIp = (req) => req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
 
 /** Sends the body to the first upstream that takes it. `timeout` is per upstream; `refused` finds more answers that aren't one. */
 async function forward(upstreams, body, res, { timeout, refused = () => false } = {}) {
@@ -220,7 +220,7 @@ async function solana(req, res) {
   if (why) return res.status(400).json({ error: why });
   if (solanaLimit) {
     let success = true; // same as below: without Redis the calls go on, but only to the public RPCs
-    try { ({ success } = await solanaLimit.limit(callerIp(req))); } catch (error) { console.error('rpc-proxy: rate limit check failed:', error?.message); }
+    try { ({ success } = await solanaLimit.limit(clientIp(req))); } catch (error) { console.error('rpc-proxy: rate limit check failed:', error?.message); }
     if (!success) return res.status(429).json({ error: 'Too many RPC requests — please slow down.' });
   }
   let keyed = !!SOLANA_KEYED_URL && (!!solanaDailyLimit || process.env.NODE_ENV !== 'production');
@@ -267,7 +267,7 @@ module.exports = async function handler(req, res) {
   }
 
   if (ratelimit) {
-    const ip = callerIp(req);
+    const ip = clientIp(req);
     // If Redis is down or out of quota, keep serving. The Alchemy check below fails the same way,
     // so these requests go only to the public RPC and can't add to the Alchemy bill.
     let success = true;

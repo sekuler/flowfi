@@ -1,13 +1,18 @@
 // Safety check for every transaction a Relay quote asks the wallet to send (see runRelay in bridgeExec.ts).
 // A transaction is sent only if it is one of these; anything else is stopped before the wallet sees it:
-//   - an approval of the token being sent, to a contract Relay publishes for that chain;
-//   - a call to a contract Relay publishes for that chain (router, approval proxy, receiver, depository, solver);
+//   - an approval of the token being sent, for no more than the amount typed, to Relay's approval proxy or depository on
+//     that chain. Not to its other addresses: solvers are wallets, and what is approved to a multicall anyone can take;
+//   - a call to a contract Relay publishes for that chain (router, approval proxy, receiver, depository, solver), with the
+//     chain's own coin attached only when that coin is what is being sent, and never more than the amount typed;
 //   - a same-chain wrap or unwrap of the chain's native token: Relay answers those with a direct call to the
 //     wrapped-native contract (WETH and the like) instead of one of its own contracts. That call is accepted only
 //     when it is deposit() with exactly the amount being sent, or withdraw(amount) for exactly that amount with no
 //     value, on the wrapped-native token Relay itself lists for that chain, and the tokens on both sides match.
 //     Relay appends a short tag to the wrap calldata (28 bytes after deposit(), seen Dec 2026). Bytes after the
 //     arguments are ignored by deposit() and withdraw(uint256), so a tag can't change what the call does.
+// All transactions of a quote together may not approve or send more than the amount typed either (relayTxsOk). Relay's own
+// list of contracts comes from the same servers as the quote, so the amounts are what holds if those are broken into:
+// nothing beyond the amount the user typed for this one transfer can be reached.
 
 export const APPROVE_SELECTOR = "0x095ea7b3";
 const WRAP_DATA = "0xd0e30db0"; // deposit()
@@ -24,6 +29,8 @@ export const isNative = (token: string) => NATIVE.has(lc(token));
 export type RelayChainInfo = {
   /** Relay's own contracts, depository and solver addresses on the chain. */
   contracts: Set<string>;
+  /** The ones among them that may be approved to take a token: approval proxies and the depository. */
+  spenders: Set<string>;
   /** The wrapped native token(s) Relay lists for the chain (WETH on Ethereum, WBNB on BNB Chain, ...). */
   wrappedNative: Set<string>;
   /** Solana and Bitcoin only: where deposits go. A program and its vault on Solana, an address on Bitcoin. */
@@ -45,13 +52,26 @@ function collectAddresses(v: unknown, out: Set<string>) {
   if (v && typeof v === "object") Object.values(v).forEach((x) => collectAddresses(x, out));
 }
 
+/** The addresses under the keys that `wanted` accepts, however deep they are (Relay repeats them per version: v3, v3.2). */
+function addressesNamed(v: unknown, wanted: (key: string) => boolean, out: Set<string>) {
+  for (const [k, x] of Object.entries((v && typeof v === "object" ? v : {}) as Json)) {
+    if (typeof x === "string") { if (wanted(k)) collectAddresses(x, out); }
+    else addressesNamed(x, wanted, out);
+  }
+}
+const isSpender = (key: string) => /^(approvalProxy|depository)$/i.test(key);
+const isTarget = (key: string) => !/multicall/i.test(key); // multicalls run whatever they are told, for anybody
+
 /** Builds the per-chain lists from Relay's GET /chains response. */
 export function parseRelayChains(d: unknown): Map<number, RelayChainInfo> {
   const m = new Map<number, RelayChainInfo>();
   for (const c of ((d as Json)?.chains as Json[] | undefined) ?? []) {
     const contracts = new Set<string>();
-    collectAddresses(c?.contracts, contracts);
-    collectAddresses(c?.protocol, contracts);
+    addressesNamed(c?.contracts, isTarget, contracts);
+    addressesNamed(c?.protocol, isTarget, contracts);
+    const spenders = new Set<string>();
+    addressesNamed(c?.contracts, isSpender, spenders);
+    addressesNamed(c?.protocol, isSpender, spenders);
     collectAddresses(c?.solverAddresses, contracts);
     // The wrapped native token is the listed token whose symbol is "W" + the native symbol (WETH, WBNB, WAVAX, WPOL).
     const nativeSymbol = String((c?.currency as Json | undefined)?.symbol ?? "").toUpperCase();
@@ -71,7 +91,7 @@ export function parseRelayChains(d: unknown): Map<number, RelayChainInfo> {
     }
     const v2 = ((c?.protocol as Json | undefined)?.v2 ?? {}) as Json;
     const other = c?.vmType === "svm" || c?.vmType === "bvm";
-    m.set(Number(c?.id), { contracts, wrappedNative, ...(other ? { depository: text(v2.depository), vault: text(v2.depositoryVault) } : {}) });
+    m.set(Number(c?.id), { contracts, spenders, wrappedNative, ...(other ? { depository: text(v2.depository), vault: text(v2.depositoryVault) } : {}) });
   }
   return m;
 }
@@ -92,6 +112,13 @@ const withdrawData = (amount: bigint) =>
 const callIs = (data: string, head: string) =>
   data.startsWith(head) && /^([0-9a-f]{2})*$/.test(data.slice(head.length));
 
+// approve(address,uint256) with exactly its two arguments: the amount, or null for anything else.
+const APPROVE_CALL = /^0x095ea7b30{24}([0-9a-f]{40})([0-9a-f]{64})$/;
+export function readApprove(data: string): { spender: string; amount: bigint } | null {
+  const m = APPROVE_CALL.exec(lc(data));
+  return m ? { spender: `0x${m[1]}`, amount: BigInt(`0x${m[2]}`) } : null;
+}
+
 /** Which allowed kind of transaction this is, or null if it must not be sent. */
 export function classifyRelayTx(
   tx: RelayTx,
@@ -107,12 +134,14 @@ export function classifyRelayTx(
   } catch {
     return null;
   }
+  if (value < 0n) return null;
 
   if (data.startsWith(APPROVE_SELECTOR)) {
-    const spender = `0x${data.slice(34, 74)}`;
-    return to === lc(req.fromToken) && info.contracts.has(spender) ? "approve" : null;
+    const a = readApprove(data);
+    return a && value === 0n && to === lc(req.fromToken) && info.spenders.has(a.spender) && a.amount <= req.amountIn ? "approve" : null;
   }
-  if (info.contracts.has(to)) return "relay";
+  if (tx.chainId !== req.fromChainId) return null; // the user pays on one chain only
+  if (info.contracts.has(to)) return value <= (isNative(req.fromToken) ? req.amountIn : 0n) ? "relay" : null;
 
   // Same-chain wrap / unwrap, straight on the wrapped-native contract.
   const sameChain = req.fromChainId === req.toChainId && tx.chainId === req.fromChainId;
@@ -133,6 +162,21 @@ export function classifyRelayTx(
     return "unwrap";
   return null;
 }
+
+/** Every transaction of a quote passes the check above, and together they don't approve or send more than the amount typed. */
+export function relayTxsOk(txs: RelayTx[], infoOf: (chainId: number) => RelayChainInfo | undefined, req: RelayRequest): boolean {
+  let approved = 0n, sent = 0n;
+  for (const tx of txs) {
+    const kind = classifyRelayTx(tx, infoOf(tx.chainId), req);
+    if (!kind) return false;
+    if (kind === "approve") approved += readApprove(tx.data)!.amount;
+    sent += BigInt(tx.value || "0");
+  }
+  return approved <= req.amountIn && sent <= req.amountIn;
+}
+
+/** Where Relay says how a transfer is going. Anything else isn't asked. */
+export const RELAY_STATUS = /^\/intents\/status\/v3\?requestId=0x[0-9a-fA-F]{64}$/;
 
 // ---------- from Solana and Bitcoin ----------
 // The wallet there is asked for one deposit into Relay's depository and nothing else. The deposit carries the number of

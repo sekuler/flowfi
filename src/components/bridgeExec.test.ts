@@ -17,7 +17,7 @@ const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 const BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const DIAMOND = "0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae";
 const RELAY_ROUTER = "0xaaaa6d4f3a7a6f4b1b2b3b4b5b6b7b8b9b0b1b2b";
-const PORTAL = "0x399dbd5df04f83103f77a58cba2b7c4d3cdede97";
+const PORTAL = "0xec000769a73b70e16f361a442292500b3bcf4a85"; // ECO_PORTAL in bridgeExec.ts
 const EVIL = "0x000000000000000000000000000000000000bad1";
 const USER = "0x000077d4cad5a94a505caea8d5a5c4c4eff969da";
 
@@ -314,10 +314,148 @@ describe("ecoQuoteAllowed", () => {
     const { ecoQuoteAllowed } = await load({ eco: ECO_CHAINS });
     expect(await ecoQuoteAllowed(quote(over), req)).toBe(false);
   });
+  // What a broken-into Eco could answer (audit of Dec 28, 2026: N10).
+  const pays = (value: string | undefined, ...amounts: string[]) => ({
+    execution: {
+      transaction: { type: "evm", chainId: 8453, to: PORTAL, data: "0xabcd", value },
+      intent: { reward: { tokens: amounts.map((amount) => ({ token: BASE_USDC, amount })) } },
+    },
+  });
+  it.each([
+    ["an unlimited approval", pays("0", String(2n ** 256n - 1n))],
+    ["one unit too many", pays("0", "1000001")],
+    ["the amount twice", pays("0", "1000000", "1000000")],
+    ["a negative amount next to a large one", pays("0", "-9000000", "10000000")],
+    ["something that isn't an amount", pays("0", "all")],
+    ["99 ETH along with a token", pays("99000000000000000000", "1000000")],
+    ["a value that isn't a number", pays("lots", "1000000")],
+  ])("leaves out %s", async (_name, over) => {
+    const { ecoQuoteAllowed } = await load({ eco: ECO_CHAINS });
+    expect(await ecoQuoteAllowed(quote(over), req)).toBe(false);
+  });
+  it("carries the network's own coin when that is what is sent, up to the amount", async () => {
+    const { ecoQuoteAllowed } = await load({ eco: ECO_CHAINS });
+    const eth = { ...req, fromToken: NATIVE }, q = (value: string) => quote({ ...pays(value), source: { chainId: 8453, token: NATIVE, amount: "1000000", funder: USER } });
+    expect(await ecoQuoteAllowed(q("1000000"), eth)).toBe(true);
+    expect(await ecoQuoteAllowed(q("1000001"), eth)).toBe(false);
+  });
+  it("goes only to the Portal written in the app, whatever Eco's list says", async () => {
+    const { ecoQuoteAllowed } = await load({ eco: { chains: [{ chainId: 8453, status: "live", contracts: { portal: EVIL } }] } });
+    const q = quote(pays("0", "1000000"));
+    q.execution.transaction.to = EVIL;
+    expect(await ecoQuoteAllowed(q, req)).toBe(false);
+    expect(await ecoQuoteAllowed(quote(), req)).toBe(false);
+  });
   it("keeps the route listed when Eco's chain list can't be loaded", async () => {
     const { ecoQuoteAllowed } = await load({});
     expect(await ecoQuoteAllowed(quote({ execution: { transaction: { to: EVIL } } }), req)).toBe(
       true,
     );
+  });
+});
+
+// Sending: what reaches the wallet, and what never does, when a source answers with something else than was asked.
+describe("sending", () => {
+  const MAX = 2n ** 256n - 1n;
+  const DEPOSITORY = "0x4cd00e387622c35bddb9b4c962c136462338bc31";
+  const LISTS = { lifi: LIFI_CHAINS, eco: ECO_CHAINS, relay: { chains: [{ id: 8453, currency: { symbol: "ETH" }, contracts: { erc20Router: RELAY_ROUTER }, protocol: { v2: { depository: DEPOSITORY } } }] } };
+  const approve = (spender: string, amount: bigint) => `0x095ea7b3${spender.slice(2).padStart(64, "0")}${amount.toString(16).padStart(64, "0")}`;
+  const CHAIN = [{ id: 8453, name: "Base", chainType: "EVM", metamask: { rpcUrls: [] } }];
+  const wallet = () => {
+    const sent: { to: string; data?: string; value?: string }[] = [];
+    const request = vi.fn(async ({ method, params }: { method: string; params?: unknown[] }) => {
+      if (method === "eth_chainId") return "0x2105";
+      if (method === "eth_sendTransaction") { sent.push((params as typeof sent)[0]); return `0x${"ab".repeat(32)}`; }
+      if (method === "eth_accounts") return [USER];
+      throw new Error(`unexpected ${method}`);
+    });
+    return { sent, provider: { request } as never };
+  };
+  const STATUS = `/intents/status/v3?requestId=0x${"12".repeat(32)}`;
+
+  describe("Relay", () => {
+    const req = { fromChainId: 8453, toChainId: 1, fromToken: BASE_USDC, toToken: USDC, amountIn: 1_000_000n };
+    const step = (to: string, data: string, value = "0", endpoint?: string) => ({ kind: "transaction", items: [{ status: "incomplete", data: { to, data, value, chainId: 8453 }, ...(endpoint ? { check: { endpoint } } : {}) }] });
+    it("asks for nothing at all when a later step wouldn't be sent", async () => {
+      const { runRelay } = await load(LISTS), w = wallet();
+      const quote = { steps: [step(BASE_USDC, approve(DEPOSITORY, 1_000_000n)), step(DEPOSITORY, "0x12", "99000000000000000000")] };
+      await expect(runRelay(quote, req, w.provider, USER, CHAIN, () => {})).rejects.toThrow(/nothing was sent/);
+      expect(w.sent).toEqual([]);
+    });
+    it("never asks for an unlimited approval", async () => {
+      const { runRelay } = await load(LISTS), w = wallet();
+      await expect(runRelay({ steps: [step(BASE_USDC, approve(DEPOSITORY, MAX)), step(DEPOSITORY, "0x12")] }, req, w.provider, USER, CHAIN, () => {})).rejects.toThrow(/nothing was sent/);
+      expect(w.sent).toEqual([]);
+    });
+    it("sends an honest quote, and follows it only at Relay's status address", async () => {
+      const { runRelay } = await load(LISTS), w = wallet(), follow: unknown[] = [];
+      const quote = (endpoint: string) => ({ steps: [step(BASE_USDC, approve(DEPOSITORY, 1_000_000n)), step(DEPOSITORY, "0x12", "0", endpoint)] });
+      expect(await runRelay(quote("/../stats?x=1"), req, w.provider, USER, CHAIN, (u) => { if (u.sent) follow.push(u.follow); })).toBe(false);
+      expect(w.sent.map((t) => t.to)).toEqual([BASE_USDC, DEPOSITORY]);
+      expect(follow).toEqual([{ by: "chain", chainId: 8453, tx: `0x${"ab".repeat(32)}` }]);
+      const stop = runRelay(quote(STATUS), req, w.provider, USER, CHAIN, (u) => { if (u.sent) follow.push(u.follow); });
+      await vi.waitFor(() => expect(follow).toHaveLength(2));
+      expect(follow[1]).toEqual({ by: "relay", path: STATUS });
+      void stop.catch(() => {});
+    });
+  });
+
+  it("Eco: nothing is asked for when the quote takes more than was typed", async () => {
+    const { runEco } = await load(LISTS), w = wallet();
+    const req = { fromChainId: 8453, fromToken: BASE_USDC, amount: "1000000", funder: USER, toChainId: 1, toToken: USDC, recipient: USER };
+    const quote = (amount: string, value: string) => ({
+      source: { chainId: 8453, token: BASE_USDC, amount: "1000000", funder: USER }, destination: { chainId: 1, token: USDC, recipient: USER },
+      execution: { transaction: { type: "evm", chainId: 8453, to: PORTAL, data: "0xabcd", value }, intent: { reward: { tokens: [{ token: BASE_USDC, amount }] } } },
+    });
+    for (const q of [quote(String(MAX), "0"), quote("1000000", "99000000000000000000")]) await expect(runEco(q, req, w.provider, USER, CHAIN, () => {})).rejects.toThrow(/nothing was sent/);
+    expect(w.sent).toEqual([]);
+    expect(await runEco(quote("1000000", "0"), req, w.provider, USER, CHAIN, () => {})).toBe(false);
+    expect(w.sent.map((t) => [t.to, t.data])).toEqual([[BASE_USDC, approve(PORTAL, 1_000_000n)], [PORTAL, "0xabcd"]]);
+  });
+
+  describe("LI.FI", () => {
+    const fee = (amount: string, over = {}) => ({ amount, included: false, token: { address: NATIVE, chainId: 8453 }, ...over });
+    const route = (from: string, ...feeCosts: unknown[]) => ({ fromChainId: 8453, fromAmount: "1000000", fromToken: { address: from }, steps: [{ action: { fromChainId: 8453, fromToken: { address: from }, fromAmount: "1000000" }, estimate: { feeCosts } }] });
+    async function hook(r: unknown) {
+      const { runLifi } = await load(LISTS), sdk = await import("@lifi/sdk"), { trackLifiRoute } = await import("../txTracking");
+      void trackLifiRoute;
+      let ask: ((tx: Record<string, unknown>) => Promise<unknown>) | undefined;
+      vi.mocked(sdk.executeRoute).mockImplementation((async (_c: unknown, x: unknown, o: { updateTransactionRequestHook: typeof ask }) => { ask = o.updateTransactionRequestHook; return x; }) as never);
+      await runLifi(r as never, { provider: wallet().provider, address: USER }, CHAIN, () => {});
+      return (tx: Record<string, unknown>) => ask!({ chainId: 8453, data: "0x1234", to: DIAMOND, ...tx }).then(() => true, () => false);
+    }
+    it("approves LI.FI's contract for no more than the amount typed", async () => {
+      vi.stubGlobal("window", { location: { origin: "https://flowfi.test" } });
+      const ok = await hook(route(BASE_USDC)), ask = (spender: string, amount: bigint, to = BASE_USDC) => ok({ requestType: "approve", to, data: approve(spender, amount), chainId: undefined });
+      expect(await ask(DIAMOND, 1_000_000n)).toBe(true);
+      expect(await ask(DIAMOND, 0n)).toBe(true);
+      expect(await ask(DIAMOND, 1_000_001n)).toBe(false);
+      expect(await ask(DIAMOND, MAX)).toBe(false);
+      expect(await ask(EVIL, 1n)).toBe(false);
+      expect(await ask(DIAMOND, 1n, EVIL)).toBe(false);
+    });
+    it("carries the network's own coin only for what is sent and the fees that were shown", async () => {
+      vi.stubGlobal("window", { location: { origin: "https://flowfi.test" } });
+      const token = await hook(route(BASE_USDC));
+      expect(await token({ value: 0n })).toBe(true);
+      expect(await token({ value: undefined })).toBe(true);
+      expect(await token({ value: 1n })).toBe(false);
+      const withFee = await hook(route(BASE_USDC, fee("1000"), fee("500", { included: true }), fee("500", { token: { address: USDC, chainId: 8453 } }), fee("500", { token: { address: NATIVE, chainId: 1 } })));
+      expect(await withFee({ value: 1300n })).toBe(true);
+      expect(await withFee({ value: 1301n })).toBe(false);
+      const eth = await hook(route(NATIVE, fee("1000")));
+      expect(await eth({ value: 1_001_300n })).toBe(true);
+      expect(await eth({ value: 1_001_301n })).toBe(false);
+      expect(await eth({ value: 1n, chainId: 1 })).toBe(false); // a network that isn't part of the route
+    });
+    it("from Arc, where USDC is the native coin too: approved or sent along, never both", async () => {
+      vi.stubGlobal("window", { location: { origin: "https://flowfi.test" } });
+      const USDC_ARC = "0x3600000000000000000000000000000000000000", arc = (from: string) => { const r = route(from); return { ...r, fromChainId: 5042, steps: [{ ...r.steps[0], action: { ...r.steps[0].action, fromChainId: 5042 } }] }; };
+      const ONE = 10n ** 18n, a = await hook(arc(USDC_ARC)); // 1000000 units, 1 USDC
+      expect(await a({ chainId: 5042, value: ONE })).toBe(true); expect(await a({ chainId: 5042, value: ONE + 1n })).toBe(false);
+      expect(await a({ chainId: 5042, requestType: "approve", to: USDC_ARC, data: approve(DIAMOND, 1_000_000n) })).toBe(true);
+      expect(await a({ chainId: 5042, value: 0n })).toBe(true); expect(await a({ chainId: 5042, value: 1n })).toBe(false); expect(await a({ chainId: 5042, value: ONE })).toBe(false);
+      expect(await (await hook(arc("0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1")))({ chainId: 5042, value: 1n })).toBe(false);
+    });
   });
 });

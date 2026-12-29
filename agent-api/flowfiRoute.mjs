@@ -117,6 +117,7 @@ function de1Params(from, to, amount, gasPrice) {
     amountDecimals: amount.toString(),
     gasPriceDecimals: gasPrice.toString(),
     slippage: String(SLIPPAGE_BPS / 100)
+    // in percent; the router's own minTotalOut decides in the end
   });
 }
 function lifiParams(from, to, amount) {

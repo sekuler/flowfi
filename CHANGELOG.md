@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+
+- Bridge: a route from Relay, Eco or LI.FI can only be sent when its approvals and the value it takes from the wallet add up to no more than the amount that was typed. Eco's contract address is part of the app.
+- Swap: Uniswap's permit is made in the app, for the exact amount, and De¹'s guaranteed minimum is read from its transaction before anything is signed, like the other sources'.
+- Agent skill and Agent API: the network fee, the speed and the exact withdrawal amount are compared with the transaction before it is signed. Unpaid requests are limited per address as well as per wallet, and a transfer isn't prepared when the token's block list can't be read.
+
 ### Added
 
 - FlowFi for agents that can run commands (Codex, Claude Code, Cursor): paste one text, and the agent sets up a Circle wallet of its own with the user, shows the amounts, and finishes swaps, transfers and vault deposits in the chat. It is a skill (`skills/flowfi`, installed with `npx skills add sekuler/flowfi`, also at `agent.flowfi.finance/agent.md`) with one script that checks every field of a transaction before it is signed, keeps what the user was shown, and sends a job once. In a normal chat, whose commands can't reach Circle, it stops before anything is asked and gives a link instead. It takes the place of the three examples in `agent-api/examples`, whose check of a transfer didn't look at who an approval was for.

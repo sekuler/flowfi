@@ -6,6 +6,7 @@ const { createHash } = require('node:crypto');
 const { Redis } = require('@upstash/redis');
 const { Ratelimit } = require('@upstash/ratelimit');
 const { allow, allowStrict } = require('./_lib/allow');
+const clientIp = require('./_lib/clientIp');
 const { acquireLock, releaseLock, waitForValue } = require('./_lib/singleFlight');
 const { createPrint, alchemyCaller } = require('./_lib/print');
 
@@ -52,11 +53,11 @@ module.exports = async function handler(req, res) {
   const raw = Array.isArray(req.query?.address) ? req.query.address[0] : req.query?.address;
   if (typeof raw !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(raw)) return res.status(400).json({ error: 'Invalid address.' });
   const address = raw.toLowerCase();
-  const ip = req.headers?.['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+  const ip = clientIp(req);
   if (limits && !(await allow(limits.asks, ip))) return res.status(429).json({ error: 'Too many requests. Please try again in a minute.' });
 
   const key = `print:v1:${address}`;
-  const send = (value) => {
+  const send = (value) => { // public onchain data, the same for everybody who asks, so the CDN may keep it
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
     return res.status(200).json(value);
   };
@@ -65,7 +66,8 @@ module.exports = async function handler(req, res) {
   const refuse = (code, body) => (kept ? send(kept) : res.status(code).json(body));
   if (!process.env.ALCHEMY_API_KEY) return refuse(503, { error: 'Not available here.', reason: 'no-key' });
 
-  if (!(await acquireLock(redis, key, 30))) {
+  const mine = await acquireLock(redis, key, 30);
+  if (!mine) {
     const ready = kept ?? await waitForValue(() => read(key), 9000);
     return ready ? send(ready) : refuse(503, { error: 'Still drawing this one. Please try again in a moment.' });
   }
@@ -85,6 +87,6 @@ module.exports = async function handler(req, res) {
     console.error('print error:', error?.message);
     return refuse(502, { error: "Arc's history didn't answer. Please try again." });
   } finally {
-    await releaseLock(redis, key);
+    await releaseLock(redis, key, mine);
   }
 };

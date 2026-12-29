@@ -3,7 +3,7 @@ import { arcMainnet, ARC_MAINNET_CHAIN_ID, ARC_MAINNET_CHAIN_ID_HEX } from "../c
 import { receiptOrUnknown } from "./UnconfirmedTx";
 import { buildFlowfiTx, FLOWFI_ROUTER, isResting, noAnswer, restSource, type FlowfiRouteQuote } from "./flowfiRouteCore";
 import { kyberFetch } from "./kyberApi";
-import { kyberMinOut, lifiMinOut, measureSwap, uniswapMinOut } from "./swapSafety";
+import { de1MinOut, kyberMinOut, lifiMinOut, measureSwap, uniswapMinOut } from "./swapSafety";
 
 // Best price swap: asking each source for a quote, and turning the chosen quote into one transaction from the user's
 // own wallet. The screen (BestPriceSwap.tsx) only shows what happens here, so the whole way from quote to approval to
@@ -58,7 +58,7 @@ function de1Params(from: SwapTok, to: SwapTok, amountIn: bigint, gasPrice: bigin
   return new URLSearchParams({
     inTokenAddress: from.address, outTokenAddress: to.address,
     amountDecimals: amountIn.toString(), gasPriceDecimals: gasPrice.toString(),
-    slippage: String(SLIPPAGE_BPS / 100),
+    slippage: String(SLIPPAGE_BPS / 100), // in percent; checkCalldata() reads the minimum De¹ really wrote into the transaction
   });
 }
 
@@ -108,6 +108,7 @@ export async function uniQuote(from: SwapTok, to: SwapTok, amountIn: bigint, swa
         tokenIn: from.address, tokenOut: to.address,
         tokenInChainId: String(ARC_MAINNET_CHAIN_ID), tokenOutChainId: String(ARC_MAINNET_CHAIN_ID),
         swapper, slippageTolerance: SLIPPAGE_BPS / 100, routingPreference: "BEST_PRICE", protocols: ["V2", "V3", "V4"],
+        permitAmount: "EXACT", // the permit it asks for covers this swap only; the default is unlimited for 30 days
       }),
     });
     const d = await r.json();
@@ -166,6 +167,32 @@ const floorOf = (out: bigint) => (out * BigInt(10000 - SLIPPAGE_BPS)) / 10000n;
 const show = (v: bigint, t: SwapTok) => Number(formatUnits(v, t.decimals)).toLocaleString("en-US", { maximumFractionDigits: t.decimals === 8 ? 8 : 4 });
 type Args = { sel: Quote; from: SwapTok; to: SwapTok; amountIn: bigint; me: `0x${string}`; provider: EIP1193Provider; onStatus: (text: string) => void };
 
+// Uniswap's Permit2: PermitSingle.sol / PermitHash.sol. The domain has a name, but no version and no salt.
+const PERMIT_TYPES = {
+  EIP712Domain: [{ name: "name", type: "string" }, { name: "chainId", type: "uint256" }, { name: "verifyingContract", type: "address" }],
+  PermitSingle: [{ name: "details", type: "PermitDetails" }, { name: "spender", type: "address" }, { name: "sigDeadline", type: "uint256" }],
+  PermitDetails: [{ name: "token", type: "address" }, { name: "amount", type: "uint160" }, { name: "expiration", type: "uint48" }, { name: "nonce", type: "uint48" }],
+};
+const PERMIT_DAYS = 31; // Uniswap asks for 30. With the exact amount nothing is left of it after the swap
+type PermitData = { domain: Record<string, unknown>; types: Record<string, unknown>; values: Record<string, unknown> };
+
+/** The permit to sign, or null unless it lets Uniswap's router take exactly this swap's tokens through Permit2 on Arc. */
+export function uniswapPermit(p: PermitData, token: string, amountIn: bigint, now = Math.floor(Date.now() / 1000)) {
+  const { domain, values } = p, same = (a: unknown, b: string) => String(a).toLowerCase() === b.toLowerCase();
+  const v = values as { details?: Record<string, unknown>; spender?: unknown; sigDeadline?: unknown }, d = v.details ?? {};
+  const whole = (x: unknown) => (/^\d{1,78}$/.test(String(x)) ? BigInt(String(x)) : null);
+  const amount = whole(d.amount), expiration = whole(d.expiration), nonce = whole(d.nonce), sigDeadline = whole(v.sigDeadline), latest = BigInt(now + PERMIT_DAYS * 86400);
+  if (Object.keys(domain).sort().join() !== "chainId,name,verifyingContract" || domain.name !== "Permit2" || Number(domain.chainId) !== ARC_MAINNET_CHAIN_ID || !same(domain.verifyingContract, PERMIT2)) return null;
+  if (Object.keys(p.types).filter((k) => k !== "EIP712Domain").sort().join() !== "PermitDetails,PermitSingle") return null;
+  if (!same(v.spender, UNI_ROUTER) || !same(d.token, token) || amount !== amountIn) return null;
+  if (expiration === null || expiration > latest || nonce === null || nonce >= 1n << 48n || sigDeadline === null || sigDeadline > latest) return null;
+  return {
+    types: PERMIT_TYPES, primaryType: "PermitSingle",
+    domain: { name: "Permit2", chainId: ARC_MAINNET_CHAIN_ID, verifyingContract: PERMIT2 },
+    message: { details: { token, amount: amount.toString(), expiration: expiration.toString(), nonce: nonce.toString() }, spender: UNI_ROUTER, sigDeadline: sigDeadline.toString() },
+  };
+}
+
 const changed = (src: Source, now: bigint, to: SwapTok) => new PriceChanged(`${src}'s price changed to ${show(now, to)} ${to.symbol}. Nothing was sent. Prices are refreshed, please check them and try again.`);
 
 // Asks the chosen source for the final transaction and checks where it goes and that the price still holds.
@@ -211,25 +238,17 @@ async function build({ sel, from, to, amountIn, me, provider, onStatus }: Args):
     if (q.out < floorOf(sel.out)) throw changed("Uniswap", q.out, to);
     // Uniswap spends tokens through Permit2: when the quote asks for it, the user signs a permit (a signature,
     // not a transaction) that lets the Universal Router take exactly this swap's tokens from Permit2.
+    // Every field of it is checked, and what is signed is put together here, so it can only be that permit.
     const { permitData, permitTransaction: _pt, ...quoteBody } = d;
     void _pt;
     let signature: string | undefined;
     if (permitData) {
-      const v = permitData.values as { details?: { token?: string }; spender?: string };
-      if (String(permitData.domain.verifyingContract ?? "").toLowerCase() !== PERMIT2
-        || Number(permitData.domain.chainId) !== ARC_MAINNET_CHAIN_ID
-        || String(v.spender ?? "").toLowerCase() !== UNI_ROUTER
-        || String(v.details?.token ?? "").toLowerCase() !== from.address.toLowerCase()) {
-        throw new Error("Unexpected Uniswap permit. Nothing was signed.");
-      }
-      const domainTypes = ([["name", "string"], ["version", "string"], ["chainId", "uint256"], ["verifyingContract", "address"], ["salt", "bytes32"]] as const)
-        .filter(([k]) => permitData.domain[k] !== undefined).map(([name, type]) => ({ name, type }));
-      const primaryType = Object.keys(permitData.types).find((k) => k.startsWith("Permit") && !k.endsWith("Details")) ?? "PermitSingle";
-      if (primaryType !== "PermitSingle") throw new Error("Unexpected Uniswap permit. Nothing was signed.");
+      const typed = uniswapPermit(permitData, from.address, amountIn);
+      if (!typed) throw new Error("Unexpected Uniswap permit. Nothing was signed.");
       onStatus("Sign the Uniswap permit in your wallet (no gas)...");
       signature = await provider.request({
         method: "eth_signTypedData_v4",
-        params: [me, JSON.stringify({ types: { EIP712Domain: domainTypes, ...permitData.types }, domain: permitData.domain, primaryType, message: permitData.values })],
+        params: [me, JSON.stringify(typed)],
       } as never) as string;
     }
     onStatus("Preparing the Uniswap route...");
@@ -254,14 +273,15 @@ async function build({ sel, from, to, amountIn, me, provider, onStatus }: Args):
 }
 
 // What the transaction itself guarantees the user. The price may have moved 0.5% since it was shown, and the
-// transaction allows another 0.5%; anything clearly below that isn't the swap that was shown. De¹'s calldata has no
-// published format, so its output is only measured; FlowFi's own transaction is built here, not by an outside API.
+// transaction allows another 0.5%; anything clearly below that isn't the swap that was shown. FlowFi's own transaction
+// is built here, not by an outside API.
 function checkCalldata(tx: Built, { sel, from, to, amountIn, me }: Args) {
   const drop = () => new SourceDropped(sel.source, `${sel.source}'s transaction isn't the swap you asked for, so we switched to the next best price. Nothing was sent. Check the new price and press Swap again.`);
   if (tx.value !== 0n && sel.source !== "Uniswap") throw drop(); // Uniswap's value is checked with its calldata
-  if (sel.source === "FlowFi" || sel.source === "De¹") return;
+  if (sel.source === "FlowFi") return;
   const min = sel.source === "KyberSwap" ? kyberMinOut(tx.data, from, to, amountIn, me)
     : sel.source === "LI.FI" ? lifiMinOut(tx.data, from, to, amountIn, me)
+    : sel.source === "De¹" ? de1MinOut(tx.data, from, to, amountIn, me)
     : uniswapMinOut(tx.data, tx.value, from, to, amountIn, me);
   if (min === null || (min + 1n) * 1000n < sel.out * 989n) throw drop();
 }

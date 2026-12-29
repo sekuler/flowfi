@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { encodeAbiParameters, encodeFunctionData, decodeFunctionData, encodeFunctionResult, parseAbi } from "viem";
 import real from "./fixtures/uniswap-swaps.json";
-import { kyberMinOut, lifiMinOut, measureSwap, priceImpact, uniswapMinOut } from "./swapSafety";
+import de1 from "./fixtures/de1-swap.json";
+import { de1MinOut, DE1_ABI, kyberMinOut, lifiMinOut, measureSwap, priceImpact, uniswapMinOut } from "./swapSafety";
 import { SIM_ABI } from "./flowfiRouteCore";
 // The Agent API runs the same checks on the server; both must agree.
 // @ts-expect-error plain JS module
@@ -71,6 +72,17 @@ describe("KyberSwap and LI.FI", () => {
   it("refuses another receiver, token, amount, a partial fill or a permit", () => {
     for (const o of [{ dstReceiver: EVIL }, { dstToken: USDC.address }, { srcToken: EURC.address }, { amount: 101n }, { flags: 513n }, { permit: "0x01" }]) expect(both("kyberMinOut", kyber(o))).toBeNull();
     for (const d of [lifi(EVIL), lifi(ME, [leg({ fromAmount: 101n })]), lifi(ME, [leg({ sendingAssetId: EURC.address })]), lifi(ME, [leg({ receivingAssetId: USDC.address })]), "0x12345678" as Hex]) expect(both("lifiMinOut", d)).toBeNull();
+  });
+});
+
+describe("De¹", () => { // a real swap on Arc: 1 USDC for at least 0.899352 EURC (its own min and guaranteed amounts are 3% apart)
+  const read = (data = de1.data, o: { from?: typeof USDC; to?: typeof USDC; amount?: bigint; me?: string } = {}) => de1MinOut(data as Hex, o.from ?? USDC, o.to ?? EURC, o.amount ?? 1_000000n, o.me ?? de1.me);
+  const change = (o: object) => { const { args } = decodeFunctionData({ abi: DE1_ABI, data: de1.data as Hex }); return encodeFunctionData({ abi: DE1_ABI, functionName: "swap", args: [args[0], { ...args[1], ...o }, args[2]] }); };
+  it("reads the minimum of a real swap", () => { expect(read()).toBe(899352n); expect(change({})).toBe(de1.data); });
+  it("refuses it for another wallet, token or amount, with a partial fill or a permit, and anything it can't read", () => {
+    expect(read(de1.data, { me: ME })).toBeNull(); expect(read(de1.data, { amount: 1_000001n })).toBeNull(); expect(read(de1.data, { to: A.AF })).toBeNull(); expect(read(de1.data, { from: EURC, to: USDC })).toBeNull();
+    for (const o of [{ dstReceiver: EVIL }, { dstToken: USDC.address }, { amount: 2_000000n }, { flags: 3n }, { permit: "0x01" }]) expect(read(change(o))).toBeNull();
+    for (const d of ["0x", "0xde10", de1.data.slice(0, 300)]) expect(read(d)).toBeNull();
   });
 });
 

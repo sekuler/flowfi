@@ -40,6 +40,7 @@
 // Arcscan's own indexed database instead, same query shape, no extra code needed here.
 const { Redis } = require('@upstash/redis');
 const { allow } = require('./_lib/allow');
+const clientIp = require('./_lib/clientIp');
 const { Ratelimit } = require('@upstash/ratelimit');
 const { acquireLock, releaseLock, waitForValue } = require('./_lib/singleFlight');
 
@@ -204,7 +205,7 @@ module.exports = async function handler(req, res) {
   if (!ratelimit && process.env.NODE_ENV === 'production') {
     return res.status(503).json({ error: 'Service temporarily unavailable.' });
   }
-  const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+  const ip = clientIp(req);
   if (ratelimit) {
     const success = await allow(ratelimit, ip);
     if (!success) return res.status(429).json({ error: 'Too many explorer requests. Please slow down.' });
@@ -273,7 +274,8 @@ module.exports = async function handler(req, res) {
 
     // Several requests for the same answer at once: one fetches it, the rest wait for that result.
     const lockKey = `arcscan:${cacheKey}`;
-    if (!(await acquireLock(redis, lockKey, 20))) {
+    const mine = await acquireLock(redis, lockKey, 20);
+    if (!mine) {
       const ready = await waitForValue(() => getCached(cacheKey), 4000);
       if (ready) return serve(ready);
       return res.status(503).json({ error: 'Explorer is busy. Please try again in a moment.' });
@@ -318,7 +320,7 @@ module.exports = async function handler(req, res) {
     res.setHeader('Content-Type', contentType);
     res.send(text);
     } finally {
-      await releaseLock(redis, lockKey);
+      await releaseLock(redis, lockKey, mine);
     }
   } catch (error) {
     console.error('arcscan-proxy error:', error?.message);

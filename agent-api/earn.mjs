@@ -205,7 +205,8 @@ export async function buildWithdraw(q, wallet, feeDue = 0n) {
   const need = feeDue * 10n ** 12n + (code && code !== "0x" ? 0n : gasPrice * 700000n);
   if (balance < need) return refuse(400, `The wallet needs about ${Number(formatUnits(need, 18)).toFixed(3)} USDC outside the vault for gas${feeDue ? " and the API fee" : ""}.`);
 
-  const everything = q.amt === null || q.amt === have.value, want = everything ? have.value : q.amt;
+  // Only "all" is built as "all": for a number, the transaction carries that number, so what was asked is what is signed.
+  const everything = q.amt === null, want = everything ? have.value : q.amt;
   const [fn, args, abi] = aave ? ["withdraw", [RESERVE, everything ? maxUint256 : want, wallet], AAVE_ABI] : everything ? ["redeem", [have.shares, wallet, wallet], VAULT_ABI] : ["withdraw", [want, wallet, wallet], VAULT_ABI];
   const last = step(wallet, "withdraw", v.address, abi, fn, args);
   const run = await dryRun(wallet, v.address, last.tx.data, 0n, USDC);

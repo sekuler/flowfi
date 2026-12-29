@@ -71,7 +71,7 @@ describe("the calls that get through", () => {
   it("sends only the call itself, to the keyed provider", async () => {
     const r = await call(load(), { ...rpc("getBalance", ["abc"]), extra: "x" });
     expect(r).toEqual({ code: 200, body: { jsonrpc: "2.0", id: "7", result: KEYED } });
-    expect(asked).toEqual([{ url: KEYED, body: rpc("getBalance", ["abc"]) }]); expect(counted).toEqual(["-solana:1.2.3.4", "-solana-daily:global"]);
+    expect(asked).toEqual([{ url: KEYED, body: rpc("getBalance", ["abc"]) }]); expect(counted).toEqual(["-solana:9.9.9.9", "-solana-daily:global"]);
   });
 });
 
@@ -115,7 +115,7 @@ describe("a provider that doesn't answer", () => {
 it("leaves Arc as it was", async () => {
   const h = load({});
   expect((await call(h, [rpc("eth_chainId"), rpc("eth_blockNumber")], { network: "mainnet" })).code).toBe(200);
-  expect(asked.map((a) => a.url)).toEqual(["https://rpc.mainnet.arc.io"]); expect(counted).toEqual([":1.2.3.4"]);
+  expect(asked.map((a) => a.url)).toEqual(["https://rpc.mainnet.arc.io"]); expect(counted).toEqual([":9.9.9.9"]);
   expect((await call(h, rpc("getSlot"), { network: "mainnet" })).code).toBe(403);
   expect((await call(h, rpc("eth_chainId"))).body.error.code).toBe(-32601);
 });

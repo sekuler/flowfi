@@ -96,6 +96,12 @@ test("one wallet can't keep making us work without paying", async () => {
   for (let i = 0; i < 40; i++) await get(Q, await sign({ account }));
   assert.ok(calls("work").length <= 25, `${calls("work").length} rounds of free work`);
 });
+test("new wallets from one address can't either, and a payment that settles doesn't count", async () => {
+  const ip = "203.0.113.7"; assert.equal((await get(Q, await sign(), ip)).status, 200); h.clearCalls();
+  set({ settle: "refuse", authUsed: false }); let last; for (let i = 0; i < 28; i++) last = await get(Q, await sign(), ip);
+  assert.equal(calls("settle").length, 25); assert.equal(last.status, 429); assert.match(last.body.error, /You were not charged/);
+  assert.equal((await get(Q, await sign(), "203.0.113.8")).status, 402, "somebody else is served as before");
+});
 test("odd paths and HEAD are answered properly", async () => {
   assert.equal(await raw("HEAD", "/"), 200); assert.equal(await raw("HEAD", "/health"), 200);
   assert.ok((await raw("GET", "//")) < 500); assert.ok((await raw("GET", "/%")) < 500);

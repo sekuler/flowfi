@@ -41,6 +41,7 @@ export const TOKENS = {
 const ROUTERS = { flowfi: "0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6", kyber: "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5", lifi: "0xA4072583658Fae592A3506A42431cb6316a8d40b" };
 const TOKEN_MESSENGER = "0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d", TRANSFER_SERVICE = "0x431871229103b780868f8C6BB820cd16ECf942BC";
 export const VAULTS = { aave: { id: "aave-usdc", name: "Aave", at: "0xB843bdC3a87A05E77E07Df9FE48928b3A34b134d" }, galaxy: { id: "galaxy-usdc", name: "Galaxy", at: "0x8E357432CC12ff425c36432F312968aEb16112AF" }, keyrock: { id: "keyrock-usdc", name: "Keyrock", at: "0x5bEfAb92a5A3D60F578Cb51EEb4e4FD50a1e3123" } };
+const SPEEDS = new Set(["1000", "2000"]); // Circle's two finality levels: fast and standard
 const FORWARD_HOOK = "0x636374702d666f72776172640000000000000000000000000000000000000000", ZERO32 = `0x${"0".repeat(64)}`, MAX = (2n ** 256n - 1n).toString();
 
 // ---------- numbers and words ----------
@@ -58,6 +59,8 @@ const approves = (tx, { token, spender, amount }) => same(tx.to, token) && tx.fu
 const oneWallet = (steps, wallet, chain) => steps.every((s) => same(s.tx.from, wallet) && s.tx.chainId === CHAINS[chain].id && Array.isArray(s.tx.args));
 
 // The least the swap itself pays to the wallet, read from its own arguments; null if it isn't exactly the swap asked for.
+// The routers revert when less than that arrives, whatever contracts the route goes through inside them. That is why those
+// (callTarget, callTo, approveTo) aren't compared with a list: a route that keeps the input can't end well, it only reverts.
 function enforcedByRouter(tx, { wallet, tokenIn, tokenOut, amount }) {
   const a = tx.args, fn = tx.function;
   if (same(tx.to, ROUTERS.flowfi)) return fn.startsWith("swap(address,address,uint256,uint256,(") && a.length === 7 && same(a[0], tokenIn) && same(a[1], tokenOut) && a[2] === amount && same(a[5], wallet) ? BigInt(a[3]) : null;
@@ -88,13 +91,14 @@ function checkBridge(r, { token, from, to, amount }, wallet) {
   const tx = r.steps.at(-1).tx, a = tx.args, before = r.steps.slice(0, -1).map((s) => s.tx);
   if (token === "USDC") {
     if (!same(tx.to, TOKEN_MESSENGER)) return "the transfer calls an unknown contract";
-    if (!is(() => tx.function.startsWith("depositForBurnWithHook(") && tx.value === "0" && a[0] === want.toString() && a[1] === CHAINS[to].domain && same(a[2], `0x${"0".repeat(24)}${wallet.slice(2)}`) && same(a[3], coin) && a[4] === ZERO32 && same(a[7], FORWARD_HOOK))) return "amount, destination or recipient is wrong";
-    if (!is(() => BigInt(a[5]) + units(r.receiveAtLeast, 6) <= want)) return "the delivery fee is higher than the answer says";
+    if (!is(() => tx.function.startsWith("depositForBurnWithHook(") && tx.value === "0" && a[0] === want.toString() && a[1] === CHAINS[to].domain && same(a[2], `0x${"0".repeat(24)}${wallet.slice(2)}`) && same(a[3], coin) && a[4] === ZERO32 && SPEEDS.has(a[6]) && same(a[7], FORWARD_HOOK))) return "amount, destination or recipient is wrong";
+    if (!is(() => r.fee.token === "USDC" && BigInt(a[5]) === units(r.fee.amount, 6) && BigInt(a[5]) + units(r.receiveAtLeast, 6) <= want)) return "the delivery fee is higher than the answer says";
     if (!before.every((x) => is(() => approves(x, { token: coin, spender: TOKEN_MESSENGER, amount: want })))) return "an approval isn't for exactly this transfer";
     return null;
   }
   if (!same(tx.to, TRANSFER_SERVICE)) return "the transfer calls an unknown contract";
-  if (!is(() => tx.function.startsWith("crossChainTransfer(") && same(a[0], t.id) && a[1] === want.toString() && a[2] === CHAINS[to].domain && same(a[3], wallet) && a[4] === ZERO32 && same(a[6][1], wallet) && a[8] === "0x")) return "amount, destination or recipient is wrong";
+  if (!is(() => tx.function.startsWith("crossChainTransfer(") && same(a[0], t.id) && a[1] === want.toString() && a[2] === CHAINS[to].domain && same(a[3], wallet) && a[4] === ZERO32 && SPEEDS.has(a[5]) && same(a[6][1], wallet) && a[7] === false && a[8] === "0x")) return "amount, destination or recipient is wrong";
+  if (!is(() => r.fee.token === "USDC" || r.fee.token === CHAINS[from].gas)) return "the delivery fee isn't the one in the answer";
   const inCoin = r.fee?.token === CHAINS[from].gas; // the fee goes along in the network's own coin, or is taken in USDC
   if (!is(() => BigInt(tx.value) === (inCoin ? units(r.fee.amount, 18) : 0n)) || !is(() => units(r.receiveAtLeast, t.decimals) === want)) return "the delivery fee isn't the one in the answer";
   if (!before.every((x) => is(() => approves(x, { token: coin, spender: t.manager, amount: want })) || (!inCoin && is(() => approves(x, { token: usdc, spender: TRANSFER_SERVICE, amount: units(r.fee.amount, 6) }))))) return "an approval isn't for exactly this transfer";
@@ -106,8 +110,8 @@ function checkEarn(kind, r, { vault, amount }, wallet) {
   const tx = r.steps.at(-1).tx, a = tx.args, fn = String(tx.function).split("(")[0];
   if (!same(tx.to, v.at)) return "it calls an unknown contract";
   const right = kind === "deposit" ? (aave ? fn === "supply" && a.length === 3 && a[0] === "0" && a[1] === want && same(a[2], wallet) : fn === "deposit" && a.length === 2 && a[0] === want && same(a[1], wallet))
-    : aave ? fn === "withdraw" && a.length === 3 && a[0] === "0" && (all ? a[1] === MAX : a[1] === want || a[1] === MAX) && same(a[2], wallet)
-    : a.length === 3 && same(a[1], wallet) && same(a[2], wallet) && (fn === "redeem" || (fn === "withdraw" && a[0] === want));
+    : aave ? fn === "withdraw" && a.length === 3 && a[0] === "0" && a[1] === (all ? MAX : want) && same(a[2], wallet)
+    : a.length === 3 && same(a[1], wallet) && same(a[2], wallet) && (all ? fn === "redeem" && /^[1-9]\d*$/.test(a[0]) : fn === "withdraw" && a[0] === want);
   if (!right) return "amount or owner is wrong";
   if (r.steps.length === 2 && !is(() => approves(r.steps[0].tx, { token: TOKENS.USDC.on.arc, spender: v.at, amount: BigInt(want) }))) return "the approval isn't for exactly this deposit";
   return null;
@@ -314,6 +318,8 @@ function claim(id) {
 const received = async (hash, token, wallet) => {
   const r = await rpc("eth_getTransactionReceipt", [hash]);
   if (r?.status !== "0x1") return 0n;
+  // Everything of that coin the transaction brought in, from whoever sent it: a route can pay out from any pool. Only for the
+  // sentence at the end. Nothing is decided by it, and the minimum was in the transaction itself.
   const to = `0x${"0".repeat(24)}${wallet.slice(2).toLowerCase()}`;
   return r.logs.filter((l) => same(l.address, TOKENS[token].on.arc) && l.topics[0] === "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef" && l.topics[2]?.toLowerCase() === to).reduce((n, l) => n + BigInt(l.data), 0n);
 };

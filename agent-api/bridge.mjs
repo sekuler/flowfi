@@ -76,7 +76,7 @@ async function recipientProblem({ from, to, asset, wallet }) {
   const src = client(from), dst = client(to);
   const [here, there, blockedHere, blockedThere] = await Promise.all([
     src.getCode({ address: wallet }), dst.getCode({ address: wallet }),
-    ...[[src, from], [dst, to]].map(([c, k]) => c.readContract({ address: asset.on[k], abi: BLOCKED_ABI, functionName: "isBlacklisted", args: [wallet] }).catch(() => false)),
+    ...[[src, from], [dst, to]].map(([c, k]) => c.readContract({ address: asset.on[k], abi: BLOCKED_ABI, functionName: "isBlacklisted", args: [wallet] })), // not readable: no transfer is prepared
   ]);
   if (blockedHere || blockedThere) return { plain: isPlain(here), problem: `${asset.symbol} can't be moved from or to this wallet` };
   // A Circle agent wallet is opened on each chain by its first transaction there, so it can hold funds on a chain where it

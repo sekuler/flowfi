@@ -98,10 +98,11 @@ function ipBucket(address) {
 }
 
 // Quotes are worked out before the payment is settled (so a failed quote is never charged). To keep that from being
-// used for free work: a wallet gets a limited number of unpaid tries, and only so many requests run at once.
-const MAX_ACTIVE = 24, MAX_ACTIVE_PER_PAYER = 6, MAX_UNPAID = 20, UNPAID_WINDOW = 10 * 60 * 1000;
+// used for free work: a wallet gets a limited number of unpaid tries, and only so many requests run at once. Wallets cost
+// nothing to make, so the address they come from has a limit as well.
+const MAX_ACTIVE = 24, MAX_ACTIVE_PER_PAYER = 6, MAX_UNPAID = 20, MAX_UNPAID_PER_IP = 25, UNPAID_WINDOW = 10 * 60 * 1000;
 const active = new Map(); // payer -> requests running now
-const unpaid = new Map(); // payer -> times of work that ended without a payment
+const unpaid = new Map(); // payer, or "ip " and an address -> times of work that ended without a payment
 const recentUnpaid = (payer, now = Date.now()) => (unpaid.get(payer) || []).filter((t) => now - t < UNPAID_WINDOW);
 
 setInterval(() => {
@@ -353,6 +354,8 @@ const server = http.createServer(async (req, res) => {
     const payer = String(pay.auth.from).toLowerCase();
     const busy = (error, after) => send(res, 429, { error }, { "Retry-After": String(after) });
     if (!retry && recentUnpaid(payer).length >= MAX_UNPAID) return busy("Too many unpaid requests from this wallet. You were not charged. Try again in a few minutes.", 120);
+    const place = `ip ${ipBucket(ip)}`;
+    if (!retry && recentUnpaid(place).length >= MAX_UNPAID_PER_IP) return busy("Too many unpaid requests from this address. You were not charged. Try again in a few minutes.", 120);
     if (inflight.size >= MAX_ACTIVE || (active.get(payer) || 0) >= MAX_ACTIVE_PER_PAYER) return busy("Too many requests at once. You were not charged for this one. Retry with the same PAYMENT-SIGNATURE.", 3);
 
     inflight.add(pay.key);
@@ -449,7 +452,7 @@ const server = http.createServer(async (req, res) => {
       inflight.delete(pay.key);
       const left = active.get(payer) - 1;
       if (left > 0) active.set(payer, left); else active.delete(payer);
-      if (worked && !paid) unpaid.set(payer, [...recentUnpaid(payer), Date.now()]);
+      if (worked && !paid) for (const who of [payer, place]) unpaid.set(who, [...recentUnpaid(who), Date.now()]);
     }
   } catch (e) {
     console.error(e);

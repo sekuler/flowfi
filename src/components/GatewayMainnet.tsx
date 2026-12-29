@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useTxFeature } from "../txTracking";
-import { createPublicClient, createWalletClient, custom, http, erc20Abi, parseUnits, pad, isAddress } from "viem";
+import { createPublicClient, http, erc20Abi, isAddress } from "viem";
 import type { Chain, EIP1193Provider } from "viem";
 import { RefreshCw, Layers } from "lucide-react";
 import { arcMainnet } from "../chains";
@@ -25,18 +25,14 @@ import { readSent } from "./usePostMint";
 //  - contracts, same address on every mainnet chain: gateway/references/contract-addresses
 //  - API gateway-api.circle.com (/v1/balances, /v1/estimate, /v1/transfer, /v1/transfer/{id})
 //  - fees (0.5 bp + per-source gas; forwarding $0.05 + gas): gateway/references/fees
-//  - EIP-712 BurnIntent types copied verbatim from Circle's gateway contracts (see gatewayTransfer.ts)
 // Transfers use Circle's Forwarding Service, so Circle mints on the destination chain and the
 // user needs no gas there. The connected browser wallet signs every step.
 // A deposit stays on the chain it comes from. For USDC from Base, Ethereum, Arbitrum and World Chain the user can choose to
 // have it on Arc instead: it goes over CCTP and is there in under a minute (FastGatewayDeposit.tsx).
 const GATEWAY_API = "https://gateway-api.circle.com";
-const GATEWAY_WALLET = "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE" as const;
-const GATEWAY_MINTER = "0x2222222d7164433c4C09B0b0D809a9b52C04C205" as const;
 
 // Circle Unified Balance Kit (@circle-fin/unified-balance-kit) runs deposits and sends/withdrawals
-// (Gateway spend with Circle's Forwarding Service). Set to false to roll back to the manual path below.
-const USE_KIT = true;
+// (Gateway spend with Circle's Forwarding Service). There is no second path: this page never builds a burn intent itself.
 const KIT_CHAIN: Record<string, "Arc" | "Base" | "Ethereum" | "Arbitrum" | "Avalanche" | "World_Chain" | "Solana"> = { arc: "Arc", base: "Base", ethereum: "Ethereum", arbitrum: "Arbitrum", avalanche: "Avalanche", worldchain: "World_Chain", solana: "Solana" };
 
 // Send-only destination (no EVM wallet there). USDC and EURC only.
@@ -44,32 +40,6 @@ const SOLANA_DEST = { key: "solana", name: "Solana" } as const;
 const SOLANA_TOKENS: GToken[] = ["USDC", "EURC"];
 const isSolanaAddress = (a: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a);
 
-const EIP712_DOMAIN = { name: "GatewayWallet", version: "1" } as const;
-const EIP712_TYPES = {
-  TransferSpec: [
-    { name: "version", type: "uint32" },
-    { name: "sourceDomain", type: "uint32" },
-    { name: "destinationDomain", type: "uint32" },
-    { name: "sourceContract", type: "bytes32" },
-    { name: "destinationContract", type: "bytes32" },
-    { name: "sourceToken", type: "bytes32" },
-    { name: "destinationToken", type: "bytes32" },
-    { name: "sourceDepositor", type: "bytes32" },
-    { name: "destinationRecipient", type: "bytes32" },
-    { name: "sourceSigner", type: "bytes32" },
-    { name: "destinationCaller", type: "bytes32" },
-    { name: "value", type: "uint256" },
-    { name: "salt", type: "bytes32" },
-    { name: "hookData", type: "bytes" },
-  ],
-  BurnIntent: [
-    { name: "maxBlockHeight", type: "uint256" },
-    { name: "maxFee", type: "uint256" },
-    { name: "spec", type: "TransferSpec" },
-  ],
-} as const;
-const GATEWAY_DEPOSIT_ABI = [{ type: "function", name: "deposit", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "value", type: "uint256" }], outputs: [] }] as const;
-const ZERO32 = `0x${"0".repeat(64)}` as `0x${string}`;
 
 const BLUE = "#3D5AF1";
 // Cards use the Arc navy gradient, so text/line tokens are light. PAGE_* are for text that
@@ -79,9 +49,7 @@ const MUTED = "#5E5B6B";
 const LINE = "#DCE2F7";
 const PAGE_MUTED = "#5E5B6B";
 
-const b32 = (a: string) => pad(a as `0x${string}`, { size: 32 });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const toJSON = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
 
 class NothingSent extends Error {}
 // Errors that prove the transfer didn't happen: refused in the wallet, refused by Circle before it was accepted, or
@@ -266,8 +234,6 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
 
   async function deposit() {
     if (!owner) return;
-    const amountRaw = parseUnits(depAmount.trim(), dec);
-    const depToken = dep.tokens.USDC!; // the manual path below is USDC only
     setDStep("busy"); setDMsg(null);
     let kitDeposit = false;
     const track = () => {
@@ -276,24 +242,12 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
       noteGatewayDeposit(owner, { id, amount: depAmount.trim(), token, from: dep.name, domain: dep.domain, baseline, until: eta + 15 * 60000, about: dep.slow ? "about 20 min" : "under a minute", touched: onChain(dep) });
     };
     try {
-      if (USE_KIT) {
-        await switchTo(provider!, dep.chain);
-        const kit = new UnifiedBalanceKit();
-        const adapter = await createKitAdapter(provider!);
-        setDMsg("Approve and confirm the deposit in your wallet...");
-        kitDeposit = true;
-        await kit.deposit({ from: { adapter, chain: KIT_CHAIN[dep.key] }, amount: depAmount.trim(), token, allowanceStrategy: "approve" });
-      } else {
-        await switchTo(provider!, dep.chain);
-        const wc = createWalletClient({ account: owner as `0x${string}`, chain: dep.chain, transport: custom(provider!) });
-        const pc = createPublicClient({ chain: dep.chain, transport: http() });
-        setDMsg("1/2 Approve USDC in your wallet...");
-        const a = await wc.writeContract({ address: depToken, abi: erc20Abi, functionName: "approve", args: [GATEWAY_WALLET, amountRaw] });
-        if ((await pc.waitForTransactionReceipt({ hash: a })).status === "reverted") throw new Error("Approval reverted. Nothing was sent.");
-        setDMsg("2/2 Confirm the deposit...");
-        const h = await wc.writeContract({ address: GATEWAY_WALLET, abi: GATEWAY_DEPOSIT_ABI, functionName: "deposit", args: [depToken, amountRaw] });
-        if ((await pc.waitForTransactionReceipt({ hash: h })).status === "reverted") throw new Error("Deposit reverted.");
-      }
+      await switchTo(provider!, dep.chain);
+      const kit = new UnifiedBalanceKit();
+      const adapter = await createKitAdapter(provider!);
+      setDMsg("Approve and confirm the deposit in your wallet...");
+      kitDeposit = true;
+      await kit.deposit({ from: { adapter, chain: KIT_CHAIN[dep.key] }, amount: depAmount.trim(), token, allowanceStrategy: "approve" });
       track();
       setDStep("done");
       setDMsg(dep.slow
@@ -314,8 +268,6 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
     setTStep("busy"); setTaken(false); setTMsg("Getting Circle's fee quote...");
     let submitting = false; // from here on, an error doesn't prove that nothing was sent
     try {
-     let transferId: string;
-     if (USE_KIT) {
       const kit = new UnifiedBalanceKit();
       // The kit only answers once Circle has delivered, so the text changes as soon as the wallet has signed.
       const adapter = await createKitAdapter(watchSends(provider!, () => {}, () => { setTaken(true); setTMsg(`Signed. Circle is delivering your ${token} on ${to.name}...`); }));
@@ -340,53 +292,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
         res = await doSpend();
       }
       if (!res.transferId) throw new Error("Circle did not return a transfer ID.");
-      transferId = res.transferId;
-     } else {
-      if (!toEvm) throw new Error("Sending to Solana isn't available right now.");
-      const saltBytes = crypto.getRandomValues(new Uint8Array(32));
-      const salt = ("0x" + Array.from(saltBytes).map((b) => b.toString(16).padStart(2, "0")).join("")) as `0x${string}`;
-      const spec = {
-        version: 1,
-        sourceDomain: from.domain,
-        destinationDomain: toEvm.domain,
-        sourceContract: b32(GATEWAY_WALLET),
-        destinationContract: b32(GATEWAY_MINTER),
-        sourceToken: b32(from.tokens.USDC!),
-        destinationToken: b32(toEvm.tokens.USDC!),
-        sourceDepositor: b32(owner),
-        destinationRecipient: b32((tab === "withdraw" ? owner : recipient).trim()),
-        sourceSigner: b32(owner),
-        destinationCaller: ZERO32,
-        value: parseUnits(tAmount.trim(), 6),
-        salt,
-        hookData: "0x" as `0x${string}`,
-      };
-
-      const estRes = await fetch(`${GATEWAY_API}/v1/estimate?enableForwarder=true`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: toJSON([{ spec }]),
-      });
-      const est = await estRes.json().catch(() => ({}));
-      if (!estRes.ok) throw new Error(est?.message ?? `Fee quote failed (${estRes.status}).`);
-      const bi = est?.body?.[0]?.burnIntent ?? est?.[0]?.burnIntent;
-      if (bi?.maxFee == null || bi?.maxBlockHeight == null) throw new Error("Circle returned an incomplete fee quote.");
-      const message = { maxBlockHeight: BigInt(bi.maxBlockHeight), maxFee: BigInt(bi.maxFee), spec };
-      const typed = { domain: EIP712_DOMAIN, types: EIP712_TYPES, primaryType: "BurnIntent" as const, message };
-      const feeUsd = Number(message.maxFee) / 1e6;
-
-      setTMsg(`Sign the transfer in your wallet (max fee $${feeUsd.toFixed(2)})...`);
-      const wc = createWalletClient({ account: owner as `0x${string}`, chain: from.chain, transport: custom(provider!) });
-      const signature = await wc.signTypedData(typed);
-
-      setTMsg("Sending to Circle...");
-      const tRes = await fetch(`${GATEWAY_API}/v1/transfer?enableForwarder=true`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: toJSON([{ burnIntent: message, signature }]),
-      });
-      const tr = await tRes.json().catch(() => ({}));
-      if (!tRes.ok) throw new Error(tr?.message ?? `Transfer request failed (${tRes.status}).`);
-      const tid = tr?.transferId ?? tr?.[0]?.transferId;
-      if (!tid) throw new Error("Circle did not return a transfer ID.");
-      transferId = tid;
-     }
+      const transferId = res.transferId;
 
       noteActivity(owner, {
         id: transferId, kind: "gateway", title: `${shortAmount(tAmount)} ${token}`, symbol: token, from: "Gateway", to: to.name, via: "Circle Gateway", about: "under a minute",
@@ -493,7 +399,7 @@ export default function GatewayMainnet({ browserAddress, provider, onOpenNativeB
   const depMax = Math.max(0, (walletBal[depChain] ?? 0) - (depChain === "arc" && token === "USDC" ? 0.05 : 0));
   async function sendMax() {
     const fallback = Math.max(0, fromAvail - (token === "cirBTC" ? 0 : fromChain === "ethereum" ? 1.2 : 0.1));
-    if (!USE_KIT || fromAvail <= 0) { setTAmount(fallback > 0 ? floorDec(fallback) : ""); return; }
+    if (fromAvail <= 0) { setTAmount(fallback > 0 ? floorDec(fallback) : ""); return; }
     try {
       const dest = toSolana ? (isSolanaAddress(recipient.trim()) ? recipient.trim() : "") : (isWithdraw ? owner! : recipient.trim() || owner!);
       if (!dest) throw new Error("no recipient");

@@ -143,7 +143,7 @@ function de1Params(from: FTok, to: FTok, amount: bigint, gasPrice: bigint) {
   return new URLSearchParams({
     inTokenAddress: from.address, outTokenAddress: to.address,
     amountDecimals: amount.toString(), gasPriceDecimals: gasPrice.toString(),
-    slippage: String(SLIPPAGE_BPS / 100),
+    slippage: String(SLIPPAGE_BPS / 100), // in percent; the router's own minTotalOut decides in the end
   });
 }
 
@@ -351,6 +351,7 @@ function balanceSlot(token: string): Promise<number | null> {
       }));
       const found = hits.find((h) => h !== null) ?? null;
       if (found === null && errors > 0) slotSearch.delete(t); // a failed probe is asked again next time
+      // Kept when all 16 answered and none fits: the token keeps its balances elsewhere, which doesn't change.
       return found;
     })());
   }
@@ -445,6 +446,9 @@ export async function flowfiRouteQuote(from: FTok, to: FTok, amountIn: bigint, k
 // ---------- build ----------
 
 // Builds one leg's calldata with the router as sender and recipient, and checks it targets that source's known router.
+// What is inside that calldata isn't read, because nothing depends on it: the router hands a leg only its own part of this
+// swap's input, holds nothing else, and pays out at least minTotalOut or undoes everything. The finished transaction is
+// also run on live state before anybody signs it.
 async function buildLeg(leg: LegQuote, from: FTok, to: FTok, lifiDiamond: string | null): Promise<{ target: `0x${string}`; data: `0x${string}`; out: bigint; mode: number }> {
   if (leg.src === "KyberSwap") {
     const r = await kyber("/route/build", {

@@ -7,6 +7,7 @@ import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, encodeFunc
 import { KYBER_ABI, LIFI_ABI } from "../../agent-api/calldata.mjs";
 import { runBestPriceSwap, setExecClient, PriceChanged, SourceDropped, fairOut, kyberQuote, type Quote, type Source, type SwapTok } from "./bestPriceExec";
 import { setFlowfiEnv, SIM_ABI, FLOWFI_ROUTER } from "./flowfiRouteCore";
+import { DE1_ABI } from "./swapSafety";
 import { TxOutcomeUnknown } from "./UnconfirmedTx";
 import { forgetKyberRest } from "./kyberApi";
 
@@ -28,6 +29,7 @@ const sent = () => asked("eth_sendTransaction").map((c) => (c.params as { to: He
 
 let tokenIn = USDC, tokenOut = EURC;
 const kyberData = () => encodeFunctionData({ abi: KYBER_ABI, functionName: "swap", args: [{ callTarget: Z, approveTarget: Z, targetData: "0x", clientData: "0x", desc: { srcToken: tokenIn.address, dstToken: tokenOut.address, srcReceivers: [], srcAmounts: [], feeReceivers: [], feeAmounts: [], dstReceiver: w.receiver, amount: IN, minReturnAmount: w.min, flags: 512n, permit: "0x" } }] } as never);
+const de1Data = () => encodeFunctionData({ abi: DE1_ABI, functionName: "swap", args: [Z, { srcToken: tokenIn.address, dstToken: tokenOut.address, srcReceiver: Z, dstReceiver: w.receiver, amount: IN, minReturnAmount: w.min, guaranteedAmount: w.out, flags: 2n, referrer: Z, permit: "0x" }, []] } as never);
 const lifiData = () => encodeFunctionData({ abi: LIFI_ABI, functionName: "swapTokensMultipleV3ERC20ToERC20", args: [`0x${"00".repeat(32)}`, "flowfi", "", w.receiver, w.min, [{ callTo: Z, approveTo: Z, sendingAssetId: tokenIn.address, receivingAssetId: tokenOut.address, fromAmount: IN, callData: "0x", requiresDeposit: true }]] } as never);
 const uniData = () => encodeFunctionData({ abi: parseAbi(["function execute(bytes commands, bytes[] inputs, uint256 deadline) payable"]), functionName: "execute", args: ["0x08", [encodeAbiParameters([{ type: "address" }, { type: "uint256" }, { type: "uint256" }, { type: "address[]" }, { type: "bool" }, { type: "uint256[]" }], [w.receiver, IN, w.min, [tokenIn.address, tokenOut.address], true, []])], 9999999999n] });
 const host = (u: string) => new URL(u, "http://localhost").hostname; // the app also asks its own server with a relative address
@@ -38,7 +40,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.includes("/route/build")) return reply({ data: { routerAddress: KYBER, data: kyberData(), amountOut: String(w.out), transactionValue: "0", ...w.tx } });
     if (host(url) === "aggregator-api.kyberswap.com") return reply({ data: { routerAddress: KYBER, routeSummary: { amountOut: String((BigInt(new URL(url).searchParams.get("amountIn")!) * 93n) / 100n) } } });
-    if (host(url) === "open-api.de1.exchange") return reply({ code: 200, data: { to: DE1, data: "0xde10", outAmount: String(w.out), value: "0", ...w.tx } });
+    if (host(url) === "open-api.de1.exchange") return reply({ code: 200, data: { to: DE1, data: de1Data(), outAmount: String(w.out), value: "0", ...w.tx } });
     if (url.includes("/api/lifi-proxy")) return reply({ estimate: { toAmount: String(w.out), toAmountMin: String((w.out * 995n) / 1000n), approvalAddress: DIAMOND, ...(w.tx.estimate as object) }, transactionRequest: { to: DIAMOND, data: lifiData(), value: "0x0", ...w.tx } });
     if (url === "/api/uniswap/quote") return reply({ routing: "CLASSIC", quote: { output: { amount: String(w.out) } }, permitData: w.permit });
     if (url === "/api/uniswap/swap") return reply({ swap: { to: UNI, data: uniData(), value: `0x${w.uniValue.toString(16)}`, ...w.tx } });
@@ -70,7 +72,7 @@ const go = (source: Source, o: Partial<Quote> = {}) => runBestPriceSwap({ sel: {
 const nothingAsked = () => expect(wallet.filter((c) => !/chain/i.test(c.method))).toEqual([]);
 
 const ROUTER: Record<string, string> = { KyberSwap: KYBER, "De¹": DE1, "LI.FI": DIAMOND };
-const outside = ["KyberSwap", "De¹", "LI.FI"] as const, readable = ["KyberSwap", "LI.FI"] as const;
+const outside = ["KyberSwap", "De¹", "LI.FI"] as const;
 
 describe("a normal swap", () => {
   it.each(outside)("%s: exact approval to its router, then the swap", async (src) => {
@@ -91,8 +93,8 @@ describe("an answer that isn't the swap that was shown: nothing is approved, sig
   it.each(outside)("%s: another contract", async (src) => { start({ tx: src === "KyberSwap" ? { routerAddress: EVIL } : { to: EVIL } }); await expect(go(src)).rejects.toThrow(/Unexpected .* router/); nothingAsked(); });
   it("LI.FI: another approval address", async () => { start({ tx: { estimate: { approvalAddress: EVIL } } }); await expect(go("LI.FI")).rejects.toThrow(/Unexpected LI.FI router/); nothingAsked(); });
   it.each(outside)("%s: native value on top", async (src) => { start({ tx: src === "KyberSwap" ? { transactionValue: "5" } : { value: "0x5" } }); await expect(go(src)).rejects.toBeInstanceOf(SourceDropped); nothingAsked(); });
-  it.each(readable)("%s: output to somebody else", async (src) => { start({ receiver: EVIL }); await expect(go(src)).rejects.toBeInstanceOf(SourceDropped); nothingAsked(); });
-  it.each(readable)("%s: a minimum far below the shown price", async (src) => { start({ min: (OUT * 95n) / 100n }); await expect(go(src)).rejects.toBeInstanceOf(SourceDropped); nothingAsked(); });
+  it.each(outside)("%s: output to somebody else", async (src) => { start({ receiver: EVIL }); await expect(go(src)).rejects.toBeInstanceOf(SourceDropped); nothingAsked(); });
+  it.each(outside)("%s: a minimum far below the shown price", async (src) => { start({ min: (OUT * 95n) / 100n }); await expect(go(src)).rejects.toBeInstanceOf(SourceDropped); nothingAsked(); });
   it.each(outside)("%s: pays less than its router claims", async (src) => { start({ got: (OUT * 99n) / 100n }); await expect(go(src)).rejects.toThrow(/would really give 92\.07 EURC/); nothingAsked(); });
   it.each(outside)("%s: pays nothing to the wallet", async (src) => { start({ got: 0n }); await expect(go(src)).rejects.toMatchObject({ source: src }); nothingAsked(); });
   it.each(outside)("%s: takes more than the amount", async (src) => { start({ spent: IN + 1n }); await expect(go(src)).rejects.toBeInstanceOf(SourceDropped); nothingAsked(); });
@@ -102,12 +104,19 @@ describe("an answer that isn't the swap that was shown: nothing is approved, sig
 });
 
 describe("Uniswap", () => {
-  const permit = (o: Record<string, unknown> = {}, d: Record<string, unknown> = {}) => ({ domain: { name: "Permit2", chainId: 5042, verifyingContract: PERMIT2, ...d }, types: { PermitSingle: [], PermitDetails: [] }, values: { details: { token: EURC.address }, spender: UNI, ...o } });
+  const NOW = Math.floor(Date.now() / 1000), DETAILS = { token: EURC.address, amount: String(IN), expiration: String(NOW + 30 * 86400), nonce: "0" };
+  const permit = (o: Record<string, unknown> = {}, d: Record<string, unknown> = {}, details: Record<string, unknown> = {}) => ({ domain: { name: "Permit2", chainId: 5042, verifyingContract: PERMIT2, ...d }, types: { PermitSingle: [], PermitDetails: [] }, values: { details: { ...DETAILS, ...details }, spender: UNI, sigDeadline: String(NOW + 1800), ...o } });
   const sellEurc = (o: Partial<World> = {}) => { tokenIn = EURC; tokenOut = USDC; start({ permit: permit(), ...o }); };
   it("USDC goes along as native value: no approval, no permit", async () => { start({ uniValue: IN * 10n ** 12n }); expect(await go("Uniswap")).toBe(T1); expect(sent()).toHaveLength(1); expect(BigInt(sent()[0].value!)).toBe(IN * 10n ** 12n); expect(asked("eth_signTypedData_v4")).toHaveLength(0); });
   it("more native value than the amount is refused", async () => { start({ uniValue: IN * 10n ** 12n + 1n }); await expect(go("Uniswap")).rejects.toBeInstanceOf(SourceDropped); nothingAsked(); });
-  it("other tokens: permit, exact approval to Permit2, swap", async () => { sellEurc(); await go("Uniswap"); expect(asked("eth_signTypedData_v4")).toHaveLength(1); const d = decodeFunctionData({ abi: erc20Abi, data: sent()[0].data }); expect([String(d.args![0]).toLowerCase(), d.args![1]]).toEqual([PERMIT2, IN]); expect(sent()[1].to.toLowerCase()).toBe(UNI); });
-  it.each([["spender", permit({ spender: EVIL })], ["token", permit({ details: { token: USDC.address } })], ["contract", permit({}, { verifyingContract: EVIL })], ["chain", permit({}, { chainId: 1 })], ["kind", { ...permit(), types: { PermitBatch: [], PermitDetails: [] } }]])("a permit for another %s is never signed", async (_n, p) => { sellEurc({ permit: p }); await expect(go("Uniswap")).rejects.toThrow(/Nothing was signed/); nothingAsked(); });
+  it("other tokens: permit, exact approval to Permit2, swap", async () => { sellEurc(); await go("Uniswap"); expect(asked("eth_signTypedData_v4")).toHaveLength(1); const signed = JSON.parse((asked("eth_signTypedData_v4")[0].params as string[])[1]);
+    expect(signed).toMatchObject({ primaryType: "PermitSingle", domain: { name: "Permit2", chainId: 5042, verifyingContract: PERMIT2 }, message: { details: { ...DETAILS, amount: String(IN) }, spender: UNI } }); expect(Object.keys(signed.types)).toEqual(["EIP712Domain", "PermitSingle", "PermitDetails"]);
+    const d = decodeFunctionData({ abi: erc20Abi, data: sent()[0].data }); expect([String(d.args![0]).toLowerCase(), d.args![1]]).toEqual([PERMIT2, IN]); expect(sent()[1].to.toLowerCase()).toBe(UNI); });
+  it.each([["spender", permit({ spender: EVIL })], ["token", permit({}, {}, { token: USDC.address })], ["contract", permit({}, { verifyingContract: EVIL })], ["chain", permit({}, { chainId: 1 })], ["kind", { ...permit(), types: { PermitBatch: [], PermitDetails: [] } }],
+    // Audit of Dec 28, 2026: #1. The first one is what Uniswap's API answers when it isn't asked for the exact amount.
+    ["amount: unlimited", permit({}, {}, { amount: String(2n ** 160n - 1n) })], ["amount: one unit more", permit({}, {}, { amount: String(IN + 1n) })], ["amount: none", permit({}, {}, { amount: undefined })],
+    ["time: a year", permit({}, {}, { expiration: String(NOW + 365 * 86400) })], ["time: no end", permit({}, {}, { expiration: String(2n ** 48n - 1n) })], ["time: a signature that stays good for years", permit({ sigDeadline: String(2n ** 256n - 1n) })],
+    ["nonce", permit({}, {}, { nonce: "x" })], ["name", permit({}, { name: "USD Coin" })], ["domain: with a version", permit({}, { version: "1" })], ["domain: with a salt", permit({}, { salt: `0x${"0".repeat(64)}` })]] as [string, ReturnType<typeof permit>][])("a permit for another %s is never signed", async (_n, p) => { sellEurc({ permit: p }); await expect(go("Uniswap")).rejects.toThrow(/Nothing was signed/); nothingAsked(); });
   it("output to somebody else, or a route that fails, is never sent", async () => { sellEurc({ receiver: EVIL }); await expect(go("Uniswap")).rejects.toBeInstanceOf(SourceDropped); expect(sent()).toHaveLength(0); sellEurc({ dryRun: false, allowance: IN }); await expect(go("Uniswap")).rejects.toBeInstanceOf(SourceDropped); expect(sent()).toHaveLength(0); });
   it("another contract", async () => { start({ tx: { to: EVIL } }); await expect(go("Uniswap")).rejects.toThrow(/Unexpected Uniswap router/); nothingAsked(); });
 });

@@ -56,7 +56,9 @@ export async function verifyPayment({ auth, signature }, net) {
       message: { from, to: getAddress(String(auth.to).toLowerCase()), value: BigInt(auth.value),
         validAfter: BigInt(auth.validAfter), validBefore: BigInt(auth.validBefore), nonce: auth.nonce },
     };
-    // Normal wallets are checked locally; smart-contract wallets (e.g. agent wallets) need the chain.
+    // Normal wallets are checked locally; smart-contract wallets need the chain. They can't be left out: Circle's agent
+    // wallets are contracts, and USDC settles their payments (FiatToken v2.2 accepts ERC-1271 signatures). A contract that
+    // says yes here and no at settlement gets no answer, and its unpaid tries are limited (server.mjs, unpaid).
     let valid = false;
     try { valid = await verifyTypedData(typed); } catch { /* not a plain wallet signature */ }
     if (!valid) valid = await pc.verifyTypedData(typed);
@@ -109,7 +111,8 @@ export async function findSettlement({ auth }, net) {
       const [log] = await pc.getLogs({ address: net.asset, event: USED_EVENT, args, fromBlock, toBlock });
       if (log) {
         // The nonce alone proves nothing: the payer could have spent it on a transfer to someone else.
-        // The USDC transfer that follows it in the same transaction must be ours, for the full amount.
+        // The USDC transfer that follows it in the same transaction must be ours, for the full amount. USDC emits it right
+        // after AuthorizationUsed, in the same call, so it is the first one behind that log and never a later one.
         const { logs } = await pc.getTransactionReceipt({ hash: log.transactionHash });
         const move = logs.find((l) => l.logIndex > log.logIndex && l.address.toLowerCase() === net.asset.toLowerCase() && l.topics[0] === TRANSFER_TOPIC);
         const ours = move && move.topics[1] === addrTopic(auth.from) && move.topics[2] === addrTopic(auth.to) && BigInt(move.data) === BigInt(auth.value);
@@ -141,6 +144,7 @@ export function openLedger(file) {
   for (const line of readFileSync(file, "utf8").split("\n")) { const [type, key, hash] = line.split(" "); if (key) apply(type, key, hash); }
   const write = (type, key, hash) => {
     apply(type, key, hash);
+    // Can't be written: this process still remembers it, and after a restart the chain does (verifyPayment, authorizationState).
     try { appendFileSync(file, `${type} ${key}${hash ? ` ${hash}` : ""}\n`); } catch (e) { console.error("ledger write failed:", e.message); }
   };
   return {
