@@ -19,7 +19,7 @@ vi.mock("@mysten/sui/transactions", async (orig) => {
 vi.mock("@mysten/wallet-standard", () => ({ SUI_MAINNET_CHAIN: "sui:mainnet", getWallets: () => ({ get: () => k.wallets, on: () => () => {} }), signAndExecuteTransaction: (_: object, p: object) => { k.signed.push(p); return k.sign!(); } }));
 import SuiCctpBridge from "./SuiCctpBridge";
 
-let w: { message: object | null; used: bigint[]; arcGas: bigint; receipt: string };
+let w: { message: object | null; used: bigint[]; arcGas: bigint; receipt: string; fee: unknown; told: any[] };
 let wallet: FakeWallet;
 const DIGEST = "5uiDigest";
 const coin = (n: string, balance: string) => ({ objectId: `0x${n.repeat(64)}`, version: "1", digest: "11111111111111111111111111111111", balance });
@@ -28,7 +28,7 @@ const attested = { message: MESSAGE, attestation: ATTESTATION };
 
 beforeEach(() => {
   vi.useFakeTimers(); localStorage.clear(); wallet = new FakeWallet(); k.signed = []; k.built = null;
-  w = { message: attested, used: [0n, 1n], arcGas: 10n ** 18n, receipt: "success" };
+  w = { message: attested, used: [0n, 1n], arcGas: 10n ** 18n, receipt: "success", fee: null, told: [] }; // fee null: no delivery quote
   const acc = { address: SUI_ME, chains: ["sui:mainnet"] };
   k.wallets = [{ name: "Slush", icon: "", chains: ["sui:mainnet"], accounts: [], features: { "standard:connect": { connect: async () => ({ accounts: [acc] }) }, "sui:signAndExecuteTransaction": {} } }];
   k.sign = async () => ({ digest: DIGEST });
@@ -42,7 +42,10 @@ beforeEach(() => {
     readContract: async ({ args }: { args: string[] }) => { expect(args[0]).toBe(`0x${NONCE}`); return w.used.length > 1 ? w.used.shift() : w.used[0] ?? 0n; },
     waitForTransactionReceipt: async ({ hash }: { hash: Hex }) => ({ status: w.receipt, transactionHash: hash }),
   });
-  vi.stubGlobal("fetch", vi.fn(async (u: string) => { expect(u).toContain(`/v2/messages/8?transactionHash=${DIGEST}`); return w.message ? json({ messages: [w.message] }) : json({}, 404); }));
+  vi.stubGlobal("fetch", vi.fn(async (u: string, o?: { body?: string }) => {
+    if (u === "/api/stats") { w.told.push(JSON.parse(o!.body!)); return json({ status: "recorded" }); }
+    if (u.includes("/fees/")) { expect(u).toBe("https://iris-api.circle.com/v2/burn/USDC/fees/8/26?forward=true"); return json(w.fee ?? {}, w.fee ? 200 : 500); }
+    expect(u).toContain(`/v2/messages/8?transactionHash=${DIGEST}`); return w.message ? json({ messages: [w.message] }) : json({}, 404); }));
 });
 afterEach(async () => { await close(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const screen = async (address: string = ME) => { await open(SuiCctpBridge, { address, provider: wallet as never }); if (!localStorage.getItem("flowfi-sui-wallet")) { await click(/^Connect Sui wallet/); await click("Slush"); } };
@@ -77,6 +80,43 @@ describe("sending", () => {
   it("cancelled in the Sui wallet: trying again is fine", async () => { k.sign = async () => { throw REJECTED; }; await send(); expect(text()).toContain("You cancelled"); expect(hasButton(/^Try again/)).toBe(true); expect(records()).toEqual([]); });
   it("no answer from the Sui wallet: the user checks it first", async () => {
     k.sign = async () => { throw new Error("socket hang up"); }; await send(); expect(text()).toContain("couldn't confirm whether your transfer went through"); expect(hasButton(/^I checked my wallet/)).toBe(true); expect(hasButton(/^Try again/)).toBe(false);
+  });
+});
+
+describe("Circle delivers on Arc", () => {
+  const QUOTE = [{ finalityThreshold: 1000, minimumFee: 0, forwardFee: { low: 17219, med: 17219, high: 17532 } }, { finalityThreshold: 2000, minimumFee: 0, forwardFee: { low: 17219, med: 17219, high: 17532 } }];
+  const ARC_TX = `0x${"f".repeat(64)}`, delivered = { ...attested, forwardState: "COMPLETE", forwardTxHash: ARC_TX };
+  const burn = () => { const d = k.signed[0].transaction.getData(), c = d.commands.flatMap((x: any) => x.MoveCall ?? [])[0]; return c.arguments.map((a: any) => (a.Input === undefined || !d.inputs[a.Input].Pure ? null : Buffer.from(d.inputs[a.Input].Pure.bytes, "base64"))); };
+  beforeEach(() => { w.fee = QUOTE; w.message = delivered; w.arcGas = 0n; });
+
+  it("a wallet with nothing on Arc: one signature on Sui, and the USDC arrives", async () => {
+    await screen(); await type("12.5"); expect(text()).toContain("Not needed"); expect(text()).toContain("1 on Sui"); expect(text()).not.toContain("1 on Sui, 1 on Arc"); expect(text()).toContain("12.48 USDC"); await click("Send USDC to Arc");
+    expect(k.signed).toHaveLength(1); expect(wallet.sent).toEqual([]);
+    const a = burn(); expect(a[2]!.toString("hex")).toBe("0".repeat(24) + ME.slice(2)); expect(a[3]!.every((b: number) => b === 0)).toBe(true);
+    expect(BigInt(`0x${Buffer.from(a[4]!).reverse().toString("hex")}`)).toBe(17532n); expect(a[5]!.readUInt32LE()).toBe(2000);
+    expect(a[6]!.toString("hex")).toBe(`20${Buffer.from("cctp-forward").toString("hex")}${"0".repeat(40)}`); // 32 bytes
+    await wait(6000); expect(text()).toContain("Your USDC is now on Arc."); expect(records()).toEqual([]); expect(bell()[0]).toMatchObject({ stage: "arrived", dst: `https://arc.etherscan.io/tx/${ARC_TX}` });
+  });
+  it("the volume counter hears of it before the Sui wallet is asked, and again with Circle's transaction", async () => {
+    k.sign = async () => { expect(w.told).toEqual([{ fingerprint: expect.stringMatching(/^0x[0-9a-f]{64}$/) }]); return { digest: DIGEST }; };
+    await send(); await wait(15_000); expect(w.told[1]).toMatchObject({ hash: ARC_TX, chainId: 5042, from: ME, feature: "native-sui" });
+  });
+  it("the quote is gone when sending: nothing is signed, and the next try says that Arc gas is needed", async () => {
+    await screen(); await type("5"); w.fee = null; await click("Send USDC to Arc"); expect(k.signed).toEqual([]); expect(text()).toContain("nothing was sent");
+    await click("Try again"); expect(text()).toContain("Add a little USDC on Arc for gas");
+  });
+  it("a protocol fee the quote doesn't cover, or an amount below the fee: not sent", async () => {
+    await screen(); await type("0.01"); expect(text()).toContain("Amount is too small"); expect(hasButton(/^Send/)).toBe(false);
+    w.fee = QUOTE.map((q) => ({ ...q, minimumFee: 1 })); await type("5"); await click("Send USDC to Arc"); expect(k.signed).toEqual([]);
+  });
+  it("Circle is late: saved without a call to sign, Resume finds the delivery", async () => {
+    w.message = attested; w.used = [0n]; await send(); await wait(200_000); expect(text()).toContain("Circle hasn't delivered on Arc yet"); expect(wallet.sent).toEqual([]); expect(records()).toHaveLength(1); expect(bell()[0].follow).toEqual({ by: "circle", domain: 8, tx: DIGEST });
+    w.message = delivered; w.used = [1n]; await click("Resume"); expect(text()).toContain("now on Arc"); expect(wallet.sent).toEqual([]);
+  });
+  it("Circle can't deliver: after a reload Resume lets the user receive, once there is gas on Arc", async () => {
+    localStorage.setItem(`flowfi-sui-pending-${ME}`, JSON.stringify({ digest: DIGEST, address: ME, amount: "25", forwarded: true }));
+    w.message = { ...attested, forwardState: "FAILED" }; w.used = [0n]; await screen(); await click("Resume"); expect(wallet.sent).toEqual([]); expect(records()).toHaveLength(1); expect(text()).toContain("Your USDC is safe");
+    w.arcGas = 10n ** 18n; w.used = [0n, 1n]; await click("Resume"); expect(wallet.sent).toHaveLength(1); expect(wallet.sent[0].to).toBe(TRANSMITTER); expect(text()).toContain("now on Arc");
   });
 });
 

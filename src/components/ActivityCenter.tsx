@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Bell, Check, X } from "lucide-react";
 import { TokenIcon } from "./TokenIcon";
+import { trackSuiDelivery } from "../txTracking";
 import {
   clearFinished, isOver, lastSeen, lineOf, markSeen, moveActivity, needsUser, passed, readActivities, removeActivity, since, stationsOf, travels, useActivities,
   type Activity, type Where,
@@ -36,6 +37,8 @@ export function useActivityWatch(owner: string | undefined, onArrived: () => voi
           next.set(a.id, now + askEvery(a, now));
           const news = await whereIs(a, owner);
           if (news) moveActivity(owner, a.id, news); // also after leaving: it's true anyway
+          // USDC from Sui that arrived while its screen was closed. The user signs nothing on Arc, so it is counted from here.
+          if (news?.stage === "arrived" && news.dst && a.follow?.by === "circle" && a.follow.domain === 8 && !a.follow.sign) trackSuiDelivery(news.dst.slice(-66), owner);
         }));
       } catch { /* asked again in a moment */ } finally { busy = false; }
     };

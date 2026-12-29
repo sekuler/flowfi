@@ -1,6 +1,6 @@
 // @ts-expect-error -- Node types are not part of the app tsconfig; this test runs in Node
 import { createRequire } from "node:module";
-import { pad, type EIP1193Provider } from "viem";
+import { encodeAbiParameters, pad, type EIP1193Provider } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { txFingerprint, withTxTracking } from "./txTracking";
 
@@ -14,7 +14,7 @@ const SOL = "5tzFkiKscXHK5ZXCGbXZxdw7gTjjD1mBwuoFbhUvuAi9", SOLANA = 11511110810
 const hash = (n: number) => pad(`0x${n.toString(16)}`, { size: 32 });
 const word = (a: string) => pad(a as `0x${string}`, { size: 32 });
 
-type Tx = { from: string; to: string; value: bigint; input: string; t: number; usd: number };
+type Tx = { from: string; to: string; value: bigint; input: string; t: number; usd: number; logs?: object[] };
 let txs: Record<string, Tx>, lifi: (path: string) => Loose, relay: (path: string) => Loose, asked: string[];
 let stats: Loose, proof: Loose;
 const send = (n: number, usd: number, o: Partial<Tx> = {}) => (txs[hash(n)] = { from: ME, to: USDC, value: 0n, input: `0xa9059cbb${word(SHOP).slice(2)}${n.toString(16).padStart(64, "0")}`, t: Date.now() / 1000, usd, ...o });
@@ -34,7 +34,7 @@ beforeEach(async () => {
   stats.__setClientFactory(() => {
     const get = (h: string) => { const t = txs[h]; if (!t) throw new Error("not found"); return t; };
     return {
-      getTransactionReceipt: async ({ hash: h }: { hash: string }) => { const t = get(h); return { status: "success", from: t.from, blockNumber: BigInt(Math.floor(t.t)), logs: [{ address: USDC, topics: ["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", word(t.from), word(SHOP)], data: pad(`0x${Math.round(t.usd * 1e6).toString(16)}`) }] }; },
+      getTransactionReceipt: async ({ hash: h }: { hash: string }) => { const t = get(h); return { status: "success", from: t.from, blockNumber: BigInt(Math.floor(t.t)), logs: t.logs ?? [{ address: USDC, topics: ["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", word(t.from), word(SHOP)], data: pad(`0x${Math.round(t.usd * 1e6).toString(16)}`) }] }; },
       getTransaction: async ({ hash: h }: { hash: string }) => get(h),
       getBlock: async ({ blockNumber }: { blockNumber: bigint }) => ({ timestamp: blockNumber }),
     };
@@ -45,6 +45,32 @@ beforeEach(async () => {
   await stats.store.setNx("stats:proof:since", String(NOW - 2 * DAY), DAY * 100);
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); delete process.env.STATS_PROOF; });
+
+describe("USDC from Sui that Circle delivers on Arc", () => {
+  const RELAYER = "0x9cAAb037703dF3bED894ec339567d5CacfdB63c4", TRANSMITTER = "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64", SUI = 9270000000000000;
+  const w32 = (n: bigint) => n.toString(16).padStart(64, "0");
+  const received = (to: string, amount: bigint, domain = 8, address = TRANSMITTER) => ({ address, topics: ["0xff48c13eda96b1cceacc6b9edeedc9e9db9d6226afbc30146b720c19d3addb1c", word(RELAYER), hash(77), hash(2000)],
+    data: encodeAbiParameters([{ type: "uint32" }, { type: "bytes32" }, { type: "bytes" }], [domain, hash(5), `0x00000001${w32(1n)}${word(to).slice(2)}${w32(amount)}${w32(9n)}${w32(17532n)}${w32(17532n)}${w32(0n)}636374702d666f7277617264`]) });
+  const deliver = (n: number, logs: object[], o: Partial<Tx> = {}) => send(n, 0, { from: RELAYER, to: TRANSMITTER, input: "0x57ecfd28", t: NOW + 20, logs, ...o } as Partial<Tx>);
+  const say = (amount: bigint, to = ME) => stats.track({ fingerprint: txFingerprint({ chainId: SUI, from: to, to, value: amount }) });
+  const tell = (n: number) => report(n, { feature: "native-sui" });
+
+  it("counts for the wallet it paid, with what left Sui, once", async () => {
+    deliver(1, [received(ME, 12_500000n)]); await say(12_500000n); later(25);
+    expect(await tell(1)).toEqual({ status: "recorded", volumeUsd: 12.5 }); expect(await tell(1)).toEqual({ status: "duplicate" });
+    expect((await stats.exportLog(1))[0]).toMatchObject({ f: ME, k: "native-sui", v: 12.5 });
+  });
+  it("is put aside when it wasn't sent from FlowFi, or another amount was", async () => {
+    deliver(1, [received(ME, 12_500000n)]); await say(13_000000n); later(25); expect(await tell(1)).toEqual({ status: "held" }); expect(await total()).toEqual([0, 0]);
+  });
+  it("isn't counted for a stranger, from another chain, or from another contract", async () => {
+    deliver(1, [received(SHOP, 5_000000n)]); deliver(2, [received(ME, 5_000000n, 6)]); deliver(3, [received(ME, 5_000000n, 8, SHOP)]); await say(5_000000n); later(25);
+    for (const n of [1, 2, 3]) expect(await tell(n)).toMatchObject({ status: "rejected", reason: "sender mismatch" });
+  });
+  it("can be added by the owner", async () => {
+    deliver(1, [received(ME, 7_000000n)]); expect(await stats.addManual({ hash: hash(1), chainId: 5042, feature: "native-sui" })).toEqual({ status: "recorded", volumeUsd: 7 }); expect((await stats.exportLog(1))[0].f).toBe(ME);
+  });
+});
 
 describe("a transaction signed in the app", () => {
   it("counts when its fingerprint came before it was mined, once", async () => {

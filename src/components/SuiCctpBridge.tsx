@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { createWalletClient, createPublicClient, custom, http, encodeFunctionData, formatUnits, parseUnits } from "viem";
+import { createWalletClient, createPublicClient, custom, http, encodeFunctionData, formatUnits, hexToBytes, parseUnits } from "viem";
 import type { EIP1193Provider } from "viem";
 import { SuiGrpcClient } from "@mysten/sui/grpc";
 import { Transaction, coinWithBalance } from "@mysten/sui/transactions";
@@ -10,6 +10,7 @@ import { arcMainnet, ARC_MAINNET_CHAIN_ID_HEX } from "../chains";
 import { USDC_LOGO } from "./tokenLogos";
 import { friendlyTxError, isUserRejection } from "./UnconfirmedTx";
 import { pendingStore, UNFINISHED_ELSEWHERE } from "../pendingTransfer";
+import { announceSui, trackSuiDelivery } from "../txTracking";
 import { arriveActivity, dropActivity, hasArrived, noteActivity, shortAmount, useArrived } from "../activity";
 
 // Native USDC from Sui into Arc Mainnet over Circle CCTP V2 (Sui domain 8 -> Arc domain 26).
@@ -18,9 +19,10 @@ import { arriveActivity, dropActivity, hasArrived, noteActivity, shortAmount, us
 //  - Burn PTB (deposit_for_burn -> handler::burn -> complete_burn), Iris polling, Arc receiveMessage:
 //    cctp/quickstarts/transfer-usdc-sui-arc
 //  - Fee for 8 -> 26: GET iris-api.circle.com/v2/burn/USDC/fees/8/26 returns minimumFee 0 for standard (2000).
-// Circle's Forwarding Service doesn't cover Sui as a source, so the last step (receiveMessage on Arc) is signed
-// by the user's EVM wallet and needs a little USDC on Arc for gas. usedNonces stops any double mint; Resume
-// finishes a transfer whose page was closed.
+//  - Forwarding Service: cctp/concepts/forwarding-service. The same fees address with ?forward=true quotes 8 -> 26.
+// Circle delivers on Arc: the burn carries the Forwarding Service hook, its fee comes out of the amount (maxFee), and
+// the user signs once, on Sui, with no USDC needed on Arc. Without a delivery quote the last step (receiveMessage on Arc)
+// is signed by the user's EVM wallet. usedNonces stops any double mint; Resume finishes a transfer whose page was closed.
 // The USDC coin is built with coinWithBalance, which works whether the wallet holds USDC as Coin objects or as
 // a SIP-58 address balance (Circle's sample only covers the address-balance case).
 const SUI_USDC_TYPE = "0xdba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::USDC";
@@ -35,15 +37,19 @@ const DENY_LIST = "0x403";
 const SUI_DOMAIN = 8;
 const ARC_DOMAIN = 26;
 const STANDARD_FINALITY = 2000;
+// "cctp-forward", version 0, no payload: Circle submits the mint on Arc.
+const FORWARD_HOOK = [...hexToBytes("0x636374702d666f72776172640000000000000000000000000000000000000000")];
+const NO_HOOK: number[] = [];
 
 const ARC_MESSAGE_TRANSMITTER_V2 = "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64" as const;
 const IRIS_API = "https://iris-api.circle.com";
-type Pending = { digest?: string; address?: string; amount?: string };
+type Pending = { digest?: string; address?: string; amount?: string; /** Circle delivers it on Arc. */ forwarded?: boolean };
 const pendingFor = (address: string) => pendingStore<Pending>("flowfi-sui-pending", address);
 const WALLET_KEY = "flowfi-sui-wallet";
 // receiveMessage on Arc uses roughly 150-200k gas; this is the budget we check the Arc balance against.
 const ARC_MINT_GAS = 300_000n;
 const MIN_SUI_GAS = 5_000_000n; // 0.005 SUI
+const DELIVERY_CHECKS = 36; // every 5 s: how long Circle gets to deliver once it has confirmed
 
 const RECEIVE_MESSAGE_ABI = [{ type: "function", name: "receiveMessage", stateMutability: "nonpayable", inputs: [{ name: "message", type: "bytes" }, { name: "attestation", type: "bytes" }], outputs: [{ type: "bool" }] }] as const;
 const USED_NONCES_ABI = [{ type: "function", name: "usedNonces", stateMutability: "view", inputs: [{ name: "nonce", type: "bytes32" }], outputs: [{ type: "uint256" }] }] as const;
@@ -93,7 +99,19 @@ async function switchToArc(provider: EIP1193Provider) {
   }
 }
 
-type IrisResult = { message: `0x${string}`; attestation: `0x${string}`; minted: boolean } | null;
+/** What Circle takes from the amount to deliver on Arc, in USDC subunits. Null when there is no quote right now. */
+async function deliveryFee(): Promise<bigint | null> {
+  try {
+    const res = await fetch(`${IRIS_API}/v2/burn/USDC/fees/${SUI_DOMAIN}/${ARC_DOMAIN}?forward=true`);
+    const tiers: { finalityThreshold?: number; minimumFee?: number; forwardFee?: { med?: number; high?: number } }[] = await res.json();
+    const std = tiers.find((t) => t.finalityThreshold === STANDARD_FINALITY);
+    const fee = Number(std?.forwardFee?.high ?? std?.forwardFee?.med);
+    // Standard transfers from Sui have no protocol fee. Should that change, the quote no longer covers the transfer.
+    return std?.minimumFee === 0 && Number.isFinite(fee) && fee > 0 ? BigInt(Math.ceil(fee)) : null;
+  } catch { return null; }
+}
+
+type IrisResult = { message: `0x${string}`; attestation: `0x${string}`; minted: boolean; failed: boolean; deliveredIn?: string } | null;
 
 // Has this message already been received on Arc?
 async function nonceUsed(message: string): Promise<boolean> {
@@ -107,7 +125,20 @@ async function checkIris(digest: string): Promise<IrisResult> {
   if (res.status === 404 || !res.ok) return null;
   const msg = (await res.json())?.messages?.[0];
   if (!msg?.message || msg.message === "0x" || !msg.attestation || msg.attestation === "PENDING") return null;
-  return { message: msg.message, attestation: msg.attestation, minted: await nonceUsed(msg.message) };
+  return {
+    message: msg.message, attestation: msg.attestation, minted: await nonceUsed(msg.message),
+    failed: String(msg.forwardState ?? "").toUpperCase() === "FAILED",
+    deliveredIn: /^0x[0-9a-fA-F]{64}$/.test(msg.forwardTxHash ?? "") ? msg.forwardTxHash : undefined,
+  };
+}
+
+/** For FlowFi's own volume counter. Circle can name its transaction a little after the USDC has arrived. */
+async function countDelivery(digest: string, to: string, arcTx?: string) {
+  for (let i = 0; !arcTx && i < 6; i++) {
+    await sleep(5000);
+    arcTx = (await checkIris(digest).catch(() => null))?.deliveredIn;
+  }
+  if (arcTx) trackSuiDelivery(arcTx, to);
 }
 
 export default function SuiCctpBridge({ address, provider }: { address: string; provider?: EIP1193Provider }) {
@@ -118,6 +149,8 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
   const [usdcBal, setUsdcBal] = useState<bigint | null>(null);
   const [suiBal, setSuiBal] = useState<bigint | null>(null);
   const [arcGasOk, setArcGasOk] = useState<boolean | null>(null);
+  const [fee, setFee] = useState<bigint | null | undefined>(); // Circle's delivery fee; undefined = being asked, null = no quote: the user receives on Arc by hand
+  const [forwarded, setForwarded] = useState(false); // the transfer on screen is delivered by Circle
   const [amount, setAmount] = useState("");
   const [step, setStep] = useState<Step>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -222,7 +255,16 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
     return () => { cancelled = true; };
   }, [address, isDone]);
 
-  function savePending(d: string, amt: string) { pendingFor(address).save({ digest: d, address, amount: amt }); noteSent(d, amt); }
+  // Circle's delivery fee (kept fresh: it follows the gas price on Arc).
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => deliveryFee().then((f) => { if (!cancelled) setFee((old) => f ?? old ?? null); });
+    load();
+    const id = setInterval(load, 60_000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, []);
+
+  function savePending(d: string, amt: string, byCircle: boolean) { pendingFor(address).save({ digest: d, address, amount: amt, forwarded: byCircle }); noteSent(d, amt, byCircle); }
   /** `arrived`: the USDC is on Arc. Without it nothing was sent, or the user put the transfer aside. */
   function clearPending(arrived = false, arcHash?: string) {
     const d = pendingFor(address).read()?.digest;
@@ -230,11 +272,11 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
     if (d && arrived) arriveActivity(address, d, arcHash && `https://arc.etherscan.io/tx/${arcHash}`);
     else if (d) dropActivity(address, d);
   }
-  // The bell follows it from here, also when this page is left, and says when the signature on Arc is due.
-  function noteSent(d: string, amt: string) {
+  // The bell follows it from here, also when this page is left, and says when a signature on Arc is due.
+  function noteSent(d: string, amt: string, byCircle: boolean) {
     noteActivity(address, {
       id: d, kind: "transfer", title: `${shortAmount(amt)} USDC`, symbol: "USDC", from: "Sui", to: "Arc", via: "Circle CCTP",
-      src: `https://suiscan.xyz/mainnet/tx/${d}`, follow: { by: "circle", domain: SUI_DOMAIN, tx: d, sign: true }, open: { tab: "mainnetbridge", part: "sui" },
+      src: `https://suiscan.xyz/mainnet/tx/${d}`, follow: { by: "circle", domain: SUI_DOMAIN, tx: d, ...(byCircle ? {} : { sign: true }) }, open: { tab: "mainnetbridge", part: "sui" },
     });
   }
 
@@ -243,24 +285,35 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
     const p = pendingFor(address).read();
     if (!p?.digest) return;
     if (hasArrived(address, p.digest)) { pendingFor(address).clear(); return; } // finished while this page was closed
-    noteSent(p.digest, p.amount ?? "");
-    setDigest(p.digest); setAmount(p.amount ?? "");
+    noteSent(p.digest, p.amount ?? "", !!p.forwarded);
+    setDigest(p.digest); setAmount(p.amount ?? ""); setForwarded(!!p.forwarded);
     setStep("error");
     setError("You have an unfinished transfer from Sui: the USDC left Sui, but it hasn't been received on Arc yet.");
   }, [address]);
 
-  // Wait for Circle's attestation, then mint on Arc with the user's EVM wallet.
-  async function finish(d: string, maxMin: number) {
+  // Wait for Circle to confirm. Then Circle delivers on Arc, or the user's EVM wallet receives there: always for a transfer
+  // sent without delivery, otherwise only on Resume, when Circle hasn't delivered.
+  async function finish(d: string, maxMin: number, byCircle: boolean, resuming = false) {
     if (!provider) throw new Error("Connect your wallet to receive on Arc.");
     setStep("attesting");
     let att: IrisResult = null;
     const attempts = Math.ceil((maxMin * 60) / 5);
-    for (let i = 0; i < attempts && !att; i++) {
-      try { att = await checkIris(d); } catch { /* retry */ }
-      if (!att) await sleep(5000);
+    for (let i = 0, confirmed = 0; i < attempts; i++) {
+      try { att = (await checkIris(d)) ?? att; } catch { /* retry */ }
+      if (att && (att.minted || att.failed || !byCircle || ++confirmed > DELIVERY_CHECKS)) break;
+      await sleep(5000);
     }
     if (!att) throw new Error("Circle is still confirming this transfer. Your USDC is safe. Use Resume in a few minutes.");
-    if (att.minted) { clearPending(true); setStep("done"); return; }
+    if (att.minted) {
+      if (att.deliveredIn) setMintHash(att.deliveredIn);
+      if (byCircle) void countDelivery(d, address, att.deliveredIn);
+      clearPending(true, att.deliveredIn); setStep("done"); return;
+    }
+    if (byCircle) {
+      if (!resuming) throw new Error("Circle hasn't delivered on Arc yet. Your USDC is safe. Use Resume to check again or to receive it yourself.");
+      const [bal, price] = await Promise.all([arcPc.getBalance({ address: address as `0x${string}` }), arcPc.getGasPrice()]);
+      if (bal < price * ARC_MINT_GAS) throw new Error("Circle hasn't delivered on Arc yet. Your USDC is safe. Check again in a few minutes.");
+    }
 
     setStep("minting");
     await switchToArc(provider);
@@ -283,6 +336,15 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
     try {
       const amountRaw = parseUnits(amount.trim(), 6);
       setStep("building");
+      // Quoted again right before sending. The screen said who delivers, so that never changes quietly.
+      const byCircle = fee !== null, maxFee = byCircle ? await deliveryFee() : 0n;
+      if (maxFee === null) {
+        setFee(null);
+        throw new Error("Couldn't get Circle's delivery quote right now, so nothing was sent. Please try again in a moment.");
+      }
+      if (maxFee >= amountRaw) throw new Error("The amount is too small to cover Circle's delivery fee. Nothing was sent.");
+      if (byCircle) setFee(maxFee);
+      setForwarded(byCircle);
       const tx = new Transaction();
       tx.setSender(account.address);
       const [usdcCoins, suiCoins] = await Promise.all([listAllCoins(account.address, SUI_USDC_TYPE), listAllCoins(account.address, SUI_TYPE)]);
@@ -309,9 +371,9 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
           tx.pure.u32(ARC_DOMAIN),
           tx.pure.address(padToBytes32(address)), // mint recipient on Arc: the connected EVM wallet
           tx.pure.address("0x0"), // destination caller: anyone may submit the message on Arc
-          tx.pure.u256(0n), // max fee: Circle charges 0 for standard transfers from Sui
+          tx.pure.u256(maxFee), // the most Circle may keep: its delivery fee, or 0 without delivery
           tx.pure.u32(STANDARD_FINALITY),
-          tx.pure.vector("u8", []),
+          tx.pure.vector("u8", byCircle ? FORWARD_HOOK : NO_HOOK),
           tx.object(TMM_V2_STATE),
         ],
       });
@@ -328,19 +390,20 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
       const built = Transaction.from(await tx.build({ client: sui }));
 
       setStep("burning");
+      if (byCircle) announceSui(address, amountRaw);
       const out = await signAndExecuteTransaction(wallet, { transaction: built, account, chain: SUI_MAINNET_CHAIN }).catch((e: unknown) => {
         if (isUserRejection(e)) throw e;
         setMaybeSent(true);
         throw new Error("We couldn't confirm whether your transfer went through. Check your Sui wallet's activity before trying again.", { cause: e });
       });
-      setDigest(out.digest); savePending(out.digest, amount.trim());
+      setDigest(out.digest); savePending(out.digest, amount.trim(), byCircle);
       const r = await sui.waitForTransaction({ digest: out.digest });
       if (r.$kind === "FailedTransaction") {
         clearPending(); setDigest(null);
         throw new Error("The transaction failed on Sui. Nothing was sent.");
       }
 
-      await finish(out.digest, 30);
+      await finish(out.digest, 30, byCircle);
     } catch (e: unknown) {
       setError(isUserRejection(e) ? "You cancelled in your wallet." : friendlyTxError(e));
       setStep("error");
@@ -350,7 +413,7 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
   async function resume() {
     if (!digest) return;
     setError(null);
-    try { await finish(digest, 1); } catch (e: unknown) {
+    try { await finish(digest, 1, forwarded, true); } catch (e: unknown) {
       setError(friendlyTxError(e));
       setStep("error");
     }
@@ -362,13 +425,16 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
   const validAmt = amountRaw > 0n;
   const insufficient = validAmt && usdcBal !== null && amountRaw > usdcBal;
   const noSuiGas = suiBal !== null && suiBal < MIN_SUI_GAS;
-  const noArcGas = arcGasOk === false;
+  const delivered = busy || unfinished || step === "done" ? forwarded : fee !== null; // Circle delivers on Arc
+  const noArcGas = !delivered && arcGasOk === false;
+  const tooSmall = validAmt && delivered && !!fee && amountRaw <= fee;
 
   let cta = "Send USDC to Arc"; let ctaOn = false; let ctaFn: () => void = send;
   if (!account) { cta = "Connect Sui wallet"; ctaOn = true; ctaFn = () => setPickerOpen(true); }
   else if (!provider) cta = "Connect wallet";
   else if (!validAmt) cta = "Enter an amount";
   else if (insufficient) cta = "Insufficient USDC balance";
+  else if (tooSmall) cta = "Amount is too small";
   else if (noSuiGas) cta = "Not enough SUI for gas";
   else if (noArcGas) cta = "Add a little USDC on Arc for gas";
   else ctaOn = step === "idle";
@@ -381,7 +447,7 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
     idle: "",
     building: "Preparing your transfer...",
     burning: "Confirm in your Sui wallet...",
-    attesting: "Circle is confirming your transfer. This usually takes a few seconds...",
+    attesting: forwarded ? "Circle is delivering your USDC on Arc..." : "Circle is confirming your transfer. This usually takes a few seconds...",
     minting: "Confirm in your wallet to receive your USDC on Arc...",
     done: "Your USDC is now on Arc.",
     error: error ?? "Failed",
@@ -389,14 +455,15 @@ export default function SuiCctpBridge({ address, provider }: { address: string; 
 
   const pane = { background: "#F5F7FF", borderRadius: 20, padding: "14px 16px" } as const;
   const label = { fontSize: 11, color: MUTED, fontWeight: 600, letterSpacing: 0.3 } as const;
-  const shownAmt = validAmt ? Number(formatUnits(amountRaw, 6)).toLocaleString("en-US", { maximumFractionDigits: 6 }) : null;
+  const kept = delivered ? fee ?? 0n : 0n;
+  const shownAmt = validAmt && amountRaw > kept ? Number(formatUnits(amountRaw - kept, 6)).toLocaleString("en-US", { maximumFractionDigits: 2 }) : null;
   const rows: { k: string; v: string; good?: boolean; warn?: boolean }[] = [
     { k: "Route", v: "Circle CCTP (native USDC)" },
-    { k: "Circle fee", v: "None", good: true },
+    delivered ? { k: "Circle's delivery", v: fee ? `≈ $${Number(formatUnits(fee, 6)).toFixed(2)}` : "Included" } : { k: "Circle fee", v: "None", good: true },
     { k: "You receive", v: shownAmt ? `${shownAmt} USDC` : "—" },
     { k: "Arrives at", v: short(address) },
-    { k: "Gas on Arc", v: noArcGas ? "Needed for the final step" : "A few cents of USDC", warn: noArcGas },
-    { k: "Signatures", v: "1 on Sui, 1 on Arc" },
+    { k: "Gas on Arc", v: delivered ? "Not needed" : noArcGas ? "Needed for the final step" : "A few cents of USDC", good: delivered, warn: noArcGas },
+    { k: "Signatures", v: delivered ? "1 on Sui" : "1 on Sui, 1 on Arc" },
   ];
 
   return (

@@ -27,6 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Bridge: USDC from Sui is delivered on Arc by Circle (Forwarding Service). One signature on Sui, and no USDC is needed on Arc beforehand.
+- Bridge and Swap: Relay's and Eco's prices are in the route list before a wallet is connected.
 - Agent API and MCP server: a paid answer costs 0.001 USDC instead of 0.01. The price is set in one place (`agent-api/price.mjs`).
 - agent.flowfi.finance is written for people first: one text for assistants, one for agents with their own wallet.
 - Swap: MAX leaves 0.05 USDC for the network fee when USDC is sold, and fills in a short amount.

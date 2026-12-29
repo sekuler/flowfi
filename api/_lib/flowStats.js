@@ -27,7 +27,7 @@
 // says whether it was delivered. One that is still on its way is looked at again on every read.
 // Per-wallet totals (volume + tx count) are kept too, for points/leaderboards.
 const { Redis } = require('@upstash/redis');
-const { createPublicClient, http, getAddress, isHash, isAddress, keccak256, stringToHex, toFunctionSelector } = require('viem');
+const { createPublicClient, decodeEventLog, http, getAddress, isHash, isAddress, keccak256, parseAbi, size, slice, stringToHex, toFunctionSelector } = require('viem');
 const chains = require('viem/chains');
 const clientIp = require('./clientIp');
 const { ID, PRINT_KEEP, norm, lifiKey, relayKey, printKey } = require('./statsProof');
@@ -37,7 +37,8 @@ const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a
 const APPROVE_SELECTOR = '0x095ea7b3';
 // CCTP mint on the destination chain. For an EVM -> Arc bridge the burn on the source chain is what
 // counts, so a mint the user signs by hand is skipped (it would double the volume). Sui -> Arc is the
-// exception: the burn happens on Sui, so the Arc mint is the only tx we can verify.
+// exception: the burn happens on Sui, so the Arc mint is the only tx we can verify. Circle usually submits that mint
+// (Forwarding Service); then the transfer belongs to the wallet it pays, and is read from Circle's message.
 const RECEIVE_MESSAGE_SELECTOR = toFunctionSelector('receiveMessage(bytes,bytes)');
 const LOG_KEEP = 20000; // recent verified txs kept for export
 
@@ -199,6 +200,22 @@ async function lifiTokenPrice(chainId, address) {
 }
 
 // ---------- verification ----------
+const MESSAGE_TRANSMITTER = '0x81d40f21f12a8f0e3252bccb954d722d4c464b64';
+const MESSAGE_RECEIVED = parseAbi(['event MessageReceived(address indexed caller, uint32 sourceDomain, bytes32 indexed nonce, bytes32 sender, uint32 indexed finalityThresholdExecuted, bytes messageBody)']);
+const SUI = 9270000000000000; // LI.FI's number for it
+/** USDC from Sui that Circle delivered on Arc in this transaction: who it paid (only `to`, when given) and how much was sent. */
+function suiDelivery(chainId, receipt, to) {
+  if (chainId !== 5042) return null;
+  for (const log of receipt.logs) {
+    if (log.address?.toLowerCase() !== MESSAGE_TRANSMITTER) continue;
+    let a;
+    try { a = decodeEventLog({ abi: MESSAGE_RECEIVED, data: log.data, topics: log.topics }).args; } catch { continue; }
+    if (a.sourceDomain !== 8 || size(a.messageBody) < 228) continue;
+    const paid = getAddress(slice(a.messageBody, 48, 68));
+    if (!to || paid === getAddress(to)) return { to: paid, amount: BigInt(slice(a.messageBody, 68, 100)) };
+  }
+  return null;
+}
 // FlowFi's own contracts and plain transfers, used to label a tx that is added by hand.
 const MULTISEND = '0xe1aec7af5da3b981a8e627ffadc9b980c499b761';
 const TRANSFER_SELECTOR = '0xa9059cbb';
@@ -214,7 +231,9 @@ async function verify({ hash, chainId, from, feature = 'other', manual = false }
   catch { return { status: 'pending' }; } // not mined yet (or RPC hiccup): the client retries
 
   if (receipt.status !== 'success') return { status: 'rejected', reason: 'reverted' };
-  const sender = getAddress(receipt.from);
+  // Signed on Arc by the user, or delivered to them there by Circle.
+  const sui = feature === 'native-sui' && (manual || getAddress(receipt.from) !== getAddress(from)) ? suiDelivery(chainId, receipt, from) : null;
+  const sender = sui ? sui.to : getAddress(receipt.from);
   if (!manual && sender !== getAddress(from)) return { status: 'rejected', reason: 'sender mismatch' };
 
   const [tx, block] = await Promise.all([
@@ -276,13 +295,14 @@ async function verify({ hash, chainId, from, feature = 'other', manual = false }
     seeTop('out', o$, t.s); seeTop('inn', i$, t.s);
   }
   if (unpriced) return { status: 'pending' };
+  if (sui) out = Number(sui.amount) / 1e6; // what left Sui; Circle's delivery fee came out of it
   // Both native bridge tabs report "native"; the token that was burned tells which one it was.
   const sym = (top.out[1] || top.inn[1] || 'USDC').toLowerCase();
   const k = feature === 'native' ? (['usdc', 'eurc', 'cirbtc'].includes(sym) ? `native-${sym}` : 'native-usdc') : feature;
 
   return {
     status: 'ok',
-    print: fingerprint(chainId, tx),
+    print: sui ? fingerprint(SUI, { from: sui.to, to: sui.to, value: sui.amount }) : fingerprint(chainId, tx),
     record: {
       h: hash, c: chainId, f: me,
       to: tx.to ? tx.to.toLowerCase() : null,

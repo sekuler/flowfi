@@ -38,17 +38,17 @@ Native EURC from Base, Ethereum, Avalanche, World Chain or Ink, and native cirBT
 
 ## USDC from Sui
 
-Connect a Sui wallet alongside your EVM wallet, enter the amount and sign on Sui. USDC is burned on Sui and minted on Arc with Circle's attestation over CCTP V2. You then confirm the mint on Arc in your EVM wallet.
+Connect a Sui wallet alongside your EVM wallet, enter the amount and sign once on Sui. USDC is burned on Sui over CCTP V2, and Circle delivers it to your EVM wallet on Arc. You don't need any USDC on Arc beforehand. Circle's delivery fee, about 0.02 USDC, comes out of the amount and is shown before you sign.
 
 ## Any token
 
 For everything the Circle tabs don't cover: ETH, SOL, BTC, stablecoins on chains without CCTP, or moving assets off Arc.
 
 1. Pick the source chain and token, and the destination chain and token.
-2. FlowFi requests routes from LI.FI, Relay and Eco and lists them together with what you receive, the time each takes and its fees.
+2. FlowFi requests routes from LI.FI, Relay and Eco and lists them together with what you receive, the time each takes and its fees. You see the prices before connecting a wallet.
 3. Pick a route and confirm in your wallet.
 
-You can connect Solana wallets (Backpack, Phantom) and Bitcoin wallets (Xverse, UniSat) next to your EVM wallet, so a route like BTC → USDC on Arc or USDC on Arc → SOL works from the same screen. With both wallets connected, Relay's own price is in the list too.
+You can connect Solana wallets (Backpack, Phantom) and Bitcoin wallets (Xverse, UniSat) next to your EVM wallet, so a route like BTC → USDC on Arc or USDC on Arc → SOL works from the same screen.
 
 A transfer from Bitcoin starts moving once Bitcoin has confirmed it, which usually takes 10 minutes or more. You can leave the page: the bell follows it.
 

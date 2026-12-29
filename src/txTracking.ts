@@ -47,6 +47,14 @@ export function txFingerprint(t: { chainId: number; from: string; to?: string | 
   return keccak256(stringToHex([t.chainId, t.from, t.to ?? "", BigInt(t.value || 0), t.data || "0x"].join("|").toLowerCase()));
 }
 
+const SUI = 9270000000000000; // LI.FI's number for it, which the counter uses for chains that aren't EVM
+/** USDC from Sui that Circle delivers on Arc: `to` signs nothing there, so this is said right before the Sui wallet is
+ *  asked. The server finds the same in Circle's message (suiDelivery in api/_lib/flowStats.js). */
+export const announceSui = (to: string, amount: bigint) =>
+  void post({ fingerprint: txFingerprint({ chainId: SUI, from: to, to, value: amount }) }).catch(() => {});
+/** ...and this once Circle has delivered it, with Circle's transaction on Arc. */
+export const trackSuiDelivery = (arcTx: string, to: string) => trackTx(arcTx, 5042, to, "wallet", "native-sui");
+
 /** A direct Relay transfer from any chain. The server knows the quote it belongs to and asks Relay how it ended. */
 export const trackRelay = (hash: string, chainId: number, from: string, requestId: string, feature = currentFeature) => trackTx(hash, chainId, from, "relay", feature, requestId);
 
