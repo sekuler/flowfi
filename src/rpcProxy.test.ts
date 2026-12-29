@@ -117,6 +117,8 @@ it("leaves Arc as it was", async () => {
   expect((await call(h, [rpc("eth_chainId"), rpc("eth_blockNumber")], { network: "mainnet" })).code).toBe(200);
   expect(asked.map((a) => a.url)).toEqual(["https://rpc.mainnet.arc.io"]); expect(counted).toEqual([":9.9.9.9"]);
   expect((await call(h, rpc("getSlot"), { network: "mainnet" })).code).toBe(403);
+  asked = []; for (const query of [{}, { network: "testnet" }]) expect((await call(h, rpc("eth_chainId"), query)).code).toBe(200);
+  expect(asked.map((a) => a.url)).toEqual(["https://rpc.mainnet.arc.io", "https://rpc.mainnet.arc.io"]); // there is no other Arc
   expect((await call(h, rpc("eth_chainId"))).body.error.code).toBe(-32601);
 });
 

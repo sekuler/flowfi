@@ -5,7 +5,6 @@ import { VAULTS, MORPHO_BLUE, VAULT_ABI, AAVE_SPOKE_ABI, MORPHO_ABI } from "./mo
 import { lastMoveAt } from "../activity";
 import { contactNameFor } from "../contacts";
 import { knownContract } from "../arcContracts";
-import { USDC_ADDRESS, EURC_ADDRESS, USYC_ADDRESS, CIRBTC_ADDRESS } from "../contracts";
 import { ARC_MAINNET_CHAIN_ID } from "../chains";
 
 // One token movement in or out of the user's address, from the explorer's token-transfer list.
@@ -55,8 +54,6 @@ const BRIDGE_METHODS = ["0x57ecfd28", "0x8e0250ee"];
 
 
 const KNOWN_TOKENS: Record<string, string> = {
-  [USDC_ADDRESS.toLowerCase()]: "USDC",
-  [EURC_ADDRESS.toLowerCase()]: "EURC",
   "0x3600000000000000000000000000000000000000": "USDC", // Arc Mainnet USDC
   "0xbef5f6d51cb62b58e6a8f77868681825c6fe21c1": "EURC", // Arc Mainnet EURC
   "0x8a5d989bbb96929f689b0200f435f53da42bf490": "USYC", // Arc Mainnet USYC
@@ -195,16 +192,8 @@ function protocolAction(tx: Tx): ProtoAction | null {
   }
 }
 
-// CCTP domain IDs -> human-readable chain names (Circle's CCTP domain list).
+// CCTP domain IDs -> chain names, from Circle's list (same numbering as NativeCctpBridge's source-chain list).
 const DOMAIN_NAMES: Record<number, string> = {
-  0: "Ethereum Sepolia",
-  3: "Arbitrum Sepolia",
-  6: "Base Sepolia",
-  26: "Arc Testnet",
-};
-
-// Mainnet CCTP domains (same numbering as NativeCctpBridge's source-chain list).
-const DOMAIN_NAMES_MAINNET: Record<number, string> = {
   0: "Ethereum", 1: "Avalanche", 2: "Optimism", 3: "Arbitrum", 6: "Base", 7: "Polygon",
   10: "Unichain", 11: "Linea", 12: "Codex", 13: "Sonic", 14: "World Chain", 15: "Monad",
   16: "Sei", 18: "XDC", 19: "HyperEVM", 21: "Ink", 22: "Plume", 26: "Arc", 30: "Morph",
@@ -315,11 +304,10 @@ const Addr = ({ a }: { a: string }) => {
 
 // Plain-English description of what a transaction did, decoded from the raw calldata.
 // compact = leave the counterparty out of the text (for rows that show it on a second line).
-export function describeTx(tx: Tx, me: string, network: "testnet" | "mainnet", diamond: string | null, compact = false): ReactNode {
+export function describeTx(tx: Tx, me: string, diamond: string | null, compact = false): ReactNode {
   if (tx.chain) return describeOtherChain(tx, compact);
   if (finishedDeposit(tx)) return <>Finished a deposit from another chain</>;
   const tokenSymbol = KNOWN_TOKENS[tx.to.toLowerCase()] ?? "tokens";
-  const domainNames = network === "mainnet" ? DOMAIN_NAMES_MAINNET : DOMAIN_NAMES;
   const pa = protocolAction(tx);
   if (pa) return pa.text;
   const into = depositedByCircle(tx);
@@ -385,7 +373,7 @@ export function describeTx(tx: Tx, me: string, network: "testnet" | "mainnet", d
       const amount = decodeUint(tx.input, 0);
       const domainWord = decodeWord(tx.input, 1);
       const domain = domainWord ? parseInt(domainWord, 16) : null;
-      const chainName = domain !== null ? domainNames[domain] : null;
+      const chainName = domain !== null ? DOMAIN_NAMES[domain] : null;
       if (amount === null) return <>Bridged <Tok s="USDC" /> via CCTP</>;
       return chainName ? <>Bridged {formatAmount(amount)} <Tok s="USDC" /> to {chainName}</> : <>Bridged {formatAmount(amount)} <Tok s="USDC" /> via CCTP</>;
     }
@@ -507,13 +495,13 @@ export function counterpartOf(tx: Tx, me: string): string {
 
 const NATIVE_PSEUDO_TOKEN = "0xfffffffffffffffffffffffffffffffffffffffe";
 
-// Official contracts of the assets FlowFi shows, on Arc Mainnet and Testnet. A token that uses one of these
+// Official contracts of the assets FlowFi shows on Arc. A token that uses one of these
 // symbols from any other contract is a fake (for example a "USDC" airdropped to look like real money).
 const OFFICIAL_TOKENS: Record<string, string[]> = {
-  USDC: [USDC_ADDRESS.toLowerCase()],
-  EURC: ["0xbef5f6d51cb62b58e6a8f77868681825c6fe21c1", EURC_ADDRESS.toLowerCase()],
-  USYC: ["0x8a5d989bbb96929f689b0200f435f53da42bf490", USYC_ADDRESS.toLowerCase()],
-  CIRBTC: ["0x171a4217b86a807a64eb94757db6849fb4bdbaa0", CIRBTC_ADDRESS.toLowerCase()],
+  USDC: ["0x3600000000000000000000000000000000000000"],
+  EURC: ["0xbef5f6d51cb62b58e6a8f77868681825c6fe21c1"],
+  USYC: ["0x8a5d989bbb96929f689b0200f435f53da42bf490"],
+  CIRBTC: ["0x171a4217b86a807a64eb94757db6849fb4bdbaa0"],
 };
 const DOLLAR_TOKENS = new Set(["USDC", "EURC", "USYC"]);
 
@@ -540,8 +528,8 @@ function isSuspiciousTransfer(t: any, amount: number): boolean {
 // The user's activity on Arc: normal transactions merged with token transfers, newest first.
 // A swap done through another app (Relay, for example) is often sent by that app's own address, so it only
 // shows up as tokens leaving and arriving at the user's address, never as a transaction the user sent.
-export async function fetchActivity(address: string, network: "testnet" | "mainnet", limit: number): Promise<Tx[]> {
-  const base = `/api/arcscan-proxy?${network === "mainnet" ? "network=mainnet&" : ""}module=account`;
+export async function fetchActivity(address: string, limit: number): Promise<Tx[]> {
+  const base = "/api/arcscan-proxy?module=account";
   const paging = `sort=desc&page=1&offset=${limit}&limit=${limit}`;
   const [txRes, tokRes] = await Promise.all([
     fetch(`${base}&action=txlist&address=${address}&${paging}`),
@@ -702,7 +690,7 @@ async function loadOtherChains(address: string, justMoved: boolean): Promise<Tx[
 // Either source can fail on its own: the other one still shows. Only when Arc fails and nothing else is
 // available does this throw Arc's error, so the page explains what went wrong exactly as before.
 export async function fetchAllActivity(address: string, limit: number): Promise<Tx[]> {
-  const [arc, other] = await Promise.allSettled([fetchActivity(address, "mainnet", limit), fetchOtherChains(address)]);
+  const [arc, other] = await Promise.allSettled([fetchActivity(address, limit), fetchOtherChains(address)]);
   const arcTxs = arc.status === "fulfilled" ? arc.value : [];
   const otherTxs = other.status === "fulfilled" ? other.value : [];
   if (arc.status === "rejected" && otherTxs.length === 0) throw arc.reason;

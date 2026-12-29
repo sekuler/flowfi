@@ -1,17 +1,7 @@
-// Proxies Arcscan's (Blockscout-style) TESTNET explorer API, and now also
-// Arc MAINNET's explorer -- which is a completely different service:
-// Etherscan itself launched "ArcScan" at arc.etherscan.io for mainnet
-// (confirmed 2026-09-18), using Etherscan's own unified V2 API
-// (api.etherscan.io/v2/api?chainid=5042&...) rather than the
-// unauthenticated Blockscout-style API testnet.arcscan.app uses. That
-// means mainnet calls need an API key (ETHERSCAN_API_KEY) and a
-// different origin/param shape -- added here as an opt-in `network=mainnet`
-// query param rather than a new file, to stay under Vercel's Hobby-plan
-// 12-serverless-function cap (already hit twice). Default behavior
-// (no `network` param) is untouched testnet, so the seven existing
-// pages calling this stay exactly as they were.
+// Arc's explorer for the app's history pages. Etherscan runs it (arc.etherscan.io) with its unified V2 API
+// (api.etherscan.io/v2/api?chainid=5042&...), which needs a key; account history comes from Alchemy, see below.
 //
-// Calling either explorer directly from the browser is unreliable — other
+// Calling an explorer directly from the browser is unreliable — other
 // Arc projects have hit the same CORS wall and solved it the same way:
 // fetch server-side instead.
 //
@@ -28,7 +18,7 @@
 // broken cache.
 //
 // Two real mitigations:
-//   1. A short shared cache, keyed by the exact query (network included) — identical
+//   1. A short shared cache, keyed by the exact query — identical
 //      requests within the cache window are served from Redis instead of hitting the
 //      explorer again, regardless of which serverless instance handles the request.
 //   2. Automatic retries with short backoff specifically on 429, since explorer rate
@@ -36,15 +26,13 @@
 //
 // Also used with ?module=logs&action=getLogs (Blockscout's Etherscan-compatible log
 // endpoint) as a fallback source for event logs when eth_getLogs on the RPC itself is
-// unreliable (a real, confirmed issue on Arc Testnet's public RPC) — this reads from
-// Arcscan's own indexed database instead, same query shape, no extra code needed here.
+// unreliable — this reads from the explorer's own indexed database instead, same query shape.
 const { Redis } = require('@upstash/redis');
 const { allow } = require('./_lib/allow');
 const clientIp = require('./_lib/clientIp');
 const { Ratelimit } = require('@upstash/ratelimit');
 const { acquireLock, releaseLock, waitForValue } = require('./_lib/singleFlight');
 
-const ARCSCAN_TESTNET_ORIGIN = 'https://testnet.arcscan.app';
 const ETHERSCAN_V2_ORIGIN = 'https://api.etherscan.io';
 const ARC_MAINNET_CHAIN_ID = 5042;
 const CACHE_TTL_SECONDS = 30;
@@ -213,13 +201,11 @@ module.exports = async function handler(req, res) {
 
   try {
     const query = req.query || {};
-    const isMainnet = query.network === 'mainnet';
 
     const params = new URLSearchParams();
     const actionName = Array.isArray(query.action) ? query.action[0] : query.action;
     const keep = new Set(['module', 'action', ...(ACTION_PARAMS[actionName] ?? [])]);
     for (const key of Object.keys(query)) {
-      if (key === 'network') continue; // routing flag only, not forwarded
       if (!ALLOWED_PARAMS.has(key) || !keep.has(key)) continue; // drops apikey/chainid overrides and anything unexpected
       const value = Array.isArray(query[key]) ? query[key][0] : query[key];
       if (value !== undefined) params.set(key, String(value).slice(0, 100));
@@ -232,30 +218,23 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ error: 'Invalid address.' });
     }
 
-    // Cache key includes which network this is, so testnet and mainnet
-    // results for the same module/action/address never collide. Built BEFORE
-    // the API key is added, so the key never ends up inside a Redis key name.
+    // The cache key is built BEFORE the API key is added, so the key never ends up inside a Redis key name.
     params.sort();
-    const useAlchemy = isMainnet && process.env.ALCHEMY_API_KEY && mod === 'account' && ALCHEMY_ACTIONS.has(params.get('action')) && params.has('address');
+    const useAlchemy = process.env.ALCHEMY_API_KEY && mod === 'account' && ALCHEMY_ACTIONS.has(params.get('action')) && params.has('address');
     // History pages all read one of two fixed sizes, so every page shares one cached answer per wallet.
     const wanted = Math.min(Math.max(parseInt(params.get('offset') || params.get('limit') || '30', 10) || 30, 1), 100);
     const historySize = wanted <= 30 ? 30 : 100;
     const cacheKey = useAlchemy
       ? `mainnet:alchemy:${params.get('action')}:${params.get('address').toLowerCase()}:${historySize}`
-      : `${isMainnet ? 'mainnet' : 'testnet'}:${params.toString()}`;
+      : `mainnet:${params.toString()}`;
 
-    let targetUrl;
-    if (isMainnet) {
-      if (!process.env.ETHERSCAN_API_KEY) {
-        console.error('api/arcscan-proxy.js: ETHERSCAN_API_KEY is not set');
-        return res.status(503).json({ error: 'Explorer unavailable. Please try again.' });
-      }
-      params.set('chainid', String(ARC_MAINNET_CHAIN_ID));
-      params.set('apikey', process.env.ETHERSCAN_API_KEY);
-      targetUrl = `${ETHERSCAN_V2_ORIGIN}/v2/api?${params.toString()}`;
-    } else {
-      targetUrl = `${ARCSCAN_TESTNET_ORIGIN}/api?${params.toString()}`;
+    if (!process.env.ETHERSCAN_API_KEY) {
+      console.error('api/arcscan-proxy.js: ETHERSCAN_API_KEY is not set');
+      return res.status(503).json({ error: 'Explorer unavailable. Please try again.' });
     }
+    params.set('chainid', String(ARC_MAINNET_CHAIN_ID));
+    params.set('apikey', process.env.ETHERSCAN_API_KEY);
+    const targetUrl = `${ETHERSCAN_V2_ORIGIN}/v2/api?${params.toString()}`;
 
     const send = (entry) => {
       res.status(entry.status);

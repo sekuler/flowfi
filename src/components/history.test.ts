@@ -8,7 +8,7 @@ import { counterpartOf, describeTx, metaFor, type Transfer, type Tx } from "./tx
 const ME = "0x000077D4cAd5a94A505CAeA8d5A5c4C4Eff969Da", CIRCLE = "0x71f54F818671cD0D7ea140Da213e5C8b5C92a408", EXECUTOR = "0xFa7be2f04F3Ad4ca969260729c6d45B5625984A7";
 const tx = (o: Partial<Tx>): Tx => ({ hash: "0x1", method: "0x", age: "", ts: 0, from: ME, to: CIRCLE, status: "ok", input: "0x12", value: "0", ...o });
 const out = (amount: number, counterparty = "0x0000000000000000000000000000000000000000"): Transfer => ({ symbol: "USDC", amount, dir: "out", counterparty });
-const says = (t: Tx) => [metaFor(t, ME, null).label, renderToStaticMarkup(describeTx(t, ME, "mainnet", null) as ReactElement).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim(), counterpartOf(t, ME)];
+const says = (t: Tx) => [metaFor(t, ME, null).label, renderToStaticMarkup(describeTx(t, ME, null) as ReactElement).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim(), counterpartOf(t, ME)];
 
 describe("a deposit from another chain", () => {
   it.each(["send", "execute", "burn", null])("is a deposit, whatever the indexer calls it (%s)", (op) => {

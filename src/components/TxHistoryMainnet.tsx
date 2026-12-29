@@ -147,7 +147,7 @@ export default function TxHistoryMainnet({ address }: { address: string }) {
                 style={{ display: "grid", gridTemplateColumns: isMobile ? "auto minmax(0, 1fr) auto" : "auto minmax(0, 1fr) minmax(140px, max-content) 110px 90px auto", alignItems: "center", gap: isMobile ? 12 : 18, padding: isMobile ? "0.9rem 1rem" : "1rem 1.4rem", borderTop: i ? `1px solid ${T.line}` : "none" }}>
                 <DirIcon label={meta.label} tone={amt?.tone ?? null} color={meta.color} />
                 <span style={{ minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: isMobile ? 15 : 18, color: T.ink, fontWeight: 500, lineHeight: 1.35 }}>{describeTx(tx, address, "mainnet", diamond)}</span>
+                  <span style={{ display: "block", fontSize: isMobile ? 15 : 18, color: T.ink, fontWeight: 500, lineHeight: 1.35 }}>{describeTx(tx, address, diamond)}</span>
                   <span style={{ display: "block", fontSize: 14, color: T.muted, marginTop: 3, fontFamily: T.mono }}>{tx.chainName ? `${tx.chainName} · ` : ""}{shortHash(tx.hash)} · {tx.age}</span>
                   {isMobile && <span style={{ ...pill(st.color), marginTop: 6, fontSize: 12, padding: "3px 10px" }}>{st.label}</span>}
                 </span>

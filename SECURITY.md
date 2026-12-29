@@ -65,18 +65,9 @@ FlowFiSplitRouter on Arc Mainnet is owned by FlowFi's **2-of-3 Safe multisig** (
 
 FlowFiMultiSend on Arc Mainnet has no owner at all.
 
-FlowFi's earlier Arc Testnet contracts are owned by the same 2-of-3 Safe (same address on Arc Testnet), so no single key can change them either. Their addresses are listed in [`ADDRESSES.md`](./ADDRESSES.md).
-
 ## Retired testnet contracts
 
-The contracts below are earlier testnet versions that the app no longer uses. They hold test tokens only. Please don't interact with them directly.
-
-| Contract | Address |
-|---|---|
-| ArcLending v2 | `0x5d52D4c13FBEBB7FCd4852bD4876D2A12a7B100a` |
-| ArcPerps | `0x3B4cE1734087e1c67474Ff42982063febE3E4B20` |
-| ArcSwap v2 | `0x13bD5D32509bC5D03811B3e5F86952a8C2BD0521` |
-| ArcEscrow v3 | `0xCe6c2B0EAbC86974c653020467c05Ce5e1eB418C` |
+FlowFi started on Arc Testnet. Those contracts are retired: the app doesn't use them, and they only ever held test tokens. Please don't interact with them. Their code and addresses are in the repository's history ([v1.4.0](https://github.com/sekuler/flowfi/tree/v1.4.0/contracts/testnet)).
 
 ## Reporting a vulnerability
 

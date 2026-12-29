@@ -30,7 +30,7 @@ Earn deposits go into third-party Morpho vaults and the Aave V4 market: returns 
 
 ## Testnet assets have no value
 
-Everything on Arc Testnet uses test tokens with **zero monetary value**, obtainable free from a faucet. Nothing there should ever be treated as, purchased as, or sold as if it had real value. FlowFi's retired testnet contracts are listed in [SECURITY.md](./SECURITY.md); don't interact with them directly or send anything of value to them.
+Everything on Arc Testnet uses test tokens with **zero monetary value**, obtainable free from a faucet. Nothing there should ever be treated as, purchased as, or sold as if it had real value. FlowFi's earlier testnet contracts are retired (see [SECURITY.md](./SECURITY.md)); don't interact with them or send anything of value to them.
 
 ## Self-custody means self-responsibility
 

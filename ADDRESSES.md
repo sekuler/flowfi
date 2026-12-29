@@ -1,11 +1,8 @@
 # FlowFi — Contract Addresses
 
-Every onchain address FlowFi uses, in one place, split by network. **Mainnet and testnet addresses are not interchangeable.** Always check which network you're on before using one.
+Every onchain address FlowFi uses, in one place.
 
 - **Arc Mainnet:** chain ID `5042`, explorer [arc.etherscan.io](https://arc.etherscan.io)
-- **Arc Testnet:** chain ID `5042002`, explorer [testnet.arcscan.app](https://testnet.arcscan.app)
-
-> USDC is the only token with the **same address on both networks** (`0x3600…0000`). It's Arc's built-in USDC system contract, so it shows up in both lists by design.
 
 ---
 
@@ -19,7 +16,7 @@ Most mainnet features run on Circle, Morpho, Aave and LI.FI contracts that were 
 |---|---|
 | FlowFiSplitRouter *(split swaps for the FlowFi route; holds no user funds, no fee, owned by the 2-of-3 Safe below; source in `contracts/mainnet/`)* | [`0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6`](https://arc.etherscan.io/address/0x053bd67670f6c85FaCBdff65721EcfB5A3eF50A6) |
 | FlowFiMultiSend *(batch payments; no owner, holds no funds, no fee; source in `contracts/mainnet/`)* | [`0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761`](https://arc.etherscan.io/address/0xE1aec7Af5dA3b981a8e627FFaDC9b980C499b761) |
-| FlowFi Owner Safe *(2-of-3 multisig, owner of FlowFiSplitRouter; same address on Arc Testnet)* | [`0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0`](https://arc.etherscan.io/address/0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0) |
+| FlowFi Owner Safe *(2-of-3 multisig, owner of FlowFiSplitRouter)* | [`0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0`](https://arc.etherscan.io/address/0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0) |
 
 ### Tokens
 
@@ -116,62 +113,3 @@ Market parameters were verified onchain with `idToMarketParams`, and every vault
 Arc's own CCTP domain is `26`.
 
 </details>
-
----
-
-## 🟡 Arc Testnet
-
-FlowFi's own testnet contracts remain deployed here; the app itself runs on Arc Mainnet. Test assets have **no monetary value**. Every `onlyOwner` contract below is owned by FlowFi's 2-of-3 Safe multisig.
-
-### FlowFi contracts (current)
-
-| Contract | Address |
-|---|---|
-| Pool Factory v4c *(current; new curated pools are created here)* | [`0xD2dC496dcf4e6D8c9CFc710AC5C9A6Dc941CBbB0`](https://testnet.arcscan.app/address/0xD2dC496dcf4e6D8c9CFc710AC5C9A6Dc941CBbB0) |
-| Launch Pool Factory *(permissionless, only for tokens minted through Token Factory)* | [`0x2b3B2E69C14DA2558E3ce6e2d58c04b2147E5ec0`](https://testnet.arcscan.app/address/0x2b3B2E69C14DA2558E3ce6e2d58c04b2147E5ec0) |
-| Token Factory v2 | [`0x1Fe800a2663988C043e4a9A393651f18Cd49D998`](https://testnet.arcscan.app/address/0x1Fe800a2663988C043e4a9A393651f18Cd49D998) |
-| Escrow v4 *(deployed and verified, not wired into the app yet)* | [`0xDDDe5a4E691F6ce6826CB85F09466E799FCFabfB`](https://testnet.arcscan.app/address/0xDDDe5a4E691F6ce6826CB85F09466E799FCFabfB) |
-| FlowFi Owner Safe *(2-of-3 multisig, owner of the contracts above)* | [`0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0`](https://testnet.arcscan.app/address/0xa50FFedfC93eDB81F8Bcc23507db8aDdE7EE8Be0) |
-
-### Curated pools (created by Pool Factory v4c)
-
-| Pool | Address |
-|---|---|
-| USDC / EURC | [`0x3F0B83e551e272181e2A42144BB07E68d14bD497`](https://testnet.arcscan.app/address/0x3F0B83e551e272181e2A42144BB07E68d14bD497) |
-| USDC / cirBTC | [`0x954A5D017C9C18c27572df1644D974cB30e201Ac`](https://testnet.arcscan.app/address/0x954A5D017C9C18c27572df1644D974cB30e201Ac) |
-| EURC / cirBTC | [`0x1c80D206e692A5faf2E918693A88cFA48426F39b`](https://testnet.arcscan.app/address/0x1c80D206e692A5faf2E918693A88cFA48426F39b) |
-
-### Tokens
-
-| Token | Address |
-|---|---|
-| USDC *(Arc system contract, same address as mainnet)* | [`0x3600000000000000000000000000000000000000`](https://testnet.arcscan.app/address/0x3600000000000000000000000000000000000000) |
-| EURC | [`0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a`](https://testnet.arcscan.app/address/0x89B50855Aa3bE2F677cD6303Cec089B5F319D72a) |
-| cirBTC | [`0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF`](https://testnet.arcscan.app/address/0xf0C4a4CE82A5746AbAAd9425360Ab04fbBA432BF) |
-| USYC | [`0xe9185F0c5F296Ed1797AaE4238D26CCaBEadb86C`](https://testnet.arcscan.app/address/0xe9185F0c5F296Ed1797AaE4238D26CCaBEadb86C) |
-| ARCC | [`0x215D82093892AA24b2901aeb4fcCca933346De18`](https://testnet.arcscan.app/address/0x215D82093892AA24b2901aeb4fcCca933346De18) |
-
-### Circle (testnet Bridge, Gateway)
-
-| Contract | Address |
-|---|---|
-| CCTP V2 TokenMessengerV2 | [`0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA`](https://testnet.arcscan.app/address/0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA) |
-| CCTP V2 MessageTransmitterV2 | [`0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275`](https://testnet.arcscan.app/address/0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275) |
-| Gateway Wallet | [`0x0077777d7EBA4688BDeF3E311b846F25870A19B9`](https://testnet.arcscan.app/address/0x0077777d7EBA4688BDeF3E311b846F25870A19B9) |
-| Gateway Minter | [`0x0022222ABE238Cc2C7Bb1f21003F0a260052475B`](https://testnet.arcscan.app/address/0x0022222ABE238Cc2C7Bb1f21003F0a260052475B) |
-
----
-
-## ⚪ Arc Testnet: legacy and retired contracts
-
-Still deployed and verified, but the app no longer sends new activity to them. Kept here so nothing is hidden. Details in [`contracts/testnet/LEGACY.md`](./contracts/testnet/LEGACY.md) and [`SECURITY.md`](./SECURITY.md).
-
-| Contract | Address | Status |
-|---|---|---|
-| Pool Factory v4b | [`0xa42c3bDcd385350880165120fE7E72e43733f70B`](https://testnet.arcscan.app/address/0xa42c3bDcd385350880165120fE7E72e43733f70B) | Superseded by v4c |
-| Pool Factory v4 | [`0x57B451D60F09222C2bb6c828FFE3703069A532Ed`](https://testnet.arcscan.app/address/0x57B451D60F09222C2bb6c828FFE3703069A532Ed) | Superseded by v4b, then v4c |
-| Pool Factory v3 | [`0x5ee0c6cc6879728a4835826D87b28702f8993559`](https://testnet.arcscan.app/address/0x5ee0c6cc6879728a4835826D87b28702f8993559) | Legacy, existing pools still work |
-| Pool Factory v2 | [`0x23782643650D73b2Bb145B9145D62D743bF25CB0`](https://testnet.arcscan.app/address/0x23782643650D73b2Bb145B9145D62D743bF25CB0) | Legacy, existing pools still work |
-| Swap v5 *(fixed-rate USDC/EURC)* | [`0x3CD201DA3DdDF2d0E9fcBC606a32E821099dEAC1`](https://testnet.arcscan.app/address/0x3CD201DA3DdDF2d0E9fcBC606a32E821099dEAC1) | Deprecated, read-only price reference |
-| ArcLending v2 | [`0x5d52D4c13FBEBB7FCd4852bD4876D2A12a7B100a`](https://testnet.arcscan.app/address/0x5d52D4c13FBEBB7FCd4852bD4876D2A12a7B100a) | Retired, removed from the app |
-| ArcPerps | [`0x3B4cE1734087e1c67474Ff42982063febE3E4B20`](https://testnet.arcscan.app/address/0x3B4cE1734087e1c67474Ff42982063febE3E4B20) | Retired, removed from the app |

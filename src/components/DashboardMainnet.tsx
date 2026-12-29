@@ -11,18 +11,7 @@ import Sparkline from "./Sparkline";
 import { clockTime, listOf, usePortfolio, money, type MainnetBalances } from "./usePortfolio";
 import { otherChainName } from "./otherChains";
 
-// Mainnet counterpart to Dashboard.tsx. Differences from the testnet
-// version, and why:
-//   - Fetches tx history with `network=mainnet` (arcscan-proxy.js routes
-//     this to Etherscan's arc.etherscan.io V2 API instead of the testnet
-//     Blockscout API) -- a different service entirely, confirmed
-//     2026-09-18.
-//   - Recent-activity links point at arc.etherscan.io, not
-//     testnet.arcscan.app.
-//   - The empty-state no longer offers "Get Testnet USDC" from
-//     faucet.circle.com -- there is no mainnet faucet (real USDC has to
-//     be bridged or bought), so that button is gone rather than pointing
-//     at something that doesn't exist for real funds.
+// The Dashboard. The empty state has no faucet button: real USDC has to be bridged or bought.
 //   - Activity is classified with the same logic as the History page
 //     (txUtils.tsx), so both pages label a transaction the same way.
 //   - The net-worth chart and the 7-day change are built from daily

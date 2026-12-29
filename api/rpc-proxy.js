@@ -1,12 +1,9 @@
 // Also carries the few Solana calls the bridge needs (?network=solana), see "Solana" below.
 //
-// Proxies JSON-RPC calls to Arc Testnet, and now Arc MAINNET too via an
-// opt-in ?network=mainnet query param (default stays testnet, so nothing
-// existing changes). Two problems this solves at once, for either network:
+// Proxies JSON-RPC calls to Arc Mainnet. Two problems this solves at once:
 //
 // 1. Arc's own public RPC doesn't return CORS headers, so calling it
-//    directly from a browser fails (confirmed for testnet:
-//    circlefin/arc-node#90; confirmed for mainnet 2026-09-18 -- a Node
+//    directly from a browser fails (circlefin/arc-node#90; confirmed for mainnet 2026-09-18 -- a Node
 //    script reading the same address's balance worked instantly while the
 //    browser read 0.00 for the same call, the classic CORS signature: it
 //    works server-side/Node but silently fails from a page).
@@ -21,16 +18,14 @@
 // method allowlist below: without either, this was an open relay — anyone
 // could point arbitrary RPC traffic (debug_traceTransaction, admin_*, etc.)
 // through it and run up whatever quota/cost the underlying provider
-// (Alchemy, if ARC_RPC_URL is set) charges, or pull node-internal data
-// never meant to be public. eth_getLogs stays allowed — LiquidityPools.tsx
-// genuinely uses it for swap history — but debug_*/trace_*/admin_*/
+// (Alchemy) charges, or pull node-internal data
+// never meant to be public. eth_getLogs stays allowed, with limits — but debug_*/trace_*/admin_*/
 // personal_*/txpool_*/miner_* namespaces, which nothing in this app calls,
-// are blocked outright. Same allowlist and rate limit apply to both networks.
+// are blocked outright.
 const { Ratelimit } = require('@upstash/ratelimit');
 const clientIp = require('./_lib/clientIp');
 const { Redis } = require('@upstash/redis');
 
-const ARC_TESTNET_RPC_URL = process.env.ARC_RPC_URL || 'https://rpc.testnet.arc.io';
 // Matches viem's own built-in `arc` chain definition's primary RPC.
 const ARC_MAINNET_RPC_URL = process.env.ARC_MAINNET_RPC_URL || 'https://rpc.mainnet.arc.io';
 // Mainnet calls go to Alchemy first when ALCHEMY_API_KEY is set, and fall back to the
@@ -248,12 +243,11 @@ module.exports = async function handler(req, res) {
   if (calls.length === 0 || calls.length > MAX_BATCH) {
     return res.status(400).json({ error: `A batch may contain 1-${MAX_BATCH} calls.` });
   }
-  const targetUrl = req.query?.network === 'mainnet' ? ARC_MAINNET_RPC_URL : ARC_TESTNET_RPC_URL;
   // Fetched at most once per request, and only if a getLogs filter uses a "latest"-style tag.
   let latestPromise = null;
   const latestBlock = () => {
     if (!latestPromise) {
-      latestPromise = fetch(targetUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }) })
+      latestPromise = fetch(ARC_MAINNET_RPC_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }) })
         .then((r) => r.json())
         .then((d) => BigInt(d.result));
     }
@@ -285,12 +279,11 @@ module.exports = async function handler(req, res) {
     if (why) return res.status(400).json({ error: why });
   }
 
-  const isMainnet = req.query?.network === 'mainnet';
-  let useAlchemy = isMainnet && !!ALCHEMY_MAINNET_RPC_URL && !!alchemyDailyLimit;
+  let useAlchemy = !!ALCHEMY_MAINNET_RPC_URL && !!alchemyDailyLimit;
   if (useAlchemy) {
     // If the counter can't be read, stay on the public RPC: Alchemy spend must never be uncounted.
     try { useAlchemy = (await alchemyDailyLimit.limit('global', { rate: calls.length })).success; } catch { useAlchemy = false; }
   }
-  const upstreams = useAlchemy ? [ALCHEMY_MAINNET_RPC_URL, targetUrl] : [targetUrl];
+  const upstreams = useAlchemy ? [ALCHEMY_MAINNET_RPC_URL, ARC_MAINNET_RPC_URL] : [ARC_MAINNET_RPC_URL];
   return forward(upstreams, JSON.stringify(req.body ?? {}), res);
 };

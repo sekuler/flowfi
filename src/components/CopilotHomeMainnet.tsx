@@ -27,15 +27,14 @@ import type { CopilotPrefill } from "../copilotPrefill";
 import { COPILOT_CSS, CopilotCard, CopilotNext, type CopilotTab } from "./CopilotCards";
 import { useAtEnd } from "./useAtEnd";
 
-// Mainnet counterpart to CopilotHome.tsx (which stays as-is, Arc Testnet
-// only). Two states:
+// Two states:
 //   - First visit / empty wallet: dark welcome hero with Add funds + Bridge,
 //     a 3-step "Get started" checklist, and the Copilot with new-user
 //     questions. Recent activity is hidden while there is none.
 //   - Funded wallet: headline + the asset map (flowmap/HomeMap.tsx), then assets and recent activity, Trending, Copilot.
 // "Ask your wallet" does real token/market analysis via
 // getFormattedMarketAnalysis() and falls back to a question answered from
-// Arc MAINNET's own recent activity (arcscan-proxy `network=mainnet`).
+// Arc's own recent activity (arcscan-proxy).
 
 interface Props {
   address: string;
@@ -201,7 +200,7 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
         setMessages((prev) => [...prev, { role: "assistant", content: marketAnswer }]);
         return;
       }
-      const res = await fetch(`/api/arcscan-proxy?network=mainnet&module=account&action=txlist&address=${address}&sort=desc&page=1&offset=30`);
+      const res = await fetch(`/api/arcscan-proxy?module=account&action=txlist&address=${address}&sort=desc&page=1&offset=30`);
       const data = await res.json();
       const txs = (data.result ?? []).slice(0, 30).map((tx: any) => ({
         hash: tx.hash,
@@ -572,7 +571,7 @@ export default function CopilotHomeMainnet({ address, balances, onRetry, onNavig
             <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
               {statusIcon(tx.status)}
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 16, color: INK, fontWeight: 600 }}>{describeTx(tx, address, "mainnet", diamond, true)}</div>
+                <div style={{ fontSize: 16, color: INK, fontWeight: 600 }}>{describeTx(tx, address, diamond, true)}</div>
                 <div className="ffh-mono" style={{ fontSize: 13, color: MUTED, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tx.chainName ? `${tx.chainName} · ${counterpartOf(tx, address)}` : counterpartOf(tx, address)}</div>
               </div>
             </div>

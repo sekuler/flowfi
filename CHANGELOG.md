@@ -33,6 +33,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Copilot: new window, with examples to start from. A swap under way keeps its card when the window is closed.
 - AI answers use Claude Haiku 5.5, which costs a tenth of the earlier model per token. The model is set in one place (`api/_lib/ai.js`), and the default ceiling for the whole site is 150 answers a day instead of 50.
 
+### Removed
+
+- Everything that was left of Arc Testnet: the retired contracts and their tests, the testnet side of the explorer and RPC proxies, and testnet tokens in History. The code stays in the history of the repository.
+
 ### Fixed
 
 - Home and Dashboard: a balance on another network is right as soon as a transfer has arrived, without reloading the page. For a while after every move, the coins it touched are read from the network itself instead of the balance service, which hears of a transfer a minute or two later. The token picker and History no longer show what was there before either.
@@ -210,7 +214,7 @@ Both are verified on the Arc explorer. All other addresses are in [`ADDRESSES.md
 
 ## [0.1.0-arc-testnet] - 2026-09-14
 
-First tagged release, on Arc Testnet. FlowFi's testnet contracts remain deployed and verified; see [`contracts/testnet/README.md`](./contracts/testnet/README.md).
+First tagged release, on Arc Testnet. FlowFi's testnet contracts are retired; their code is in [v1.4.0](https://github.com/sekuler/flowfi/tree/v1.4.0/contracts/testnet).
 
 [Unreleased]: https://github.com/sekuler/flowfi/compare/v1.4.0...HEAD
 [1.4.0]: https://github.com/sekuler/flowfi/compare/v1.3.0...v1.4.0

@@ -5,7 +5,6 @@ import { parseAbi } from "viem";
 //  - market 0xc2db…815d = loan USDC (0x3600…), collateral cirBTC (0x171A…), AdaptiveCurveIRM, LLTV 86%
 //  - Galaxy USDC and Keyrock Prime USDC vaults both have asset() = USDC
 // FlowFi has no contract here: the user's own wallet calls Morpho and the vaults directly.
-// Mainnet only -- testnet cirBTC (contracts.ts) is a different token and will not work with this market.
 export const MORPHO_BLUE = "0x34CD04070dD72b14E241112F6d83812Df5Af7fCD" as const;
 export const MARKET_ID = "0xc2db905f174e5defcce01d321b09f15f78856a36a21b90cc7e1abbc29225815d" as const;
 export const USDC = "0x3600000000000000000000000000000000000000" as const;

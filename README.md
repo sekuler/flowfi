@@ -174,7 +174,6 @@ npm run dev
 - **Invariant tests** (`test/mainnet/**/*.invariant.t.sol`): long random sequences of swaps, batches, owner changes, attacker calls and direct transfers, checked after every call. FlowFiSplitRouter never keeps any part of a swap or leaves an approval behind, pays exactly what it reports and at least the minimum, never takes more than the input, never runs while paused or through a target that isn't allowlisted, and only the owner can administer it. FlowFiMultiSend moves exactly the batched amounts from the caller and keeps nothing.
 - **FlowFi route** (`src/components/flowfiRouteCore.test.ts`): how a Best price quote becomes one router transaction. Each source's calldata is accepted only for its own router with no native value, leg budgets add up to the input, Uniswap legs always sweep unused input back, the minimum is set on what the router receives, and the onchain simulation drops any route that leaves funds behind or pays less than reported. Also checks that the Agent API runs the same code.
 - **Circle screens** (`src/components/*.test.ts`): the real USDC, EURC / cirBTC / WETH, Sui, Gateway and Earn-from-another-chain screens, driven with a fake wallet and fake Circle services. They check what the wallet is asked to sign (amount, token, chain, recipient, exact approvals, hook data), and that a rejected, sped-up, cancelled or unanswered transaction, a lost connection, a second tab or a second wallet never leads to a double send or a lost recovery record.
-- **Testnet contracts** (`test/`): the original Token Launch, Liquidity Pools and Swap contracts.
 
 ```bash
 curl -L https://foundry.paradigm.xyz | bash
@@ -185,7 +184,6 @@ git clone --depth 1 --branch v5.4.0 https://github.com/OpenZeppelin/openzeppelin
 
 FOUNDRY_PROFILE=router forge test      # FlowFiSplitRouter (unit, fuzz and invariant)
 FOUNDRY_PROFILE=multisend forge test   # FlowFiMultiSend (unit, fuzz and invariant)
-forge test                             # testnet contracts
 npm test                               # FlowFi route and Circle screens
 ```
 
@@ -208,11 +206,11 @@ When you ask Copilot about a token, the figures come from these sources and are 
 </details>
 
 <details>
-<summary>Testnet contracts</summary>
+<summary>Where it started</summary>
 
 <br>
 
-FlowFi started on Arc Testnet with its own Token Launch, Liquidity Pools and Swap contracts. They are still deployed and verified on [Arcscan Testnet](https://testnet.arcscan.app). Addresses are in [ADDRESSES.md](./ADDRESSES.md), source and notes in [contracts/testnet](./contracts/testnet/README.md).
+FlowFi started on Arc Testnet with its own Token Launch, Liquidity Pools and Swap contracts. They are retired; the code is in [v1.4.0](https://github.com/sekuler/flowfi/tree/v1.4.0/contracts/testnet).
 
 </details>
 

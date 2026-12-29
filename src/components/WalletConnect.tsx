@@ -56,18 +56,16 @@ async function getWcProvider() {
       return EthereumProvider.init({
         projectId: WALLETCONNECT_PROJECT_ID,
         showQrModal: true,
-        // Every chain the app can ask the wallet to switch to: Arc (mainnet + testnet), every source
-        // chain of the native USDC/EURC bridges, Gateway's chains, and Sepolia (testnet bridge).
+        // Every chain the app can ask the wallet to switch to: Arc, every source chain of the native
+        // USDC/EURC bridges, and Gateway's chains.
         // A chain missing here can't be switched to over WalletConnect. Keep in sync with
         // SOURCE_CHAINS in NativeCctpBridge.tsx.
         optionalChains: [
-          5042, 5042002, 1, 43114, 10, 42161, 8453, 137, 130, 59144, 81224, 146, 480, 143, 1329, 50, 999, 57073, 98866, 2818,
-          11155111,
+          5042, 1, 43114, 10, 42161, 8453, 137, 130, 59144, 81224, 146, 480, 143, 1329, 50, 999, 57073, 98866, 2818,
         ],
         // Arc's real RPC has no CORS headers, so route reads through our own proxy (full URL required).
         rpcMap: {
           "5042": `${window.location.origin}/api/rpc-proxy?network=mainnet`,
-          "5042002": `${window.location.origin}/api/rpc-proxy`,
         },
         qrModalOptions: { themeVariables: { "--wcm-z-index": "9999" } },
         metadata: {

@@ -119,8 +119,7 @@ const TAB_GROUPS: { group: string; tabs: { id: Tab; label: string; Icon: any }[]
 
 const LANDING_FEATURE_ICONS = [Mail, Zap, Sparkles, Hexagon, Rocket, Repeat];
 
-// Every card below describes what's actually live on Arc Mainnet today,
-// nothing from the Testnet showcase.
+// Every card below describes what's actually live on Arc Mainnet today.
 // Set to true to bring back the six small feature cards on the landing page.
 const SHOW_SMALL_FEATURE_CARDS = false;
 
@@ -156,7 +155,7 @@ function FlowFiMark({ size = 32, loading = false }: { size?: number; loading?: b
   );
 }
 
-// Mainnet pages sit on a soft white -> lilac-blue wash; testnet and the landing page keep the plain background.
+// Mainnet pages sit on a soft white -> lilac-blue wash; the landing page keeps the plain background.
 const MAINNET_BG = [
   "radial-gradient(60% 55% at 0% 0%, #FFFFFF 0%, rgba(255,255,255,0) 100%)",
   "radial-gradient(55% 60% at 100% 15%, rgba(176,194,247,0.85) 0%, rgba(176,194,247,0) 100%)",
